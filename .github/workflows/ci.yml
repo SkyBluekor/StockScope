@@ -50,7 +50,9 @@ jobs:
 
   frontend:
     name: Frontend / Node 22
-    runs-on: ubuntu-latest
+    # Playwright 1.56.1 does not support the ubuntu-latest 26.04 image.
+    # Pin the supported runner; retain the browser version and all E2E tests.
+    runs-on: ubuntu-24.04
 
     steps:
       - name: Checkout
