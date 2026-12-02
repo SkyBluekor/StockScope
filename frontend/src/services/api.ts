@@ -3454,6 +3454,32 @@ export async function getSavedCaptureJournalDetail(
   );
 }
 
+export type ComparisonObservationWindow = {
+  status: string;
+  signal_close_change_pct: number | null;
+  market_close_change_pct: number | null;
+  excess_close_change_pp: number | null;
+  saved_revision_id: number | null;
+  latest_saved_revision_id: number | null;
+  target_date?: string;
+};
+export type ComparisonObservationMember = {
+  market: string; ticker: string; name?: string | null; role: string; reason: string;
+  action: string | null; rank: number | null; sample_index: number | null;
+  inclusion_num: number; inclusion_den: number;
+  windows: Record<"5d"|"10d"|"20d",ComparisonObservationWindow>;
+};
+export type ComparisonObservationReply = {
+  status: string; capture_id?: string; as_of_eod?: string;
+  summary?: { population_count: number; sampled_count: number; role_counts: Record<string,number> };
+  counts?: Record<string,number>; members: ComparisonObservationMember[];
+};
+export async function getComparisonObservations(captureId: string): Promise<ComparisonObservationReply> {
+  return asJson<ComparisonObservationReply>(await fetch(
+    "/api/simulation/prospective/captures/"+encodeURIComponent(captureId)+"/comparison-observations",
+  ));
+}
+
 // G2-02: cross-date Scanner result lists (not strategy-performance ranking).
 export type SavedCaptureDiffStock = {
   sample_index: number;

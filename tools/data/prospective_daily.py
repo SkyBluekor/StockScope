@@ -32,6 +32,7 @@ for p in (ROOT, BACKEND):
 
 from app.jev.q7_observation_s16 import measure as observe_outcomes
 from app.prospective.models import digest_json
+from app.prospective.comparison_observation import refresh_comparison_batch
 from tools.data.common import market_db_path, simulation_db_path
 from tools.data.p0_02_operational_store_audit import inspect_operational_store
 
@@ -449,6 +450,9 @@ def run_once(*, scope: str = "KOSPI", candidate_limit: int = 5,
                     existing_capture_status=prior["status"],
                     outcome_status=observations["status"],
                     outcome_windows=observations.get("windows"),
+                    comparison_observations=refresh_comparison_batch(
+                        sim, market, today=today, apply=True, recent=True, limit_captures=40,
+                    ),
                 )
                 _write_result(log, outcome)
                 return outcome
@@ -514,6 +518,10 @@ def run_once(*, scope: str = "KOSPI", candidate_limit: int = 5,
                 **persisted_proof,
                 outcome_status=observations["status"],
                 outcome_windows=observations.get("windows"),
+                comparison_recording=raw.get("comparison_recording"),
+                comparison_observations=refresh_comparison_batch(
+                    sim, market, today=today, apply=True, recent=True, limit_captures=40,
+                ),
                 historical_evaluation_is_descriptive_only=True,
             )
             _write_result(log, outcome)

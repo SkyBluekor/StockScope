@@ -6,6 +6,7 @@ import {
 } from "../services/api";
 import "./captureObservationJournal.css";
 import CaptureHistoryComparison from "./CaptureHistoryComparison";
+import ComparisonObservationPanel from "./ComparisonObservationPanel";
 import SavedStockTimelinePanel, { type SelectedScannerStock } from "./SavedStockTimelinePanel";
 
 function dateLabel(value: string | null | undefined) {
@@ -192,6 +193,7 @@ export default function CaptureObservationJournal({
                   </tbody>
                 </table>
               </div>
+              {selected && <ComparisonObservationPanel captureId={selected} revision={revision} />}
               <CaptureHistoryComparison
                 currentId={selected}
                 captures={captures}
