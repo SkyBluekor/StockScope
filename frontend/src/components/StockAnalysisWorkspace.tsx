@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import type { ScannerOriginEvidence } from "../services/scannerOrigin";
 import type { DomesticMarketSessionResponse, StockContext, StockDataContract, StockQuoteResponse, StockSearchItem, StrategyAnalysis } from "../services/api";
 import { analysisContractMessage, dataContractStatusLabel, dataContractTone } from "../services/dataContract";
 import type { StockQuotePollingState } from "../hooks/useStockQuote";
@@ -44,6 +45,7 @@ type Props = {
   onRefreshQuote: () => void;
   strategyMessage: string;
   scannerOrigin: boolean;
+  originEvidence?: ScannerOriginEvidence | null;
   onBackToScanner: () => void;
   onOpenHoldings: (target: { market: "KOSPI" | "KOSDAQ"; ticker: string; name: string }) => void;
   children?: ReactNode;
@@ -150,6 +152,7 @@ export default function StockAnalysisWorkspace({
   onRefreshQuote,
   strategyMessage,
   scannerOrigin,
+  originEvidence,
   onBackToScanner,
   onOpenHoldings,
   children,
@@ -192,6 +195,36 @@ export default function StockAnalysisWorkspace({
           <span>종목 후보 찾기에서 선택한 종목입니다.</span>
           <button type="button" onClick={onBackToScanner}>후보 목록으로 돌아가기</button>
         </div>
+      )}
+
+      {scannerOrigin && originEvidence && (
+        <section className="stock-analysis-data-state" aria-label="선택 당시 Scanner 판단">
+          <div className="stock-analysis-resource-state">
+            <span>당시 탐색 판단 · {formatDate(originEvidence.basisDate)}</span>
+            <strong>{originEvidence.action} · {originEvidence.strategy}</strong>
+            <small>{originEvidence.reason}</small>
+            <small>조건 {originEvidence.passed ?? "?"}/{originEvidence.total ?? "?"}
+              {originEvidence.rank != null ? " · 당시 순위 "+originEvidence.rank : ""}
+              {" · 위험 "+(originEvidence.riskStatus ?? "미확인")}</small>
+            {originEvidence.generatedAt && <small>탐색 결과 생성 {originEvidence.generatedAt}</small>}
+            <small>탐색 화면에서 전달된 당시 참고 · DB 원본 검증을 대신하지 않습니다.
+              {originEvidence.captureStatus ? " 저장 상태 "+originEvidence.captureStatus : " 저장 상태 미확인"}</small>
+            {originEvidence.captureId && <details><summary>기록 참조</summary><small>{originEvidence.captureId}</small></details>}
+          </div>
+          <div className="stock-analysis-resource-state">
+            <span>반대 근거와 다음 확인</span>
+            <strong>{originEvidence.warnings[0] || originEvidence.missing[0] || "기록된 대표 위험·미충족 조건 없음"}</strong>
+            {originEvidence.invalidation != null && <small>당시 무효화 참고 가격 {formatNumber(originEvidence.invalidation,"원")}</small>}
+            {originEvidence.next && <small>{originEvidence.next}</small>}
+            {originEvidence.horizon && <small>기간 의도 {originEvidence.horizon} · {originEvidence.horizonStatus ?? "지원 미확인"}</small>}
+          </div>
+          <div className="stock-analysis-resource-state">
+            <span>현재 조회와 구분</span>
+            <strong>{stock ? "현재 조회 일봉 "+formatDate(stock.data_date) : "현재 일봉 확인 전"}</strong>
+            <small>{strategyBasisDate ? "별도 전략 분석 기준 "+formatDate(strategyBasisDate) : "현재 전략 재분석 전"}</small>
+            <small>현재 정보로 당시 추천을 수정하거나 실제 보유 계획을 자동 변경하지 않습니다.</small>
+          </div>
+        </section>
       )}
 
       <section className="stock-analysis-search" aria-label="분석 종목 검색">
@@ -343,6 +376,7 @@ export default function StockAnalysisWorkspace({
           />
 
           <StockTrackingActions
+            key={stock.market+":"+stock.code}
             code={stock.code}
             market={stock.market}
             name={stock.company.corp_name ?? stock.stock.name ?? selectedStockName}

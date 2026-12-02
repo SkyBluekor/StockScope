@@ -46,6 +46,7 @@ import ScannerPositionBoundaryCard from "./ScannerPositionBoundaryCard";
 import ScannerPriceStatus from "./ScannerPriceStatus";
 import useScannerQuote from "./useScannerQuote";
 import { asOfPriorityLabel } from "./scannerQuoteTruth";
+import { scannerOriginEvidence, type ScannerOriginEvidence } from "../services/scannerOrigin";
 import { beginnerCandidatePresentation, simpleConditionStatus } from "./scannerDecisionPresentation";
 import { scannerCandidateEvidence, scannerTieSummary } from "./scannerCandidateEvidence";
 import {
@@ -90,7 +91,7 @@ type Props = {
   aiReviewEnabled: boolean;
   aiReviewAvailable: boolean;
   aiReviewFeatureStatus: string | null;
-  onAnalyzeStock: (item: StockSearchItem) => void;
+  onAnalyzeStock: (item: StockSearchItem, evidence?: ScannerOriginEvidence | null) => void;
   onOpenHoldings?: (target: { market: "KOSPI" | "KOSDAQ"; ticker: string; name: string }) => void;
 };
 
@@ -1567,7 +1568,7 @@ export default function ScannerPanel({
     } catch {
       // Navigation still works even when sessionStorage is unavailable.
     }
-    onAnalyzeStock(stockItem(candidate));
+    onAnalyzeStock(stockItem(candidate), result ? scannerOriginEvidence(candidate, result) : null);
   }
 
   function onWorkspaceTabKeyDown(event: KeyboardEvent<HTMLButtonElement>) {

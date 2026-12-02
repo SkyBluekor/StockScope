@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { normalizeScannerOrigin, type ScannerOriginEvidence } from "./services/scannerOrigin";
 import NumericStepper, { formatIntegerInput, parseFormattedNumber } from "./components/NumericStepper";
 import { BeginnerGlossary, BeginnerIndicatorSummary, TermHelp } from "./components/BeginnerHelp";
 import { AnalysisDetailHeader, AnalysisHub, PullbackConfirmationPanel, type AnalysisSection } from "./components/AnalysisHub";
@@ -312,6 +313,7 @@ export default function App() {
   const [analysisSection, setAnalysisSection] = useState<AnalysisSection>("summary");
   const [selectedStrategyIndex, setSelectedStrategyIndex] = useState(0);
   const [scannerOrigin, setScannerOrigin] = useState(initialAnalysisSelection?.scannerOrigin ?? false);
+  const [originEvidence, setOriginEvidence] = useState<ScannerOriginEvidence | null>(initialAnalysisSelection?.originEvidence ?? null);
   const selectedStockKeyRef = useRef(stockIdentity(stockMarket, stockCode));
   const stockSearchRequestIdRef = useRef(0);
   const stockContextRequestIdRef = useRef(0);
@@ -593,7 +595,7 @@ export default function App() {
 
   function chooseStock(
     item: StockSearchItem,
-    options: { loadContext?: boolean; origin?: "scanner" | null } = {},
+    options: { loadContext?: boolean; origin?: "scanner" | null; evidence?: ScannerOriginEvidence | null } = {},
   ) {
     const normalizedCode = item.code.trim().toUpperCase();
     const nextKey = stockIdentity(item.market, normalizedCode);
@@ -602,6 +604,8 @@ export default function App() {
 
     selectedStockKeyRef.current = nextKey;
     setScannerOrigin(options.origin === "scanner");
+    const evidence = options.origin === "scanner" ? normalizeScannerOrigin(options.evidence, item.market, normalizedCode) : null;
+    setOriginEvidence(evidence);
     setStockCode(normalizedCode);
     setStockMarket(item.market);
     setSelectedStockName(item.name);
@@ -613,6 +617,7 @@ export default function App() {
       code: normalizedCode,
       name: item.name,
       scannerOrigin: options.origin === "scanner",
+      originEvidence: evidence,
     });
 
     if (!sameStock) {
@@ -659,6 +664,7 @@ export default function App() {
       setStockBusy(false);
       setStrategyBusy(false);
       setScannerOrigin(false);
+      setOriginEvidence(null);
       setSelectedStockName("");
       setStockCode("");
       setStock(null);
@@ -1038,6 +1044,7 @@ const strategyName: Record<string, string> = {
               onRunAnalysis={() => void runStrategyAnalysis()}
               strategyMessage={strategyMessage}
               scannerOrigin={scannerOrigin}
+              originEvidence={normalizeScannerOrigin(originEvidence, stockMarket, stockCode)}
               onBackToScanner={() => navigateApp("scanner")}
               onOpenHoldings={openHoldingsForStock}
             >
@@ -2246,8 +2253,8 @@ const strategyName: Record<string, string> = {
               aiReviewEnabled={jevReviewEnabled}
               aiReviewAvailable={jevReviewFeature?.available === true && jevReviewFeature.feature_status === "ACTIVE"}
               aiReviewFeatureStatus={jevFeatureLoading ? "STATUS_LOADING" : jevFeatureError ? "STATUS_ERROR" : jevReviewFeature?.feature_status ?? "STATUS_ERROR"}
-              onAnalyzeStock={(item) => {
-                chooseStock(item, { loadContext: true, origin: "scanner" });
+              onAnalyzeStock={(item, evidence) => {
+                chooseStock(item, { loadContext: true, origin: "scanner", evidence });
                 navigateApp("analysis");
               }}
               onOpenHoldings={(target) => openHoldingsForStock(target)}

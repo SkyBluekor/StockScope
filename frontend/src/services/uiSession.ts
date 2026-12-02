@@ -1,8 +1,11 @@
+import { normalizeScannerOrigin, type ScannerOriginEvidence } from "./scannerOrigin";
+
 export type AnalysisSelectionContext = {
   market: "KOSPI" | "KOSDAQ";
   code: string;
   name: string;
   scannerOrigin: boolean;
+  originEvidence?: ScannerOriginEvidence | null;
   savedAt: number;
 };
 
@@ -51,6 +54,7 @@ export function readAnalysisSelectionContext(): AnalysisSelectionContext | null 
     code,
     name,
     scannerOrigin: value.scannerOrigin === true,
+    originEvidence: value.scannerOrigin === true ? normalizeScannerOrigin(value.originEvidence, market, code) : null,
     savedAt: typeof value.savedAt === "number" && Number.isFinite(value.savedAt) ? value.savedAt : 0,
   };
 }
