@@ -17,7 +17,7 @@ from app.backtest.exit_policy_validation_runner import (
     ExitPolicyValidationRunnerConfig,
 )
 from app.backtest.risk_validation import RiskPolicyValidationService
-from app.backtest.scanner import StockScannerService
+from app.prospective.scanner_observer import ObservedStockScannerService as StockScannerService
 from app.backtest.market_store import HistoricalMarketStore
 from app.backtest.scanner_candidate_recheck import (
     attach_recheck_execution_lineage,

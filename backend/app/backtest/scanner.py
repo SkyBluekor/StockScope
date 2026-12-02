@@ -2197,8 +2197,6 @@ class StockScannerService:
         progress: ProgressCallback | None = None,
         selection_policy_pin: SelectionPolicyPin | None = None,
     ) -> dict[str, Any]:
-        # Per-run observational sidecar, never persisted in the Scanner cache.
-        self.decision_ledger = None
         run_policy = (
             selection_policy_pin
             or self.selection_registry.pin_active_selection_policy()
@@ -2360,7 +2358,6 @@ class StockScannerService:
             timings["data_prepare_seconds"] = time.perf_counter() - t_data
 
             universe_rows: list[dict[str, Any]] = []
-            decision_population: list[tuple[str, dict[str, Any], str | None]] = []
             latest_dates: dict[str, str] = {}
             market_summaries: list[dict[str, Any]] = []
             index_rows_by_market: dict[str, list[dict[str, Any]]] = {}
@@ -2403,13 +2400,10 @@ class StockScannerService:
                     reason = self._special_reason(row)
                     if reason is not None:
                         special_excluded += 1
-                        decision_population.append((market, row, reason))
                         continue
                     if float(row.get("trade_value") or 0) < self.engine.LIQUIDITY_THRESHOLD:
                         liquidity_filtered += 1
-                        decision_population.append((market, row, "LIQUIDITY_THRESHOLD"))
                         continue
-                    decision_population.append((market, row, None))
                     ordinary.append(row)
                 ordinary.sort(key=lambda row: (float(row.get("trade_value") or 0), float(row.get("market_cap") or 0)), reverse=True)
                 prefiltered_by_market[market] = ordinary[: self.QUICK_LIMIT_PER_MARKET]
@@ -2721,19 +2715,6 @@ class StockScannerService:
                     **{key: round(value, 3) for key, value in timings.items()},
                 },
             }
-            # Record only observed membership after the existing decisions.
-            # Failure is isolated from recommendation results and the cache.
-            if not partial_data:
-                try:
-                    from app.prospective.decision_ledger import build_decision_ledger
-                    self.decision_ledger = build_decision_ledger(
-                        population=decision_population, quick_inputs=quick_inputs,
-                        quick_candidates=quick_candidates, deep_inputs=deep_inputs,
-                        deep_results=deep_results, ranked=ranked_actionable,
-                        top=top, more=more, result=result,
-                    )
-                except Exception:
-                    self.decision_ledger = None
             # Do not freeze a result while current data or recoverable historical
             # evidence can still be prepared. Structural history limits are stable
             # for the same analysis date and therefore do not block caching.

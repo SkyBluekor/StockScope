@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ScannerCandidate, ScannerResponse } from "../services/api";
 import { getJevCandidateReviewFit, type JevCandidateReviewFit } from "../services/jevApi";
 import { getJevStockChoicePreview, executeJevStockChoice, type JevStockChoicePreview } from "../services/jevApi";
@@ -541,6 +541,8 @@ export default function ScannerAiReview(props: Props) {
   const [authoredEntry, setAuthoredEntry] = useState<{
     key: string; data: JevStockChoiceAuthored;
   } | null>(null);
+  const authoredSelection = useRef(selectedKey);
+  authoredSelection.current = selectedKey;
   const [authoredNote, setAuthoredNote] = useState("");
   const [authoredOriginal, setAuthoredOriginal] = useState(false);
   const [authoredNoExternal, setAuthoredNoExternal] = useState(false);
@@ -555,6 +557,7 @@ export default function ScannerAiReview(props: Props) {
     let active = true;
     setChoiceQuery(null);
     setAuthoredEntry(null);
+    setAuthoredBusy(false);
     setAuthoredNote("");
     setAuthoredOriginal(false);
     setAuthoredNoExternal(false);
@@ -606,6 +609,7 @@ export default function ScannerAiReview(props: Props) {
     const key = selectedKey;
     try {
       const item = await getJevStockChoiceAuthored(captureId, sampleIndex);
+      if (authoredSelection.current !== key) return;
       if (item.available && (item.candidate?.capture_id !== captureId
           || item.candidate?.sample_index !== sampleIndex
           || item.candidate?.market !== candidate.market
@@ -616,11 +620,11 @@ export default function ScannerAiReview(props: Props) {
       setAuthoredNote(item.note ?? "");
       setAuthoredMessage(null);
     } catch {
-      setAuthoredMessage("직접 작성 입력 조회 실패 · 로컬 서버와 DB를 확인하세요.");
+      if (authoredSelection.current === key) setAuthoredMessage("직접 작성 입력 조회 실패 · 로컬 서버와 DB를 확인하세요.");
     }
   }
   async function saveAuthoredNote() {
-    if (!captureId || !authoredOriginal || !authoredNoExternal || !authoredTransfer
+    if (!captureId || !currentAuthored?.available || !authoredOriginal || !authoredNoExternal || !authoredTransfer
         || authoredBusy || authoredNote.trim().length < 24) return;
     setAuthoredBusy(true);
     setAuthoredMessage(null);
@@ -831,9 +835,13 @@ export default function ScannerAiReview(props: Props) {
       </div>
       <details key={selectedKey + ":authored"} className="scanner-jev-motion-details"
         data-jev-b4-authored="true"
-        onToggle={event => {if (event.currentTarget.open) void loadAuthoredNote();}}>
+        onToggle={event => {if (event.currentTarget.open && !currentAuthored) void loadAuthoredNote();}}>
         <summary>직접 작성한 종목 검토 의견 등록 (선택)</summary>
-        {currentAuthored?.available === false ? (
+        {!currentAuthored ? (
+          <div><p role="status">{authoredMessage || "저장된 의견을 확인하는 중..."}</p>
+            {authoredMessage && <button type="button" onClick={() => void loadAuthoredNote()}>다시 확인</button>}
+          </div>
+        ) : currentAuthored.available === false ? (
           <p>로컬 입력 기능이 꺼져 있습니다. 서버에서 STOCKSCOPE_JEV_B4_LOCAL_AUTHORED=1 설정 후 재실행하세요.</p>
         ) : (
           <div>
