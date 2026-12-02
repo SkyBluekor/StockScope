@@ -1,3 +1,15 @@
+# StockScope 개발 실행 안내
+
+> 2026-12-02 · [마스터 개발 기술서 v2.1](docs/STOCKSCOPE_MASTER_TECHNICAL_SPEC_v2.1.md)이 P0~P6의 현재 단일 제품 개발 기준이다. 현재 P0 전이 게이트를 먼저 완료하고 P1로 이동한다. 기존 JEV 우선순위/경로/상태는 아래 역사 기록이며 현재 작업 순서를 지시하지 않는다.
+
+- 개발 브랜치: `codex/p0-01-mvp-c1-c2-integration-20261022`, Draft PR #170. 기존 다른 브랜치 및 main 보존, 전체 병합 금지.
+- 기존 모듈 재사용, 실제 기능 구현·회귀 검증 및 실환경 인수 구분. 운영 DB/유료 API/외부 전송/정책 활성화는 별도 승인; 키·계좌·원본 데이터 비공개. 기술서 §11에 상태와 필요한 변경만 기록한다.
+- 사용자의 실제 PC 경로 및 실행 설정을 우선하고 격리 복사본으로 안전성을 확인한다. 실제 운영 정책을 변경하지 않는다.
+
+---
+
+## 역사 기록 — 2026-10-29 JEV 중심 개발 안내 (현재 우선순위 아님)
+
 # StockScope agent/developer continuation guide
 
 > Updated 2026-10-29. **Read before starting further StockScope development.** This is a routing note for Codex/other ChatGPT sessions, not a license to ignore product safety or the user's instructions.

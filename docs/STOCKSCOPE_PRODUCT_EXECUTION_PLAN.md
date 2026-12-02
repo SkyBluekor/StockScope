@@ -1,4 +1,6 @@
-# StockScope — 제품 목표·단일 실행계획 (현재 사용 브랜치)
+# StockScope — 제품 목표·단일 실행계획 (2026-11 구현 이력)
+
+> **2026-12-02:** 현재 제품 개발 기준은 [StockScope 마스터 개발 기술서 v2.1](STOCKSCOPE_MASTER_TECHNICAL_SPEC_v2.1.md)이다. 아래 과거 구현 기록·안전 조건은 보존하되 JEV-B4 등의 이전 작업 순서는 새 P0~P6 계획을 우선한다. 기존 동결 정책·권리/승인 경계는 유지한다.
 
 > 기준: 2026-11-03 KST · 저장소 `SkyBluekor/StockScope`
 >
