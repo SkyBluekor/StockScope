@@ -10,7 +10,11 @@ from app.prospective.comparison_observation import (
 from app.prospective.decision_ledger import (
     build_decision_ledger, migrate_decision_ledger, persist_decision_ledger,
 )
-from test_p1_decision_ledger import _fixture, _db
+from pathlib import Path
+import runpy
+
+_helpers = runpy.run_path(str(Path(__file__).with_name("test_p1_decision_ledger.py")), run_name="p1_ledger_helpers")
+_fixture, _db = _helpers["_fixture"], _helpers["_db"]
 from app.prospective.models import canonical_json, digest_json
 
 
