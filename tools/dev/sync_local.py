@@ -36,6 +36,7 @@ from tools.data import migrate_selection_policy_pin_vnp1s3 as p1s3
 from tools.data import migrate_feedback_vnp2s1 as p2s1
 from tools.data import migrate_prospective_vnp2s2 as p2s2
 from tools.data import migrate_scanner_rank_evidence_jevx1 as rank_x1
+from tools.data import migrate_scanner_comparison_p1 as comparison_p1
 from tools.data import migrate_holdings_decision_vnp3s1 as p3s1
 from tools.data import migrate_holdings_recovery_vnp3s2 as p3s2
 from tools.data import migrate_watch_vnp4s1 as p4s1
@@ -860,6 +861,16 @@ MIGRATIONS: tuple[MigrationSpec, ...] = (
         lambda paths: rank_x1.migrate_scanner_rank_evidence(
             simulation_db=paths.simulation
         ),
+    ),
+    MigrationSpec(
+        "MASTER-P1-COMPARISON",
+        "Scanner Comparison Ledger",
+        _simple_detector(
+            "MASTER-P1-COMPARISON", "Scanner Comparison Ledger", db_attr="simulation",
+            expected_tables=comparison_p1.TABLES, required_base=comparison_p1.BASE_TABLES,
+            meta_table=comparison_p1.META, expected_version=comparison_p1.SCHEMA_VERSION,
+        ),
+        lambda paths: comparison_p1.migrate_decision_ledger(paths.simulation),
     ),
     MigrationSpec(
         "JEV-SHADOW-V1",
