@@ -81,13 +81,22 @@ function Sparkline({ points }: { points: IndexPoint[] }) {
   );
 }
 
-function IndexCard({ name, point, history }: { name: string; point: IndexPoint; history: IndexPoint[] }) {
+function IndexCard({ name, point, history, session, basisDate }: {
+  name: string; point: IndexPoint; history: IndexPoint[];
+  session?: NonNullable<MarketDashboard["market_sessions"]>["KOSPI"];
+  basisDate?: string | null;
+}) {
   return (
     <article className="summary-card index-card">
       <div>
         <span className="summary-label">{name}</span>
         <strong className="summary-value">{number(point.close)}</strong>
         <span className={`summary-change ${rateClass(point.change_rate)}`}>{signedRate(point.change_rate)}</span>
+        <small className="summary-sub">KRX · 지수 {formatDate(session?.index_date ?? basisDate ?? point.date)}</small>
+        {session && <small className="summary-sub">{session.status === "READY"
+          ? `종목 ${formatDate(session.stock_date)} · 상승 ${number(session.breadth?.up)} / 하락 ${number(session.breadth?.down)}`
+          : "종목·지수 자료 확인 필요"}</small>}
+        {session?.fallback_used && <small>이전 확정일 참고</small>}
       </div>
       <Sparkline points={history} />
     </article>
@@ -104,7 +113,11 @@ export default function MarketOverviewWorkspace({
   onReload,
   onNavigate,
 }: Props) {
-  const breadth = dashboard?.market.breadth;
+  const aligned = Boolean(dashboard?.data_freshness.kospi_data_date
+    && dashboard.data_freshness.kospi_data_date === dashboard.data_freshness.kosdaq_data_date);
+  const aggregateAvailable = Boolean(dashboard && aligned
+    && (dashboard.data_freshness.aggregate_available ?? dashboard.market.breadth.total > 0));
+  const breadth = aggregateAvailable ? dashboard?.market.breadth : undefined;
   const upPercent = breadth?.total ? (breadth.up / breadth.total) * 100 : 0;
   const downPercent = breadth?.total ? (breadth.down / breadth.total) * 100 : 0;
   const macroHorizons = new Map(
@@ -128,7 +141,7 @@ export default function MarketOverviewWorkspace({
         </div>
         <div className="date-box">
           <span>시장 요약 기준</span>
-          <strong>{formatDate(dashboard?.data_date)}</strong>
+          <strong>{dashboard && !aggregateAvailable ? "통합 판단 보류" : formatDate(dashboard?.data_date)}</strong>
           {dashboard?.fallback_used && <small>최근 확정 거래일 사용 중</small>}
         </div>
       </section>
@@ -160,21 +173,28 @@ export default function MarketOverviewWorkspace({
       {dashboard && (
         <>
           <section className="summary-grid">
-            <IndexCard name="KOSPI" point={dashboard.indices.kospi} history={dashboard.history.kospi} />
-            <IndexCard name="KOSDAQ" point={dashboard.indices.kosdaq} history={dashboard.history.kosdaq} />
+            <IndexCard name="KOSPI" point={dashboard.indices.kospi} history={dashboard.history.kospi}
+              session={dashboard.market_sessions?.KOSPI} basisDate={dashboard.data_freshness.kospi_data_date} />
+            <IndexCard name="KOSDAQ" point={dashboard.indices.kosdaq} history={dashboard.history.kosdaq}
+              session={dashboard.market_sessions?.KOSDAQ} basisDate={dashboard.data_freshness.kosdaq_data_date} />
             <article className="summary-card">
               <span className="summary-label">시장 상태</span>
-              <strong className="summary-value text-value">{dashboard.market.regime}</strong>
-              <span className="summary-sub">상승 종목 비율 {(dashboard.market.breadth.up_ratio * 100).toFixed(1)}%</span>
+              <strong className="summary-value text-value">{aggregateAvailable ? dashboard.market.regime : "판단 보류"}</strong>
+              <span className="summary-sub">{aggregateAvailable ? `상승 종목 비율 ${(dashboard.market.breadth.up_ratio * 100).toFixed(1)}%` : "동일 거래일 자료 필요"}</span>
             </article>
             <article className="summary-card">
               <span className="summary-label">변동성 프록시</span>
-              <strong className="summary-value text-value">{dashboard.market.volatility_proxy}</strong>
-              <span className="summary-sub">평균 절대 등락 {dashboard.market.breadth.avg_abs_change_rate.toFixed(2)}%</span>
+              <strong className="summary-value text-value">{aggregateAvailable ? dashboard.market.volatility_proxy : "확인 불가"}</strong>
+              <span className="summary-sub">{aggregateAvailable ? `평균 절대 등락 ${dashboard.market.breadth.avg_abs_change_rate.toFixed(2)}%` : "자료 확인 전"}</span>
             </article>
           </section>
 
+          {!aggregateAvailable && <div className="freshness-notice" role="status">
+            <strong>통합 시장 비교 보류</strong>
+            <span>{aligned ? "일부 종목·지수 자료가 부족합니다." : "KOSPI와 KOSDAQ의 기준일이 다릅니다."} 각 시장의 기준일을 확인하세요.</span>
+          </div>}
           <section className="dashboard-grid">
+            {aggregateAvailable && <>
             <article className="panel market-panel">
               <div className="panel-head">
                 <div>
@@ -242,6 +262,7 @@ export default function MarketOverviewWorkspace({
               </div>
             </article>
 
+            </>}
             <article className="panel summary-panel">
               <div className="panel-head">
                 <div>
@@ -251,8 +272,8 @@ export default function MarketOverviewWorkspace({
                 <span className="source-chip purple">규칙 기반</span>
               </div>
               <div className="summary-copy">
-                <strong>{dashboard.market.regime}</strong>
-                <p>{dashboard.summary}</p>
+                <strong>{aggregateAvailable ? dashboard.market.regime : "통합 판단 보류"}</strong>
+                <p>{aggregateAvailable ? dashboard.summary : "같은 거래일의 종목과 지수 자료를 확인할 때까지 통합 시장 폭·업종·거래대금 순위를 표시하지 않습니다."}</p>
               </div>
 
               <section className="macro-reference-inline" aria-label="미국 10년물 금리 참고">

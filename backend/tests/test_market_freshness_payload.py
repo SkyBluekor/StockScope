@@ -30,3 +30,48 @@ async def test_dashboard_explains_fallback_reason():
     assert "2026.09.08" in result["data_freshness"]["message"]
     assert "2026.09.07" in result["data_freshness"]["message"]
     assert "5분" in result["data_freshness"]["retry_note"]
+
+
+class MixedDateKrx(FakeKrx):
+    async def latest_index_daily(self, market, as_of=None):
+        result = await super().latest_index_daily(market, as_of)
+        result["date"] = "20260908" if market == "KOSPI" else "20260907"
+        result["main_index"] = {"name": market, "close": 3000, "change_rate": 1.0}
+        return result
+
+    async def stock_daily(self, market, bas_date, code=None):
+        return {"date": bas_date, "rows": [{"code": "005930", "close": 100,
+                "change_rate": 1.0, "trade_value": 100000}], "count": 1}
+
+
+@pytest.mark.asyncio
+async def test_dashboard_never_combines_different_sessions():
+    result = await MarketDataService(MixedDateKrx(), FakeDart()).market_dashboard()
+    assert result["market_sessions"]["KOSPI"]["index_date"] == "20260908"
+    assert result["market_sessions"]["KOSDAQ"]["index_date"] == "20260907"
+    assert result["market_sessions"]["KOSPI"]["breadth"]["up"] == 1
+    assert result["data_freshness"]["aggregate_available"] is False
+    assert result["data_freshness"]["aggregate_reason"] == "MARKET_DATE_MISMATCH"
+    assert result["market"]["regime"] == "판단 보류"
+    assert result["top_turnover"] == result["strong_groups"] == []
+
+
+@pytest.mark.asyncio
+async def test_dashboard_aggregate_available_when_same_session():
+    class SameDateKrx(MixedDateKrx):
+        async def latest_index_daily(self, market, as_of=None):
+            result = await super().latest_index_daily(market, as_of)
+            result["date"] = "20260907"
+            return result
+    result = await MarketDataService(SameDateKrx(), FakeDart()).market_dashboard()
+    assert result["data_freshness"]["aggregate_available"] is True
+    assert result["market"]["breadth"]["total"] == 2
+    assert len(result["top_turnover"]) == 2
+
+
+@pytest.mark.asyncio
+async def test_dashboard_missing_stock_evidence_is_not_neutral_market():
+    result = await MarketDataService(FakeKrx(), FakeDart()).market_dashboard()
+    assert result["data_freshness"]["aggregate_available"] is False
+    assert result["market_sessions"]["KOSPI"]["breadth"] is None
+    assert result["market"]["regime"] == "판단 보류"

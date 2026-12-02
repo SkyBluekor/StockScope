@@ -188,7 +188,34 @@ class MarketDataService:
 
         kospi_main = kospi_index.get("main_index") or {}
         kosdaq_main = kosdaq_index.get("main_index") or {}
-        all_stocks = kospi_stocks["rows"] + kosdaq_stocks["rows"]
+        # An all-market statistic is meaningful only for the same complete
+        # session. Keep independently dated market references available.
+        market_sessions = {}
+        for scope, index, stocks in (
+            ("KOSPI", kospi_index, kospi_stocks),
+            ("KOSDAQ", kosdaq_index, kosdaq_stocks),
+        ):
+            main = index.get("main_index") or {}
+            stock_date = stocks.get("date")
+            rows = stocks.get("rows") or []
+            date_aligned = bool(index.get("date") and stock_date == index["date"])
+            local_breadth = self._breadth(rows) if date_aligned else None
+            usable = bool(date_aligned and main.get("close") is not None
+                          and main.get("change_rate") is not None and local_breadth
+                          and local_breadth["total"] > 0)
+            market_sessions[scope] = {
+                "index_date": index.get("date"),
+                "stock_date": stock_date,
+                "status": "READY" if usable else "INCOMPLETE_OR_UNALIGNED",
+                "fallback_used": bool(index.get("fallback_used")),
+                "breadth": local_breadth if usable else None,
+                "source": "KRX",
+            }
+        aggregate_available = (
+            kospi_date == kosdaq_date
+            and all(item["status"] == "READY" for item in market_sessions.values())
+        )
+        all_stocks = kospi_stocks["rows"] + kosdaq_stocks["rows"] if aggregate_available else []
         breadth = self._breadth(all_stocks)
 
         kospi_rate = float(kospi_main.get("change_rate") or 0)
@@ -207,10 +234,17 @@ class MarketDataService:
 
         top_turnover = self._top_turnover(all_stocks, 8)
 
+        if not aggregate_available:
+            regime = "판단 보류"
+            regime_note = ("두 시장의 거래일 또는 종목·지수 자료가 일치하지 않아 "
+                           "통합 시장 상태를 판단하지 않습니다.")
+            volatility = "확인 불가"
+            strong_groups = []
         summary_parts = [regime_note]
-        summary_parts.append(
-            f"상승 종목은 {breadth['up']}개, 하락 종목은 {breadth['down']}개로 집계됐습니다."
-        )
+        if aggregate_available:
+            summary_parts.append(
+                f"상승 종목은 {breadth['up']}개, 하락 종목은 {breadth['down']}개로 집계됐습니다."
+            )
         if strong_groups:
             names = ", ".join(str(item["name"]) for item in strong_groups[:3])
             summary_parts.append(f"상대적으로 강한 지수/업종 그룹은 {names}입니다.")
@@ -254,8 +288,13 @@ class MarketDataService:
                 "data_date": data_date,
                 "kospi_data_date": kospi_date,
                 "kosdaq_data_date": kosdaq_date,
+                "aggregate_available": aggregate_available,
+                "aggregate_reason": None if aggregate_available else (
+                    "MARKET_DATE_MISMATCH" if kospi_date != kosdaq_date else "MARKET_EVIDENCE_INCOMPLETE"
+                ),
                 "retry_note": "당일 KRX 빈 응답은 5분만 임시 보관하고 이후 다시 확인합니다.",
             },
+            "market_sessions": market_sessions,
             "market": {
                 "regime": regime,
                 "volatility_proxy": volatility,

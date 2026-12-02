@@ -263,8 +263,18 @@ export type MarketDashboard = {
     data_date: string;
     kospi_data_date: string;
     kosdaq_data_date: string;
+    aggregate_available?: boolean;
+    aggregate_reason?: string | null;
     retry_note: string;
   };
+  market_sessions?: Record<"KOSPI" | "KOSDAQ", {
+    index_date: string | null;
+    stock_date: string | null;
+    status: "READY" | "INCOMPLETE_OR_UNALIGNED";
+    fallback_used: boolean;
+    breadth: MarketDashboard["market"]["breadth"] | null;
+    source: string;
+  }>;
   market: {
     regime: string;
     volatility_proxy: string;
