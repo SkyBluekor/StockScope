@@ -25,6 +25,7 @@ from app.jev.prospective_incremental_s22 import (
     IncrementalObservationError, apply_batch, evaluate_batch, _result,
 )
 from tools.data.common import market_db_path, simulation_db_path
+from app.prospective.comparison_observation import refresh_comparison_batch
 
 
 def parser() -> argparse.ArgumentParser:
@@ -57,6 +58,10 @@ def execute(args: argparse.Namespace) -> dict[str, Any]:
         if not args.acknowledge_simulation_writes:
             raise IncrementalObservationError("EXPLICIT_SIMULATION_WRITE_ACK_REQUIRED")
         result = apply_batch(sim, market, **kw)
+    result["comparison_observations"] = refresh_comparison_batch(
+        sim, market, as_of=args.as_of, after=args.after,
+        limit_captures=args.limit_captures, apply=args.mode == "apply",
+    )
     # Cap the visible JSON without limiting the complete source denominator
     # or changing the internally executed batch.
     rows = result.pop("observed_or_cached", [])

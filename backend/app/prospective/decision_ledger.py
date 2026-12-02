@@ -138,7 +138,7 @@ def build_decision_ledger(
             role, reason = "RANKED_UNSHOWN", "RETURN_LIMIT"
         rank = (r.get("priority") or {}).get("rank") if r is not None else None
         row = {
-            "market": key[0], "ticker": key[1], "signal_date": signal_date,
+            "market": key[0], "ticker": key[1], "name": source.get("name"), "signal_date": signal_date,
             "role": role, "reason": reason, "rank": rank,
             "sample_index": returned_indices.get(key),
             "action": d.get("action") if d is not None else None,

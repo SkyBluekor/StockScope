@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 from app.core.config import PROJECT_ROOT
 from app.prospective.rank_comparison import compare_capture_candidates
 from app.prospective.decision_ledger import read_decision_ledger
+from app.prospective.comparison_observation import evaluate_comparison_capture
 from app.prospective.capture_observation_journal import list_journal, capture_journal
 from app.prospective.saved_capture_comparison import compare_saved_captures
 from app.prospective.stock_capture_timeline import stock_capture_timeline
@@ -159,6 +160,13 @@ def get_scanner_comparison_ledger(
         db_path=_service().catalog.db_path, capture_id=capture_id,
         limit=limit, offset=offset, role=role, sampled_only=sampled_only,
     )
+
+
+@router.get("/captures/{capture_id}/comparison-observations")
+def get_scanner_comparison_observations(capture_id: str):
+    """Current saved-market comparison observations; never writes or fetches."""
+    service = _service()
+    return evaluate_comparison_capture(service.catalog.db_path, service.evaluator.market.db_path, capture_id=capture_id)
 
 
 @router.get("/captures/{capture_id}/compare-history")
