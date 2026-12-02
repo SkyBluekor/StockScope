@@ -131,3 +131,30 @@ def test_no_writes_for_partial_cached_or_duplicate_legacy(tmp_path):
         source_job_id="job",ledger=ledger,result=args["result"])["status"] == "CAPTURE_NOT_COMPLETE"
     with sqlite3.connect(path) as c:
         assert c.execute("SELECT COUNT(*) FROM scanner_comparison_set").fetchone()[0] == 0
+
+
+def test_real_prospective_schema_and_capture_link(tmp_path):
+    from app.prospective import ProspectiveCatalog
+    from app.prospective.models import ProspectiveCaptureRequest
+    from tools.data.migrate_prospective_vnp2s2 import migrate_prospective_store
+    path=tmp_path/"actual_sim.db"
+    with sqlite3.connect(path) as conn:
+        conn.execute("CREATE TABLE simulation_placeholder(id INTEGER PRIMARY KEY)")
+    migrate_prospective_store(path)
+    migrate_decision_ledger(path)
+    args=_fixture()
+    result={**args["result"],"candidates":args["top"],"more_candidates":args["more"]}
+    request=ProspectiveCaptureRequest("KOSPI","2026-12-01",1,"LEGACY_UNSPECIFIED",None)
+    catalog=ProspectiveCatalog(path)
+    capture=catalog.finalize_capture(source_job_id="p1-integration",request=request,result=result,
+                                     require_policy_provenance=False)
+    assert capture["status"]=="COMPLETE"
+    ledger=build_decision_ledger(**args)
+    assert capture["id"]
+    saved=persist_decision_ledger(db_path=path,capture={"status":"COMPLETE","capture_id":capture["id"]},
+        source_job_id="p1-integration",ledger=ledger,result=args["result"])
+    assert saved["status"]=="STORED"
+    with sqlite3.connect(path) as conn:
+        assert conn.execute("PRAGMA foreign_key_check").fetchall()==[]
+        assert conn.execute("SELECT COUNT(*) FROM prospective_recommendation_sample").fetchone()[0]==2
+        assert conn.execute("SELECT COUNT(*) FROM scanner_comparison_member").fetchone()[0]==20

@@ -113,3 +113,26 @@ def test_paged_and_recent_batch(tmp_path):
     assert plan["simulation_db_writes"]==0 and sim.read_bytes()==before
     assert refresh_comparison_batch(sim,market,recent=True,apply=True,**kw)["simulation_db_writes"]==ledger["sampled_count"]*3
     assert refresh_comparison_batch(sim,market,recent=True,apply=True,**kw)["simulation_db_writes"]==0
+
+
+def test_paged_refresh_reports_remaining_cursor_and_partial_failure(monkeypatch,tmp_path):
+    from tools.data import prospective_incremental_s22 as cli
+    def base(*a,**kw):
+        return {"next_cursor":"next" if kw["after"] is None else None,
+                "counts":{"new_observation":1},"simulation_db_writes":1}
+    def comparison(*a,**kw):
+        return {"status":"COMPLETE_PAGE","next_cursor":"next" if kw["after"] is None else None,
+                "counts":{"AVAILABLE":1,"WRITE_SAVED":1},"simulation_db_writes":2}
+    monkeypatch.setattr(cli,"apply_batch",base)
+    monkeypatch.setattr(cli,"refresh_comparison_batch",comparison)
+    p=tmp_path/"unused.db"
+    first=cli.refresh_observation_pages(p,p,max_pages=1,apply=True)
+    assert first["status"]=="MORE_PAGES" and first["next_cursor"]=="next"
+    all_pages=cli.refresh_observation_pages(p,p,max_pages=2,apply=True)
+    assert all_pages["status"]=="COMPLETE"
+    assert all_pages["s22_writes"]==2 and all_pages["comparison_writes"]==4
+    monkeypatch.setattr(cli,"refresh_comparison_batch",
+                        lambda *a,**kw:{"status":"COMPARISON_MIGRATION_REQUIRED"})
+    error=cli.refresh_observation_pages(p,p,max_pages=2,apply=True)
+    assert error["status"]=="COMPARISON_PAGE_INCOMPLETE"
+    assert error["s22_writes"]==1

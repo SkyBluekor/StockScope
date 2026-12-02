@@ -334,3 +334,38 @@ def test_p005_g1_fake_http_success_cannot_pass_without_sqlite_capture(tmp_path):
     assert report["error_code"] == "FROZEN_CAPTURE_DB_READ_UNAVAILABLE"
     assert report["q7_approval_eligible"] is False
 
+
+
+def test_opt_in_resume_precedes_freshness_and_preserves_no_old_scans(tmp_path, monkeypatch):
+    sim=_db(tmp_path)
+    market=tmp_path/"market.db"
+    calls=[]
+    monkeypatch.setattr(daily,"recover_existing_observations",
+        lambda *args,**kw:(calls.append(("recover",kw["scope"])) or
+            {"hold_new_scanner":False,"observation_refresh":{"status":"COMPLETE"},
+             "missed_scanner_reconstructed":False}))
+    def http(path,**kw):
+        calls.append(("http",path))
+        return {"status":"HOLD"}
+    report=daily.run_once(scope="ALL",now=MONDAY,simulation_db=sim,market_db=market,
+                         log_root=tmp_path/"daily",http=http,server=_server,recover_observations=True)
+    assert calls==[("recover","ALL"),("http","/api/backtest/scanner/freshness")]
+    assert report["status"]=="SKIPPED_NO_FRESH_CONFIRMED_EOD"
+    assert report["recovery"]["missed_scanner_reconstructed"] is False
+
+
+def test_failed_recovery_refreshes_local_observations_and_holds_scanner(tmp_path,monkeypatch):
+    async def blocked(*args,**kw):
+        raise daily.gap_recovery.GapFillError("KRX_BUDGET_PREFLIGHT_BLOCKED")
+    monkeypatch.setattr(daily.gap_recovery,"apply",blocked)
+    refresh=[]
+    monkeypatch.setattr(daily,"refresh_observation_pages",
+                        lambda *a,**kw:(refresh.append(kw) or {"status":"COMPLETE"}))
+    sim=_db(tmp_path)
+    def http(*a,**kw):
+        pytest.fail("scanner must not run after failed recovery")
+    report=daily.run_once(scope="ALL",now=MONDAY,simulation_db=sim,market_db=tmp_path/"market.db",
+        log_root=tmp_path/"daily",http=http,server=_server,recover_observations=True)
+    assert refresh==[{"today":MONDAY.date(),"apply":True}]
+    assert report["error_code"]=="MARKET_RECOVERY_BLOCKED"
+    assert report["recovery"]["market_recovery"]["reason"]=="KRX_BUDGET_PREFLIGHT_BLOCKED"
