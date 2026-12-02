@@ -35,7 +35,9 @@ const date = (v: unknown) => {
 export function scannerOriginEvidence(candidate: ScannerCandidate, result: ScannerResponse): ScannerOriginEvidence | null {
   const matches = [...result.candidates, ...result.more_candidates].filter(
     c => c.market === candidate.market && c.code === candidate.code && c.data_date === candidate.data_date);
-  if (matches.length !== 1 || matches[0] !== candidate || !date(candidate.data_date)) return null;
+  if (matches.length !== 1 || !date(candidate.data_date)) return null;
+  // Use the original member of the source response, not a UI projection.
+  candidate = matches[0];
   return normalizeScannerOrigin({
     market: candidate.market, code: candidate.code, basisDate: candidate.data_date,
     generatedAt: result.generated_at,
@@ -46,7 +48,7 @@ export function scannerOriginEvidence(candidate: ScannerCandidate, result: Scann
     reason: candidate.reason,
     passed: candidate.conditions.passed, total: candidate.conditions.total,
     riskStatus: candidate.risk.status, warnings: candidate.risk.warnings,
-    missing: candidate.conditions.top_missing.map(item => item.label || item.raw),
+    missing: (candidate.conditions.top_missing ?? []).map(item => item.label || item.raw),
     invalidation: candidate.entry_risk_guide?.risk?.invalidation_price,
     next: candidate.user_action?.detail,
     horizon: result.horizon_context?.intent,

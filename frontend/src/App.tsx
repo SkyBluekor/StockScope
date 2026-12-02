@@ -575,6 +575,10 @@ export default function App() {
     try {
       const result = await fetchStockContext(normalizedCode, market, { signal: controller.signal });
       if (requestId !== stockContextRequestIdRef.current || selectedStockKeyRef.current !== requestKey) return;
+      if (stockIdentity(result.market, result.code) !== requestKey
+          || (result.stock.code && result.stock.code.trim().toUpperCase() !== normalizedCode)) {
+        throw new Error("조회한 종목 정보가 선택 종목과 일치하지 않습니다.");
+      }
       setStock(result);
       setStockContextError(null);
       setStockMessage(`${result.company.corp_name ?? result.stock.name ?? normalizedCode} 조회 완료`);
