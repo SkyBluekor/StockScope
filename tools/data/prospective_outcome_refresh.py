@@ -172,6 +172,8 @@ def _resume_ranges(
     with _readonly(sim) as c, _readonly(market) as m:
         tables = {r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
         has_comparison = {"scanner_comparison_set", "scanner_comparison_member"} <= tables
+        capture_columns = {r[1] for r in c.execute("PRAGMA table_info(prospective_capture_run)")}
+        has_capture_dates = {"actual_data_date", "market_scope", "status"} <= capture_columns
         for market_name in markets:
             row = m.execute(
                 """SELECT MAX(d.bas_dd)
@@ -208,6 +210,15 @@ def _resume_ranges(
                     raise GapFillError("RESUME_BASELINE_TOO_OLD_USE_EXPLICIT_BOUNDED_RANGE")
                 if recent[market_name]:
                     start = min(start, date.fromisoformat(recent[market_name]))
+                if has_capture_dates:
+                    recent_capture = c.execute(
+                        "SELECT MIN(actual_data_date) FROM prospective_capture_run "
+                        "WHERE status='COMPLETE' AND market_scope IN (?, 'ALL') "
+                        "AND actual_data_date BETWEEN ? AND ?",
+                        (market_name, floor.isoformat(), cutoff.isoformat()),
+                    ).fetchone()[0]
+                    if recent_capture:
+                        start = min(start, date.fromisoformat(recent_capture))
             starts[market_name] = start
     ranges: dict[str, list[date]] = {}
     for market_name, start in starts.items():

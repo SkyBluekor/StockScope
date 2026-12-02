@@ -10,6 +10,7 @@ A future observed market bar is not a real trade return or a Q7 approval.
 from __future__ import annotations
 
 import argparse
+import asyncio
 from contextlib import closing, contextmanager
 from datetime import date, datetime, time, timedelta, timezone
 import json
@@ -34,6 +35,8 @@ from app.jev.q7_observation_s16 import measure as observe_outcomes
 from app.prospective.models import digest_json
 from app.prospective.comparison_observation import refresh_comparison_batch
 from tools.data.common import market_db_path, simulation_db_path
+from tools.data import prospective_outcome_refresh as gap_recovery
+from tools.data.prospective_incremental_s22 import refresh_observation_pages
 from tools.data.p0_02_operational_store_audit import inspect_operational_store
 
 VERSION = "STOCKSCOPE_PROSPECTIVE_DAILY_S17_V1"
@@ -397,6 +400,27 @@ def _write_result(path: Path, report: dict[str, Any]) -> None:
         tmp.unlink(missing_ok=True)
 
 
+def recover_existing_observations(sim: Path, market: Path, *, scope: str,
+                                  today: date) -> dict[str, Any]:
+    """Explicit opt-in: fill only missing local market days, then update evidence.
+
+    No old Scanner jobs. Read/refresh existing observations even if recovery
+    cannot reach the provider. Preserve partial status and the missing range.
+    """
+    try:
+        recovered = asyncio.run(gap_recovery.apply(
+            sim, market, today=today, resume_scope=scope,
+            max_days=gap_recovery.MAX_APPLY_DAYS,
+        ))
+    except (gap_recovery.GapFillError, sqlite3.Error, OSError, ValueError, KeyError) as exc:
+        recovered = {"status": "BLOCKED", "reason": str(exc) if isinstance(exc,gap_recovery.GapFillError)
+                     else type(exc).__name__}
+    observed = refresh_observation_pages(sim, market, today=today, apply=True)
+    hold = recovered["status"] == "BLOCKED" or bool(recovered.get("errors"))
+    return {"market_recovery": recovered, "observation_refresh": observed,
+            "hold_new_scanner": hold, "missed_scanner_reconstructed": False}
+
+
 def run_once(*, scope: str = "KOSPI", candidate_limit: int = 5,
              simulation_db: Path | None = None, market_db: Path | None = None,
              log_root: Path = DEFAULT_LOG_ROOT,
@@ -404,6 +428,7 @@ def run_once(*, scope: str = "KOSPI", candidate_limit: int = 5,
              http: Callable[..., dict[str, Any]] = _http,
              sleep: Callable[[float], None] = time_module.sleep,
              server: Callable[..., Any] = _backend_session,
+             recover_observations: bool = False,
              ) -> dict[str, Any]:
     if scope not in ("KOSPI", "KOSDAQ", "ALL") or type(candidate_limit) is not int or not 1 <= candidate_limit <= 10:
         raise DailyError("DAILY_ARGUMENT_INVALID")
@@ -423,7 +448,15 @@ def run_once(*, scope: str = "KOSPI", candidate_limit: int = 5,
         return _report("HOLD_EXISTING_RUN_LOCK", local_date=today.isoformat())
     with os.fdopen(fd, "w", encoding="utf-8") as fp:
         fp.write(_now().isoformat())
+    recovery = None
     try:
+        if recover_observations:
+            recovery = recover_existing_observations(sim, market, scope=scope, today=today)
+            if recovery["hold_new_scanner"]:
+                outcome = _report("HOLD_MANUAL_REVIEW", local_date=today.isoformat(),
+                                  error_code="MARKET_RECOVERY_BLOCKED", recovery=recovery)
+                _write_result(log, outcome)
+                return outcome
         with server(http):
             freshness = http(
                 "/api/backtest/scanner/freshness", method="POST",
@@ -436,6 +469,7 @@ def run_once(*, scope: str = "KOSPI", candidate_limit: int = 5,
                     local_date=today.isoformat(),
                     freshness_status=str(freshness.get("status")),
                     freshness_data_date=freshness.get("resolved_as_of_date"),
+                    recovery=recovery,
                 )
                 _write_result(log, outcome)
                 return outcome
@@ -450,9 +484,9 @@ def run_once(*, scope: str = "KOSPI", candidate_limit: int = 5,
                     existing_capture_status=prior["status"],
                     outcome_status=observations["status"],
                     outcome_windows=observations.get("windows"),
-                    comparison_observations=refresh_comparison_batch(
-                        sim, market, today=today, apply=True, recent=True, limit_captures=40,
-                    ),
+                    recovery=recovery,
+                    comparison_observations=(recovery["observation_refresh"] if recovery else
+                        refresh_comparison_batch(sim, market, today=today, apply=True, recent=True, limit_captures=40)),
                 )
                 _write_result(log, outcome)
                 return outcome
@@ -519,6 +553,7 @@ def run_once(*, scope: str = "KOSPI", candidate_limit: int = 5,
                 outcome_status=observations["status"],
                 outcome_windows=observations.get("windows"),
                 comparison_recording=raw.get("comparison_recording"),
+                recovery=recovery,
                 comparison_observations=refresh_comparison_batch(
                     sim, market, today=today, apply=True, recent=True, limit_captures=40,
                 ),
@@ -532,6 +567,7 @@ def run_once(*, scope: str = "KOSPI", candidate_limit: int = 5,
             "HOLD_MANUAL_REVIEW",
             local_date=today.isoformat(),
             error_code=reason,
+            recovery=recovery,
             note="자동 재시도 전에 Scanner job과 Frozen Capture 상태 확인 필요",
         )
         _write_result(log, error)
@@ -544,6 +580,8 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="StockScope S17 optional daily prospective collector")
     parser.add_argument("--scope", choices=("KOSPI", "KOSDAQ", "ALL"), default="KOSPI")
     parser.add_argument("--candidate-limit", type=int, default=5)
+    parser.add_argument("--recover-observations", action="store_true",
+                        help="Opt in to bounded missing EOD recovery and observation revision refresh before Scanner")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--dry-run", action="store_true")
     mode.add_argument("--preflight", action="store_true",
@@ -577,7 +615,8 @@ def main(argv: list[str] | None = None) -> int:
                          server_started=False)
     else:
         try:
-            result = run_once(scope=args.scope, candidate_limit=args.candidate_limit)
+            result = run_once(scope=args.scope, candidate_limit=args.candidate_limit,
+                              recover_observations=args.recover_observations)
         except DailyError as exc:
             result = _report("HOLD_MANUAL_REVIEW", error_code=exc.code)
     print(json.dumps(result, ensure_ascii=False, indent=2))
