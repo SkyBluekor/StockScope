@@ -1,4 +1,5 @@
 import type { StrategyGovernanceOverview } from "../services/strategyGovernanceApi";
+import StrategyResearchPanel from "./StrategyResearchPanel";
 
 function productionSourceLabel(source: string) {
   if (source === "ACTIVE_SELECTION_POLICY") return "승인된 운영 정책";
@@ -111,6 +112,7 @@ export default function StrategyOperationsPanel({
             </p>
           )}
 
+          <StrategyResearchPanel key={overview.production_policy.policy_hash} policy={overview.production_policy}/>
           <details className="sim-strategy-ops-details">
             <summary>기술 정보 보기</summary>
             <dl>

@@ -293,3 +293,23 @@ export function rollbackProductionSelectionPolicy(
     postJson({ expected_active_policy_id: expectedActivePolicyId }),
   );
 }
+
+
+export type ResearchManifestRequest = {
+ request_id:string;hypothesis:string;expected_policy_hash:string;candidate_keys:string[];source_run_id:string|null;
+ development_start:string;development_end:string;holdout_start:string;holdout_end:string;
+ minimum_delta_pp:number;maximum_drawdown_pct:number;minimum_signal_days:number;walk_forward_folds:number;
+};
+export type ResearchManifest = {
+ id:string;hypothesis:string;manifest_hash:string;registered_at:string;status:string;evaluation_status:string;
+ baseline_strategy_keys:string[];candidate_keys:string[];removed_keys:string[];
+ criteria:{development_start:string;development_end:string;holdout_start:string;holdout_end:string;
+ minimum_delta_pp:number;maximum_drawdown_pct:number;minimum_signal_days:number;walk_forward_folds:number};
+ production_change_allowed:false;
+};
+export function listResearchManifests(){
+ return apiJson<ResearchManifest[]>("/api/simulation/strategy-governance/research-manifests");
+}
+export function createResearchManifest(input:ResearchManifestRequest){
+ return apiJson<ResearchManifest>("/api/simulation/strategy-governance/research-manifests",postJson(input));
+}

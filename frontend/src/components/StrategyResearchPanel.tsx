@@ -1,0 +1,61 @@
+import {useEffect,useState} from "react";
+import {createResearchManifest,listResearchManifests,type ResearchManifest,type ProductionSelectionPolicyStatus} from "../services/strategyGovernanceApi";
+export default function StrategyResearchPanel({policy}:{policy:ProductionSelectionPolicyStatus}){
+ const [open,setOpen]=useState(false);
+ const [rows,setRows]=useState<ResearchManifest[]>([]);
+ const [message,setMessage]=useState("");
+ const [busy,setBusy]=useState(false);
+ const [ready,setReady]=useState(false);
+ const [hypothesis,setHypothesis]=useState("");
+ const [remove,setRemove]=useState<string[]>([]);
+ const [source,setSource]=useState("");
+ const [values,setValues]=useState<Record<string,string>>({});
+ const fields=[["development_start","개발 시작","date"],["development_end","개발 종료","date"],
+ ["holdout_start","미래 검증 시작","date"],["holdout_end","미래 검증 종료","date"],
+ ["minimum_delta_pp","최소 순수익 개선 (%p)","number"],["maximum_drawdown_pct","허용 최대 낙폭 (%)","number"],
+ ["minimum_signal_days","최소 독립 신호일","number"],["walk_forward_folds","순차 검증 구간 수","number"]];
+ useEffect(()=>{if(!open)return;let live=true;listResearchManifests().then(r=>{if(live){setRows(r);setReady(true)}})
+ .catch(e=>{if(live){setReady(false);setMessage(String(e.message||e))}});return()=>{live=false}},[open,policy.policy_hash]);
+ const keys=policy.operating_strategies.map(r=>r.strategy_key);
+ async function save(){
+  setBusy(true);setMessage("");
+  try{
+   const result=await createResearchManifest({request_id:crypto.randomUUID(),hypothesis,expected_policy_hash:policy.policy_hash,
+    candidate_keys:keys.filter(k=>!remove.includes(k)),source_run_id:source.trim()||null,
+    development_start:values.development_start,development_end:values.development_end,
+    holdout_start:values.holdout_start,holdout_end:values.holdout_end,
+    minimum_delta_pp:Number(values.minimum_delta_pp),maximum_drawdown_pct:Number(values.maximum_drawdown_pct),
+    minimum_signal_days:Number(values.minimum_signal_days),walk_forward_folds:Number(values.walk_forward_folds)});
+   setRows(r=>[result,...r]);setMessage("연구 조건을 고정했습니다. 운영 정책은 변경하지 않았습니다.");
+   setHypothesis("");setRemove([]);setSource("");setValues({});
+  }catch(e){setMessage(e instanceof Error?e.message:String(e))}finally{setBusy(false)}
+ }
+ return <details open={open} onToggle={e=>setOpen(e.currentTarget.open)}>
+  <summary><strong>전략 집합 개선 연구 · 사전 등록</strong></summary>
+  {open&&<>
+   <p>현재 정책에서 일부 전략을 제외하는 가설을 사전에 등록합니다. 수치 기준은 연구용 선택이며 Q7 운영 승인과 관계없습니다.</p>
+   <p>기준선 {policy.policy_id} · {keys.length}개 전략</p>
+   {ready&&<form onSubmit={e=>{e.preventDefault();void save()}}>
+    <label>개선 가설<textarea required maxLength={2000} value={hypothesis} onChange={e=>setHypothesis(e.currentTarget.value)}/></label>
+    <fieldset><legend>연구용 제외 전략 (운영에는 반영되지 않음)</legend>
+     {keys.map(k=><label key={k}><input type="checkbox" checked={remove.includes(k)} onChange={e=>setRemove(r=>e.target.checked?[...r,k]:r.filter(x=>x!==k))}/>{k}</label>)}
+    </fieldset>
+    <label>참고 완료 평가 run ID (선택)<input value={source} onChange={e=>setSource(e.currentTarget.value)}/></label>
+    <div className="sim-prospective-form">{fields.map(([k,label,type])=><label key={k}>{label}
+     <input required type={type} step={type==="number"?(k.includes("days")||k.includes("folds")?"1":"any"):undefined}
+      value={values[k]??""} onChange={e=>{const v=e.currentTarget.value;setValues(old=>({...old,[k]:v}))}}/>
+    </label>)}</div>
+    <button className="sim-secondary" type="submit" disabled={busy||remove.length===0||remove.length>=keys.length||!hypothesis.trim()||fields.some(([k])=>!values[k])}>연구 조건 고정</button>
+   </form>}
+   {!ready&&<p>저장소가 준비되지 않았다면 명시적 P4 마이그레이션을 먼저 실행해야 합니다.</p>}
+   {message&&<p role="status">{message}</p>}
+   <h4>등록된 연구</h4>
+   {rows.length===0?<p>등록된 연구 없음</p>:rows.map(r=><details key={r.id}>
+    <summary>{r.hypothesis} · 검증 대기</summary>
+    <p>제외 {r.removed_keys.join(", ")} · {r.registered_at}</p>
+    <p>검증 {r.criteria.holdout_start} ~ {r.criteria.holdout_end} · 최소 개선 {r.criteria.minimum_delta_pp}%p · 허용 낙폭 {r.criteria.maximum_drawdown_pct}%</p>
+    <small>지문 {r.manifest_hash} · 운영 변경 불가</small>
+   </details>)}
+  </>}
+ </details>
+}

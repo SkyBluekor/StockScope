@@ -149,6 +149,52 @@ class RollbackRequest(StrictModel):
     expected_active_policy_id: str = Field(min_length=1)
 
 
+class ResearchManifestRequest(StrictModel):
+    request_id: str = Field(min_length=1,max_length=200)
+    hypothesis: str = Field(min_length=1,max_length=2000)
+    expected_policy_hash: str = Field(min_length=1,max_length=200)
+    candidate_keys: list[str] = Field(min_length=1,max_length=10)
+    source_run_id: str | None = Field(default=None,max_length=200)
+    development_start: str
+    development_end: str
+    holdout_start: str
+    holdout_end: str
+    minimum_delta_pp: float
+    maximum_drawdown_pct: float
+    minimum_signal_days: int
+    walk_forward_folds: int
+
+
+@router.get("/research-manifests")
+def list_research_manifests():
+    from app.simulation.research_manifest import ResearchManifestStore, ResearchError
+    try:
+        return ResearchManifestStore(_simulation_db()).list()
+    except ResearchError as exc:
+        raise HTTPException(status_code=409,detail={"code":exc.code,"message":exc.message}) from exc
+
+
+@router.post("/research-manifests",status_code=201)
+def create_research_manifest(request: ResearchManifestRequest):
+    from app.simulation.research_manifest import ResearchManifestStore, ResearchError
+    from app.feedback.adapter import FeedbackEvidenceAdapter, FeedbackAdapterError
+    from app.feedback.models import EvidenceSelector
+
+    def reference(run_id):
+        if not run_id:
+            return None
+        row=FeedbackEvidenceAdapter(simulation_db=_simulation_db()).resolve(
+            EvidenceSelector(source_type="PROSPECTIVE",source_id=run_id))[0]
+        return {"run_id":run_id,"report_id":row.source_item_id,"source_hash":row.source_hash,
+                "purpose":"HYPOTHESIS_REFERENCE_ONLY","learning_eligible":False}
+
+    try:
+        return ResearchManifestStore(_simulation_db()).create(
+            request.model_dump(),baseline_reader=_query_service().production_policy,source_reader=reference)
+    except (ResearchError,FeedbackAdapterError,StrategyGovernanceQueryError,SelectionPolicyError) as exc:
+        raise HTTPException(status_code=409,detail={"code":exc.code,"message":str(exc)}) from exc
+
+
 @router.get("/overview")
 def governance_overview():
     try:

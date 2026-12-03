@@ -428,4 +428,9 @@ P1의 첫 격리 실행에서 쓸 **시범 설정**은 시장별 경계 1순위�
 
 - P3 Feedback 연결: 기존 selector에 PROSPECTIVE 완료 평가 run ID를 추가한다. 전향 평가 report·protocol·manifest·진단 지문 및 단위 건수 연결을 읽기 전용으로 확인하고, 고정 run 전체를 한 reference로 저장한다. P3 이전 run 또는 필터 요청, 미완료/누락/불일치 원본은 명시 오류. 기존 Feedback cohort/report 저장과 source verification 재사용. 캡처별 가중 관측·가설·반례·가상 실행 제한은 고정 근거로 별도 조회하며 일반 Tracking/Validation/Execution/Backtest 평균 및 run 간 표본 수에 합산하지 않는다. source hash는 저장된 전체 report에 결합. 학습/정책 권한 없음, schema 변경 없음, 실제 운영 DB 실행 없음. 직전 진단 CI 4/4 PASS; 추가 CI 및 실자료 인수 별도.
 
+### P4 최초 구현 — 연구 조건 사전 등록
+
+- P3 Feedback 통합 CI [4/4 PASS](https://github.com/SkyBluekor/StockScope/actions/runs/47037196645). P3 기초 자동 검증 완료, 실제 성숙 표본·실사용 인수 대기. P4 독립 연구 개발 착수.
+- L1 현재 운영 전략의 진부분집합만 지원하는 연구 manifest를 별도 불변 Simulation 테이블에 저장한다. 현재 실제 pin 정책 hash·Scanner baseline·등록된 전략 정의·선택적 완료 평가 원본 hash·사용자 입력 개선 폭/낙폭/최소 신호일·walk-forward 구간·미래 holdout 기간을 고정한다. 날짜 기준 KST 등록일 이후 최종 검증만 허용하고 20거래일 purge 및 동일 입력/비용/PIT/shadow 요구를 계약에 기록한다. 실제 분할·평가 실행·독립 shadow 검증은 후속. Legacy 정의 일치 미입증 상태 유지, Q7 잠금·Risk·NO_TRADE·운영 정책·기존 보고서는 변경하지 않는다. 명시적 마이그레이션 `tools/data/migrate_research_manifest_p4.py --simulation-db <path>` 필요; GET/POST에서 자동 생성하지 않음. 실 DB 미실행.
+
 후속 세션은 이 표에서 가장 앞선 실행 가능한 작업 하나를 선택한다. 예상과 다른 기존 구현이 나오면 원본·사용자 데이터를 보존한 상태에서 동등 동작을 확인하고 영향받는 계약만 수정한다. 실제 동작과 완료 증거를 확보하면 다음 단계로 이동한다.
