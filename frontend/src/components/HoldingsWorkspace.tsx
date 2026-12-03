@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { searchStocks, type StockSearchItem } from "../services/api";
+import { holdingReviewReference, type HoldingReviewReference } from "../services/investmentNavigation";
 import { readHoldingsViewContext, writeHoldingsViewContext } from "../services/uiSession";
 import useStockQuote from "../hooks/useStockQuote";
 import { analysisContractMessage, contractAction, dataContractStatusLabel, dataContractTone } from "../services/dataContract";
@@ -47,7 +48,7 @@ import {
 import "../holdings.css";
 
 type Props = {
-  onAnalyzeStock?: (item: StockSearchItem) => void;
+  onAnalyzeStock?: (item: StockSearchItem, reference?: HoldingReviewReference | null) => void;
 };
 
 type HoldingsNavigationTarget = {
@@ -1655,8 +1656,9 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
   }
 
   function openSelectedStockAnalysis() {
-    if (!detail || !onAnalyzeStock) return;
-    const market: "KOSPI" | "KOSDAQ" = detail.market === "KOSDAQ" ? "KOSDAQ" : "KOSPI";
+    if (!detail || !onAnalyzeStock || detail.stock_id !== selectedStockIdRef.current
+      || (detail.market !== "KOSPI" && detail.market !== "KOSDAQ")) return;
+    const market = detail.market;
     onAnalyzeStock({
       code: detail.ticker,
       standard_code: detail.ticker,
@@ -1671,7 +1673,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
       listed_date: "",
       listed_shares: null,
       analysis_as_of_date: detail.current_analysis?.market_date ?? null,
-    });
+    }, holdingReviewReference(detail, management));
   }
 
   return (
@@ -1917,7 +1919,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
                 <div className="holdings-actions">
                   {onAnalyzeStock && (
                     <button className="holdings-text-button" type="button" onClick={openSelectedStockAnalysis}>
-                      종목 분석 보기
+                      종목 분석 보기 · 재판단 비교
                     </button>
                   )}
                   <button className="holdings-secondary" type="button" onClick={refreshSelected} disabled={refreshingAnalysis}>

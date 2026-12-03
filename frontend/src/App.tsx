@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { normalizeScannerOrigin, type ScannerOriginEvidence } from "./services/scannerOrigin";
+import { matchingHoldingReference, type HoldingReviewReference, type MarketScanRequest } from "./services/investmentNavigation";
 import NumericStepper, { formatIntegerInput, parseFormattedNumber } from "./components/NumericStepper";
 import { BeginnerGlossary, BeginnerIndicatorSummary, TermHelp } from "./components/BeginnerHelp";
 import { AnalysisDetailHeader, AnalysisHub, PullbackConfirmationPanel, type AnalysisSection } from "./components/AnalysisHub";
@@ -314,6 +315,8 @@ export default function App() {
   const [selectedStrategyIndex, setSelectedStrategyIndex] = useState(0);
   const [scannerOrigin, setScannerOrigin] = useState(initialAnalysisSelection?.scannerOrigin ?? false);
   const [originEvidence, setOriginEvidence] = useState<ScannerOriginEvidence | null>(initialAnalysisSelection?.originEvidence ?? null);
+  const [holdingReference, setHoldingReference] = useState<HoldingReviewReference | null>(null);
+  const [marketScanRequest, setMarketScanRequest] = useState<MarketScanRequest | null>(null);
   const selectedStockKeyRef = useRef(stockIdentity(stockMarket, stockCode));
   const stockSearchRequestIdRef = useRef(0);
   const stockContextRequestIdRef = useRef(0);
@@ -610,6 +613,7 @@ export default function App() {
     setScannerOrigin(options.origin === "scanner");
     const evidence = options.origin === "scanner" ? normalizeScannerOrigin(options.evidence, item.market, normalizedCode) : null;
     setOriginEvidence(evidence);
+    setHoldingReference(null);
     setStockCode(normalizedCode);
     setStockMarket(item.market);
     setSelectedStockName(item.name);
@@ -669,6 +673,7 @@ export default function App() {
       setStrategyBusy(false);
       setScannerOrigin(false);
       setOriginEvidence(null);
+      setHoldingReference(null);
       setSelectedStockName("");
       setStockCode("");
       setStock(null);
@@ -899,9 +904,31 @@ const strategyName: Record<string, string> = {
     navigateApp("holdings");
   }
 
-  function openAnalysisFromHoldings(item: StockSearchItem) {
+  function openAnalysisFromHoldings(item: StockSearchItem, reference?: HoldingReviewReference | null) {
     chooseStock(item, { loadContext: true, origin: null });
+    setHoldingReference(matchingHoldingReference(reference ?? null, item.market, item.code));
+    // Force a fresh, explicitly requested comparison, even for the same ticker.
+    strategyRequestIdRef.current += 1;
+    strategyAbortRef.current?.abort();
+    strategyAbortRef.current = null;
+    setStrategyBusy(false);
+    setStrategyAnalysis(null);
+    setLastAnalysisInputSignature("");
+    setReferencePriceInput("");
+    setReferenceHighInput("");
+    setReferenceLowInput("");
+    setReferenceVolumeInput("");
+    setPositionMode("NOT_HELD");
+    setAveragePriceInput("");
+    setHoldingQuantityInput("");
+    setStrategyMessage("저장된 내 종목 판단과 비교하려면 새 분석을 실행하세요.");
+    setAnalysisSection("summary");
     navigateApp("analysis");
+  }
+
+  function openMarketScan(request: MarketScanRequest) {
+    setMarketScanRequest(request);
+    navigateApp("scanner");
   }
 
   function openActiveDataTask() {
@@ -1012,6 +1039,7 @@ const strategyName: Record<string, string> = {
               macroReferenceError={macroReferenceError}
               onReload={() => void loadDashboard()}
               onNavigate={navigateApp}
+              onMarketScan={openMarketScan}
             />
           ) : appPage === "analysis" ? (
             <StockAnalysisWorkspace
@@ -1049,6 +1077,7 @@ const strategyName: Record<string, string> = {
               strategyMessage={strategyMessage}
               scannerOrigin={scannerOrigin}
               originEvidence={normalizeScannerOrigin(originEvidence, stockMarket, stockCode)}
+              holdingReference={matchingHoldingReference(holdingReference, stockMarket, stockCode)}
               onBackToScanner={() => navigateApp("scanner")}
               onOpenHoldings={openHoldingsForStock}
             >
@@ -2254,6 +2283,8 @@ const strategyName: Record<string, string> = {
             />
           ) : appPage === "scanner" ? (
             <ScannerPanel
+              marketScanRequest={marketScanRequest}
+              onMarketScanRequestHandled={() => setMarketScanRequest(null)}
               aiReviewEnabled={jevReviewEnabled}
               aiReviewAvailable={jevReviewFeature?.available === true && jevReviewFeature.feature_status === "ACTIVE"}
               aiReviewFeatureStatus={jevFeatureLoading ? "STATUS_LOADING" : jevFeatureError ? "STATUS_ERROR" : jevReviewFeature?.feature_status ?? "STATUS_ERROR"}

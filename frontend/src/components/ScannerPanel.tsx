@@ -37,6 +37,7 @@ import {
 } from "./scannerProgress";
 import {
   clearActiveDataTask,
+  dataTaskIsRunning,
   readActiveDataTask,
   writeActiveDataTask,
 } from "../services/dataTask";
@@ -46,6 +47,7 @@ import ScannerPositionBoundaryCard from "./ScannerPositionBoundaryCard";
 import ScannerPriceStatus from "./ScannerPriceStatus";
 import useScannerQuote from "./useScannerQuote";
 import { asOfPriorityLabel } from "./scannerQuoteTruth";
+import { marketScopeSwitchAllowed, type MarketScanRequest } from "../services/investmentNavigation";
 import { scannerOriginEvidence, type ScannerOriginEvidence } from "../services/scannerOrigin";
 import { beginnerCandidatePresentation, simpleConditionStatus } from "./scannerDecisionPresentation";
 import { scannerCandidateEvidence, scannerTieSummary } from "./scannerCandidateEvidence";
@@ -88,6 +90,8 @@ function horizonChoiceLabel(value: string | null | undefined): string {
 }
 
 type Props = {
+  marketScanRequest?: MarketScanRequest | null;
+  onMarketScanRequestHandled?: () => void;
   aiReviewEnabled: boolean;
   aiReviewAvailable: boolean;
   aiReviewFeatureStatus: string | null;
@@ -792,6 +796,8 @@ function CandidateDetail({
 }
 
 export default function ScannerPanel({
+  marketScanRequest,
+  onMarketScanRequestHandled,
   aiReviewEnabled,
   aiReviewAvailable,
   aiReviewFeatureStatus,
@@ -1720,6 +1726,22 @@ export default function ScannerPanel({
           <p>최근 거래일에 확인된 자료로 살펴볼 종목을 찾습니다.</p>
         </div>
       </section>
+
+      {marketScanRequest && <section className="scanner-control-card" aria-label="시장 현황에서 선택한 탐색 범위">
+        <div><strong>{marketScanRequest.scope} 후보 탐색</strong>
+          <p>시장 현황 참고일 {formatDate(marketScanRequest.referenceDate)} · 실제 실행 시 최신 확정 일봉을 다시 확인합니다.</p>
+          <small>범위 변경 시 현재 화면의 후보 목록은 초기화되지만 저장된 탐색 기록은 유지됩니다. 자동 탐색을 실행하지 않습니다.</small>
+        </div>
+        <div className="scanner-control-actions">
+          <button type="button" disabled={!marketScopeSwitchAllowed(busy,dataTaskIsRunning(readActiveDataTask()))}
+            onClick={() => {
+              if (!marketScopeSwitchAllowed(busy,dataTaskIsRunning(readActiveDataTask()))) return;
+              changeScope(marketScanRequest.scope);
+              onMarketScanRequestHandled?.();
+            }}>{marketScanRequest.scope} 범위 선택</button>
+          <button type="button" onClick={onMarketScanRequestHandled}>기존 화면 유지</button>
+        </div>
+      </section>}
 
       <section className="scanner-control-card">
         <div>

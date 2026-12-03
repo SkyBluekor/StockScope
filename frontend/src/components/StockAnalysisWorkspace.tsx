@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { ScannerOriginEvidence } from "../services/scannerOrigin";
+import type { HoldingReviewReference } from "../services/investmentNavigation";
 import { CompanySourceReference, FinancialSourceReference } from "./CompanySourceReference";
 import type { DomesticMarketSessionResponse, StockContext, StockDataContract, StockQuoteResponse, StockSearchItem, StrategyAnalysis } from "../services/api";
 import { analysisContractMessage, dataContractStatusLabel, dataContractTone } from "../services/dataContract";
@@ -47,6 +48,7 @@ type Props = {
   strategyMessage: string;
   scannerOrigin: boolean;
   originEvidence?: ScannerOriginEvidence | null;
+  holdingReference?: HoldingReviewReference | null;
   onBackToScanner: () => void;
   onOpenHoldings: (target: { market: "KOSPI" | "KOSDAQ"; ticker: string; name: string }) => void;
   children?: ReactNode;
@@ -154,6 +156,7 @@ export default function StockAnalysisWorkspace({
   strategyMessage,
   scannerOrigin,
   originEvidence,
+  holdingReference,
   onBackToScanner,
   onOpenHoldings,
   children,
@@ -227,6 +230,34 @@ export default function StockAnalysisWorkspace({
           </div>
         </section>
       )}
+
+      {holdingReference && <section className="stock-analysis-company-summary" aria-label="내 종목 재판단 비교">
+        <div className="stock-analysis-section-heading"><span>REVIEW</span><h3>내 종목 재판단 비교</h3></div>
+        <p>{holdingReference.name} · {holdingReference.held ? "보유 중" : "관심 종목"} · 이동 시점의 저장 기록 참고</p>
+        <div className="stock-analysis-data-state">
+          <div className="stock-analysis-resource-state">
+            <span>기존 저장 판단</span>
+            <strong>{holdingReference.analysis ? holdingReference.analysis.action+" · "+holdingReference.analysis.strategy : "저장 분석 없음"}</strong>
+            {holdingReference.analysis && <small>{formatDate(holdingReference.analysis.date)} · 위험 {holdingReference.analysis.risk} · 리비전 {holdingReference.analysis.revision}</small>}
+            {holdingReference.analysis && <small>기준 {holdingReference.analysis.reference ?? "미확인"} · 손절 {holdingReference.analysis.stop ?? "미확인"} · 목표 {holdingReference.analysis.target1 ?? "미확인"} / {holdingReference.analysis.target2 ?? "미확인"}</small>}
+          </div>
+          <div className="stock-analysis-resource-state">
+            <span>새 종목 분석 · 별도 참고</span>
+            <strong>{strategyAnalysis && !analysisOutdated ? selectedStrategy ? strategyLabel[selectedStrategy.strategy] ?? selectedStrategy.strategy : "전략 결과 확인" : "새 분석 실행 필요"}</strong>
+            {strategyAnalysis && !analysisOutdated && <small>{formatDate(strategyBasisDate)} · {manualReferenceBasis ? "가상 참고가격 시나리오" : confirmedEodBasis ? "확정 일봉" : "기준 미확인"} · {strategyAnalysis.risk_gate.active ? "위험 차단" : "위험 차단 없음"}</small>}
+            {strategyAnalysis && !analysisOutdated && plan && <small>기준 {formatNumber(plan.entry_price,"원")} · 손절 {formatNumber(plan.invalidation_price,"원")} · 목표 {formatNumber(plan.target1_price,"원")} / {formatNumber(plan.target2_price,"원")}</small>}
+            <small>개별 실제 계좌의 관리 계획이나 적용 가능한 신규 제안이 아닙니다.</small>
+          </div>
+        </div>
+        {holdingReference.held && <details open><summary>이동 당시 실제 보유 관리 계획</summary>
+          {!holdingReference.plansKnown ? <p>관리 계획 조회 미확인</p> : holdingReference.plans.length === 0 ? <p>확인된 적용 계획 없음</p> :
+            <ul>{holdingReference.plans.map(p=><li key={p.positionId}>{p.account} · v{p.version} · {p.appliedAt}
+              <br/>손절 {p.stop} · 목표 {p.target1 ?? "미설정"} / {p.target2 ?? "미설정"}</li>)}</ul>}
+          <small>보유 계획은 이동 당시 참고입니다. 최신 계획과 변경 승인은 내 종목 관리에서 확인하세요.</small>
+        </details>}
+        <button type="button" onClick={() => onOpenHoldings({market:holdingReference.market,ticker:holdingReference.ticker,name:holdingReference.name})}>내 종목 관리로 돌아가기</button>
+        <small>이 비교 화면은 조회 전용이며 실제 보유 수량, 체결 기록, 적용 계획을 변경하지 않습니다.</small>
+      </section>}
 
       <section className="stock-analysis-search" aria-label="분석 종목 검색">
         <div className="stock-search-box">

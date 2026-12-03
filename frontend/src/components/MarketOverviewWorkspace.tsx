@@ -1,4 +1,5 @@
 import type { IndexPoint, MarketDashboard } from "../services/api";
+import type { MarketScanRequest } from "../services/investmentNavigation";
 import type {
   MacroReferenceDiagnosticResponse,
   MacroReferenceFeatureId,
@@ -13,6 +14,7 @@ type Props = {
   macroReferenceError: string | null;
   onReload: () => void;
   onNavigate: (page: "analysis" | "scanner" | "holdings") => void;
+  onMarketScan?: (request: MarketScanRequest) => void;
 };
 
 function number(value: number | null | undefined, suffix = "") {
@@ -112,6 +114,7 @@ export default function MarketOverviewWorkspace({
   macroReferenceError,
   onReload,
   onNavigate,
+  onMarketScan,
 }: Props) {
   const aligned = Boolean(dashboard?.data_freshness.kospi_data_date
     && dashboard.data_freshness.kospi_data_date === dashboard.data_freshness.kosdaq_data_date);
@@ -321,6 +324,10 @@ export default function MarketOverviewWorkspace({
             </div>
             <nav>
               <button type="button" onClick={() => onNavigate("scanner")}>종목 후보 찾기</button>
+              {onMarketScan && <>
+                <button type="button" onClick={() => onMarketScan({scope:"KOSPI",referenceDate:dashboard.data_freshness.kospi_data_date ?? null})}>KOSPI 후보 찾기</button>
+                <button type="button" onClick={() => onMarketScan({scope:"KOSDAQ",referenceDate:dashboard.data_freshness.kosdaq_data_date ?? null})}>KOSDAQ 후보 찾기</button>
+              </>}
               <button type="button" onClick={() => onNavigate("analysis")}>종목 분석</button>
               <button type="button" onClick={() => onNavigate("holdings")}>내 종목 관리</button>
             </nav>
