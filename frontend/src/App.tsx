@@ -889,6 +889,7 @@ const strategyName: Record<string, string> = {
   }
 
   function navigateApp(page: AppPage) {
+    if (page !== "scanner") setMarketScanRequest(null);
     const pathname = `/${page}`;
     if (window.location.pathname !== pathname) window.history.pushState({}, "", pathname);
     setAppPage(page);

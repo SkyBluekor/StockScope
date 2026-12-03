@@ -34,3 +34,9 @@ test("market scope transition is blocked by either active job or busy state",()=
   assert.equal(marketScopeSwitchAllowed(false,false),true);
   for(const [b,a] of [[true,false],[false,true],[true,true]])assert.equal(marketScopeSwitchAllowed(b,a),false);
 });
+
+test("missing or contradictory position management is not proof of no applied plan",()=>{
+  assert.equal(holdingReviewReference(stock,{...management,positions:[]}).plansKnown,false);
+  assert.equal(holdingReviewReference(stock,{...management,positions:[active("p1"),active("p1")]}).plansKnown,false);
+  assert.equal(holdingReviewReference(stock,{...management,positions:[{position_id:"p1",active_plan:{...active("other").active_plan}}]}).plansKnown,false);
+});

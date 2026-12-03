@@ -39,7 +39,10 @@ export function holdingReviewReference(stock: HoldingStock, management: HoldingM
     held:stock.is_held,watched:stock.watch_enabled,capturedAt:new Date().toISOString(),
     analysis:a?{revision:a.revision_id,date:a.market_date,strategy:a.strategy_key,action:a.action_state,
       risk:a.risk_state,reference:a.reference_price,stop:a.stop_price,target1:a.target1_price,target2:a.target2_price}:null,
-    plans,plansKnown:!!source};
+    plans,plansKnown:!!source && [...positions.keys()].every(id => {
+      const rows = source.positions.filter(p=>p.position_id === id);
+      return rows.length === 1 && (!rows[0].active_plan || rows[0].active_plan.position_id === id);
+    })};
 }
 
 export function matchingHoldingReference(ref: HoldingReviewReference | null, market: string, ticker: string) {

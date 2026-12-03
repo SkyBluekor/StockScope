@@ -1588,7 +1588,7 @@ export default function ScannerPanel({
   }
 
   function changeScope(value: MarketScope) {
-    if (busy || value === scope) return;
+    if (!marketScopeSwitchAllowed(busy, dataTaskIsRunning(readActiveDataTask())) || value === scope) return;
     if (pollRef.current != null) window.clearTimeout(pollRef.current);
     clearScannerSession();
     setScope(value);

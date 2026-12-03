@@ -549,3 +549,60 @@ test("B4 optional authored note stays local until explicit one-time model approv
   expect(violations).toEqual([]);
   expect(pageErrors).toEqual([]);
 });
+
+
+test("P2 actual app: market date mismatch, explicit scope choice and no automatic scan",async({page})=>{
+  const {calls,violations}=await setup(page);
+  const breadth={total:2,up:1,down:1,flat:0,up_ratio:.5,avg_abs_change_rate:1};
+  await page.route("**/api/market/dashboard",route=>fulfill(route,{
+    real_trading:false,data_date:previousDate,requested_date:nextDate,fallback_used:true,
+    data_freshness:{status:"FALLBACK",message:"테스트 기준일 불일치",requested_date:nextDate,
+      data_date:previousDate,kospi_data_date:nextDate,kosdaq_data_date:previousDate,
+      aggregate_available:false,aggregate_reason:"MARKET_DATE_MISMATCH",retry_note:"확정 자료 확인"},
+    market_sessions:{
+      KOSPI:{index_date:nextDate,stock_date:nextDate,status:"READY",fallback_used:false,breadth,source:"KRX"},
+      KOSDAQ:{index_date:previousDate,stock_date:previousDate,status:"READY",fallback_used:true,breadth,source:"KRX"}},
+    market:{regime:"판단 보류",volatility_proxy:"확인 불가",breadth},
+    indices:{kospi:{close:3000,change_rate:1,date:nextDate},kosdaq:{close:900,change_rate:-1,date:previousDate}},
+    history:{kospi:[],kosdaq:[]},strong_groups:[],top_turnover:[],summary:"테스트",sources:{}
+  }));
+  await page.route("**/api/market/history?**",route=>fulfill(route,{kospi:[],kosdaq:[]}));
+  await page.route("**/api/macro/reference-diagnostic**",route=>fulfill(route,{reference_diagnostic:{horizons:[],source:{current_observation_date:null}}}));
+  await page.getByRole("button",{name:"시장 현황",exact:true}).click();
+  await expect(page.getByText("통합 시장 비교 보류",{exact:true})).toBeVisible();
+  await expect(page.getByRole("heading",{name:"거래대금 상위 종목"})).toHaveCount(0);
+  await page.getByRole("button",{name:"KOSDAQ 후보 찾기",exact:true}).click();
+  const choice=page.getByRole("region",{name:"시장 현황에서 선택한 탐색 범위"});
+  await expect(choice).toContainText("2026.10.20");
+  await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toBeVisible();
+  await choice.getByRole("button",{name:"KOSDAQ 범위 선택"}).click();
+  await expect(page.getByRole("group",{name:"검색 시장 선택"}).getByRole("button",{name:"KOSDAQ"})).toHaveClass("active");
+  await expect(choice).toHaveCount(0);
+  await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toHaveCount(0);
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
+test("P2 actual app: Scanner source survives detail reload and returns to original candidate",async({page})=>{
+  const {calls,violations}=await setup(page);
+  // Exercise the origin panel even when an independent live context lookup fails.
+  await page.route("**/api/stocks/145720/context?**",route=>fulfill(route,{detail:"합성 조회 실패"},503));
+  await page.route("**/api/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path.includes("/data-contract") || path.includes("/quotes") || path.includes("/market-session"))
+      return fulfill(route,{detail:"합성 자료 없음"},503);
+    return route.fallback();
+  });
+  await page.locator(".scanner-selected-detail .scanner-ux5-primary-action").click();
+  await expect(page).toHaveURL(/\/analysis$/);
+  const origin=page.getByRole("region",{name:"선택 당시 Scanner 판단"});
+  await expect(origin).toContainText("2026.10.20");
+  await expect(origin).toContainText("관망");
+  await expect(origin).toContainText("6/9");
+  await page.reload();
+  await expect(origin).toContainText("2026.10.20");
+  await page.getByRole("button",{name:"후보 목록으로 돌아가기"}).click();
+  await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toHaveAttribute("aria-pressed","true");
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
