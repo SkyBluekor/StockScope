@@ -104,6 +104,15 @@ def worker(workdir):
         plan=service._history_plan(market=market,start=date.fromisoformat(day)-timedelta(
             days=StockScannerService.FAST_HISTORY_CALENDAR_DAYS),end=date.fromisoformat(day))
         require(not plan["work"],"RESEARCH_LOOKBACK_INCOMPLETE","기존 로컬 일봉 이력 부족")
+    # Historical explanatory evidence also resolves exit policies. Never
+    # bootstrap a production mapping while running an isolated research job.
+    from app.simulation.research_trade import FrozenExitRegistry, read_exit_mapping
+    from app.backtest.production_exit_policy import ProductionExitPolicyRegistry
+    exit_reference=read_exit_mapping(ProductionExitPolicyRegistry().runtime_dir)
+    frozen_exit=FrozenExitRegistry(exit_reference["mapping"])
+    service.multi.production_exit.registry=frozen_exit
+    old_token=scanner_module.production_policy_cache_token
+    scanner_module.production_policy_cache_token=frozen_exit.cache_token
     old_cache=StockScannerService.CACHE_ROOT
     old_audit=scanner_module.write_scanner_reproducibility_audit
     StockScannerService.CACHE_ROOT=workdir/"cache"
@@ -118,6 +127,7 @@ def worker(workdir):
     finally:
         StockScannerService.CACHE_ROOT=old_cache
         scanner_module.write_scanner_reproducibility_audit=old_audit
+        scanner_module.production_policy_cache_token=old_token
 
 
 def _run_arm(root,name,snapshot,pin,day,input_hash):
