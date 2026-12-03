@@ -5,7 +5,7 @@ from app.prospective.models import digest_json
 from .research_manifest import require
 from .selection_policy_pin import restore_selection_policy_pin
 
-VERSION = "MASTER_P4_PAIRED_DECISION_REPLAY_V1"
+VERSION = "MASTER_P4_PAIRED_DECISION_REPLAY_V2"
 
 
 def research_pins(manifest, baseline, definitions):
@@ -81,7 +81,10 @@ def project_result(result,pin,day):
                 "rank":(r.get("priority") or {}).get("rank"),"strategy":r["strategy"],
                 "action":r.get("action"),"candidate_state":r.get("candidate_state"),
                 "risk":(r.get("risk") or {}).get("status"),"strategy_version_id":r.get("strategy_version_id"),
-                "definition_hash":r.get("strategy_definition_hash")})
+                "definition_hash":r.get("strategy_definition_hash"),
+                "current_price":r.get("current_price"),
+                "entry_risk_guide":r.get("entry_risk_guide"),
+                "risk_warning":(r.get("risk") or {}).get("warning")})
     summary=result["summary"]
     require(type(summary.get("universe_total")) is int and summary["universe_total"]>0,
             "RESEARCH_UNIVERSE_INVALID","모집단 확인 불가")

@@ -33,7 +33,7 @@ export default function ResearchWalkForwardPanel({id,hash}:{id:string;hash:strin
     <tbody>{plan.folds.map(f=><tr key={f.fold}><th>{f.fold}</th><td>{f.train.start??"—"} ~ {f.train.end??"—"}</td><td>{f.purged_before_test.length}</td><td>{f.test.start??"—"} ~ {f.test.end??"—"}</td><td>{f.test.signal_capacity}</td><td>{label(f.status)}</td></tr>)}</tbody>
    </table></div>}
    <p>최종 검증 {plan.holdout.start} ~ {plan.holdout.end} · 검증 가능 날짜 {plan.holdout.window?.signal_capacity??"미확인"}</p>
-   <small>거래일 수는 독립적인 실제 신호 수가 아닙니다. 검증 구간 끝의 미성숙 라벨과 다음 구간 경계를 넘는 학습 신호는 제외합니다. 개발 신호일의 동일 입력 판단 비교는 격리 CLI에서 실행할 수 있습니다. 이 화면은 실행 결과가 아닙니다. 체결·비용·독립 검증은 미실행. 성과 결론 및 운영 변경 불가.</small>
+   <small>거래일 수는 독립적인 실제 신호 수가 아닙니다. 검증 구간 끝의 미성숙 라벨과 다음 구간 경계를 넘는 학습 신호는 제외합니다. 개발 신호일의 동일 입력 판단 비교는 격리 CLI에서 실행할 수 있습니다. 이 화면은 실행 결과가 아닙니다. 개발 성과 참고는 별도 격리 실행 결과로 확인합니다. 실제 체결·비용·독립 검증은 미실행. 성과 결론 및 운영 변경 불가.</small>
    <p><small>구간 계획 지문 {plan.plan_hash.slice(0,16)} · 현재 조회 참고, 고정된 평가 결과 아님</small></p>
   </>}
  </section>
