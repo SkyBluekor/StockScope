@@ -12,6 +12,8 @@ import {
   type FeedbackSourceType,
 } from "../services/feedbackApi";
 import { SimulationApiError } from "../services/simulationApi";
+import { listProspectiveRuns, type ProspectiveRun } from "../services/prospectiveApi";
+import FrozenEvaluationReference from "./FrozenEvaluationReference";
 
 type Props = {
   selectedValidationId?: string | null;
@@ -35,6 +37,7 @@ function sourceLabel(value: FeedbackSourceType) {
   if (value === "TRACKING") return "Tracking 관찰";
   if (value === "VALIDATION") return "VAL.1 관찰";
   if (value === "EXECUTION") return "VAL.2 가상 실행";
+  if (value === "PROSPECTIVE") return "실제 탐색 고정 평가";
   return "Backtest";
 }
 
@@ -55,6 +58,16 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
   const [report, setReport] = useState<FeedbackReport | null>(null);
   const [selectors, setSelectors] = useState<FeedbackSelector[]>([]);
   const [sourceType, setSourceType] = useState<FeedbackSourceType>("VALIDATION");
+  const [prospectiveRuns,setProspectiveRuns] = useState<ProspectiveRun[]>([]);
+  const [prospectiveError,setProspectiveError] = useState<string|null>(null);
+  useEffect(()=>{
+    if(sourceType!=="PROSPECTIVE")return;
+    let alive=true;
+    setProspectiveError(null);
+    listProspectiveRuns().then(rows=>{if(alive)setProspectiveRuns(rows.filter(r=>r.status==="COMPLETED"))})
+      .catch(error=>{if(alive){setProspectiveRuns([]);setProspectiveError(feedbackError(error));}});
+    return()=>{alive=false};
+  },[sourceType]);
   const [sourceId, setSourceId] = useState(selectedValidationId ?? "");
   const [name, setName] = useState("검증 근거 비교");
   const [busy, setBusy] = useState(false);
@@ -182,7 +195,7 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
         <div>
           <span className="sim-section-kicker">Feedback / Validation</span>
           <h4>기존 근거를 같은 기준끼리 비교</h4>
-          <p>Tracking 관찰, VAL.1 가격 관찰, VAL.2 가상 실행, Backtest를 원본 의미를 유지한 채 연결합니다.</p>
+          <p>Tracking 관찰, VAL.1 가격 관찰, VAL.2 가상 실행, Backtest와 실제 탐색의 고정 평가를 원본 의미를 유지한 채 연결합니다.</p>
         </div>
         <button className="sim-secondary" disabled={busy} onClick={() => void loadCohorts()}>
           목록 새로고침
@@ -210,18 +223,23 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
         </div>
 
         <div className="sim-feedback-source-form">
-          <select value={sourceType} onChange={(event) => setSourceType(event.target.value as FeedbackSourceType)}>
+          <select aria-label="평가 근거 종류" value={sourceType} onChange={(event) => {setSourceType(event.target.value as FeedbackSourceType);setSourceId("");}}>
             <option value="VALIDATION">VAL.1</option>
             <option value="EXECUTION">VAL.2</option>
             <option value="TRACKING">Tracking</option>
             <option value="BACKTEST">Backtest</option>
+            <option value="PROSPECTIVE">실제 탐색 고정 평가</option>
           </select>
-          <input
+          {sourceType==="PROSPECTIVE" ? <select aria-label="완료된 평가 run" value={sourceId} onChange={e=>setSourceId(e.currentTarget.value)}>
+            <option value="">완료된 평가 선택</option>
+            {prospectiveRuns.map(r=><option key={r.id} value={r.id}>{r.completed_at??r.created_at} · {r.source_sample_count}건 · {r.id.slice(0,8)}</option>)}
+          </select> : <input
             value={sourceId}
             onChange={(event) => setSourceId(event.target.value)}
             placeholder={sourceType === "TRACKING" ? "ALL 또는 Tracking ID" : "원본 ID"}
-          />
-          <button className="sim-secondary" onClick={() => addSelector({ source_type: sourceType, source_id: sourceId })}>
+          />}
+          {sourceType==="PROSPECTIVE"&&prospectiveError&&<small role="alert">{prospectiveError}</small>}
+          <button className="sim-secondary" disabled={!sourceId.trim() || (sourceType==="PROSPECTIVE" && !prospectiveRuns.some(r=>r.id===sourceId))} onClick={() => addSelector({ source_type: sourceType, source_id: sourceId })}>
             원본 추가
           </button>
         </div>
@@ -340,6 +358,15 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
                     CENSORED는 실현수익 0%로 계산하지 않습니다.
                   </p>
 
+                  {(report.summary.prospective_references?.length??0)>0&&<section aria-label="전향 평가 고정 근거">
+                    <h4>실제 탐색 평가 근거 {report.summary.prospective_reference_count}개</h4>
+                    <p>평가 run은 독립 표본이나 거래 한 건이 아닙니다. 다른 평가·백테스트·Tracking 성과와 합산하지 않습니다.</p>
+                    {report.effective_status==="SOURCE_INVALID"&&<p role="alert">원본 확인 불가 · 저장 당시 참고만 표시합니다.</p>}
+                    {report.summary.prospective_references?.map(r=><details key={r.run_id}>
+                      <summary>{r.run_id} · 고정 평가 보고서</summary>
+                      <FrozenEvaluationReference data={r.frozen_reference}/>
+                    </details>)}
+                  </section>}
                   <div className="sim-breakdown-scroll">
                     <table className="sim-breakdown-table">
                       <thead>
