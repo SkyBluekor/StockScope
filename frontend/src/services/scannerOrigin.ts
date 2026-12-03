@@ -34,7 +34,7 @@ const date = (v: unknown) => {
 
 export function scannerOriginEvidence(candidate: ScannerCandidate, result: ScannerResponse): ScannerOriginEvidence | null {
   const matches = [...result.candidates, ...result.more_candidates].filter(
-    c => c.market === candidate.market && c.code === candidate.code && c.data_date === candidate.data_date);
+    c => c.market === candidate.market && c.code === candidate.code && date(c.data_date) === date(candidate.data_date));
   if (matches.length !== 1 || !date(candidate.data_date)) return null;
   // Use the original member of the source response, not a UI projection.
   candidate = matches[0];

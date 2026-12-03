@@ -3645,3 +3645,22 @@ export async function getSavedStockTimeline(
     ),
   );
 }
+
+
+export type CohortObservationMetric = {
+  population:number; sampled:number; eligible:number; pending:number; other_unusable:number;
+  states:Record<string,number>; weighted_coverage:number|null;
+  mean_raw_close_pct:number|null; mean_market_excess_pp:number|null;
+  weighted_complete_case_raw_pct:number|null; weighted_complete_case_excess_pp:number|null;
+  full_population_estimate_available:boolean; effective_sample_size:number|null;
+  above_market:number; below_market:number; equal_market:number;
+};
+export type CohortObservationReport = {
+  status:string; capture_id?:string; report_hash?:string; signal_date?:string; as_of_eod?:string;
+  horizons?:Record<string,{all:CohortObservationMetric;groups:Record<string,CohortObservationMetric>;
+    market_roles:Array<CohortObservationMetric & {market:string;role:string}>;
+    cases:Array<{market:string;ticker:string;name:string|null;role:string;classification:string;raw_close_pct:number;market_excess_pp:number;revision_id:number;reason:string}>}>;
+};
+export async function getCohortObservation(captureId:string):Promise<CohortObservationReport>{
+  return asJson<CohortObservationReport>(await fetch("/api/simulation/prospective/captures/"+encodeURIComponent(captureId)+"/cohort-observation"));
+}

@@ -169,6 +169,14 @@ def get_scanner_comparison_observations(capture_id: str):
     return evaluate_comparison_capture(service.catalog.db_path, service.evaluator.market.db_path, capture_id=capture_id)
 
 
+@router.get("/captures/{capture_id}/cohort-observation")
+def get_comparison_cohort_observation(capture_id: str):
+    from app.prospective.cohort_observation import comparison_cohort_report
+    service = _service()
+    return comparison_cohort_report(service.catalog.db_path, service.evaluator.market.db_path,
+                                    capture_id=capture_id)
+
+
 @router.get("/captures/{capture_id}/compare-history")
 def compare_scanner_capture_history(
     capture_id: str,

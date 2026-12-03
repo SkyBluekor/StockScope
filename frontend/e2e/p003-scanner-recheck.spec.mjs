@@ -584,17 +584,25 @@ test("P2 actual app: market date mismatch, explicit scope choice and no automati
 });
 
 test("P2 actual app: Scanner source survives detail reload and returns to original candidate",async({page})=>{
-  const {calls,violations}=await setup(page);
-  // Exercise the origin panel even when an independent live context lookup fails.
-  await page.route("**/api/stocks/145720/context?**",route=>fulfill(route,{detail:"합성 조회 실패"},503));
+  const {calls,violations,pageErrors}=await setup(page);
+  // The Scanner fixture's generic 200 response is not a valid analysis DTO.
+  // All independent analysis-only lookups fail explicitly instead of emitting
+  // malformed success payloads that can crash the stock-detail React tree.
   await page.route("**/api/**",route=>{
     const path=new URL(route.request().url()).pathname;
-    if(path.includes("/data-contract") || path.includes("/quotes") || path.includes("/market-session"))
+    if(new URL(page.url()).pathname === "/analysis" &&
+      route.request().method()==="GET" &&
+      !["/api/health","/api/providers/status","/api/holdings/stocks"].includes(path))
+      return fulfill(route,{detail:"합성 자료 없음"},503);
+    if(path.startsWith("/api/stocks/") || path.includes("/data-contract") ||
+      path.includes("/quotes") || path.includes("/market-session"))
       return fulfill(route,{detail:"합성 자료 없음"},503);
     return route.fallback();
   });
   await page.locator(".scanner-selected-detail .scanner-ux5-primary-action").click();
   await expect(page).toHaveURL(/\/analysis$/);
+  const saved=await page.evaluate(()=>JSON.parse(sessionStorage.getItem("stockscope-analysis-context-v1")||"null"));
+  expect(saved?.originEvidence).toMatchObject({market:"KOSPI",code:"145720",basisDate:"2026-10-20"});
   const origin=page.getByRole("region",{name:"선택 당시 Scanner 판단"});
   await expect(origin).toContainText("2026.10.20");
   await expect(origin).toContainText("관망");

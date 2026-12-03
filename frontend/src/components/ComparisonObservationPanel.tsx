@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import CohortObservationPanel from "./CohortObservationPanel";
 import { getComparisonObservations, type ComparisonObservationReply,
   type ComparisonObservationWindow } from "../services/api";
 
@@ -82,6 +83,7 @@ export default function ComparisonObservationPanel({captureId,revision}: {captur
           {" "+(shownPage+1)+" / "+(lastPage+1)+" "}
           <button type="button" disabled={shownPage===lastPage} onClick={()=>setPage(shownPage+1)}>다음</button>
         </div>}
+        <CohortObservationPanel captureId={captureId} revision={revision}/>
         <p>미평가는 투자 부적합 판정이 아닙니다. 비교 표본이 상승했다고 곧바로 놓친 매수 기회로 평가하지 않습니다.
           시세 정정 후 현재 관측과 저장 리비전을 구분합니다. 기업행위 조정은 별도 검증 전입니다.</p>
       </>}
