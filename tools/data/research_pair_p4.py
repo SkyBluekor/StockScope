@@ -123,7 +123,7 @@ def worker(workdir):
                 candidate_limit=5,force_refresh=True,allow_large_sync=False,selection_policy_pin=pin))
         require(not blocked and provider.attempts==0,"RESEARCH_NETWORK_BLOCKED","외부 조회 시도")
         require(_input_hash(path,day)==cfg["input_hash"],"RESEARCH_INPUT_CHANGED","실행 중 원천 입력 변경")
-        return project_result(result,pin,day)
+        return {**project_result(result,pin,day),"exit_mapping_hash":exit_reference["mapping_hash"]}
     finally:
         StockScannerService.CACHE_ROOT=old_cache
         scanner_module.write_scanner_reproducibility_audit=old_audit

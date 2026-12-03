@@ -97,6 +97,8 @@ def compare_pair(manifest,signal,base,candidate,*,input_hash,plan_hash):
     require(base["input_fingerprint"]==candidate["input_fingerprint"] and
             base["summary"]["universe_total"]==candidate["summary"]["universe_total"],
             "RESEARCH_INPUT_MISMATCH","두 실행의 당일 입력 또는 모집단 불일치")
+    require(base.get("exit_mapping_hash")==candidate.get("exit_mapping_hash"),
+            "RESEARCH_EXIT_MAPPING_CHANGED","두 실행의 종료 정책 판본 불일치")
     def indexed(arm):
         return {(r["market"],r["ticker"]):r for r in arm["candidates"]}
     a,b=indexed(base),indexed(candidate)
