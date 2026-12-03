@@ -160,6 +160,13 @@ def test_p3_cohort_uses_only_current_matching_saved_revisions(tmp_path):
     assert five["all"]["eligible"]==ledger["sampled_count"]
     assert five["all"]["mean_raw_close_pct"]==5
     assert five["all"]["weighted_complete_case_excess_pp"]==3
+    from app.prospective.diagnosis import build_diagnosis
+    diagnosis=build_diagnosis(run_id="r",comparisons={"status":"CAPTURE_REFERENCES_FROZEN",
+        "reports":[{"capture_id":"cap","report":result}]},units=[])
+    assert diagnosis["status"]=="DESCRIPTIVE_CASES_AVAILABLE"
+    assert sum(g["eligible"] for g in diagnosis["groups"] if g["horizon"]=="5d")==ledger["sampled_count"]
+    assert diagnosis["learning_eligible"] is False
+    assert all(g["hypothesis"]["causal_status"]=="UNTESTED" for g in diagnosis["groups"])
     assert five["all"]["weighted_coverage"]==1
     assert five["all"]["full_population_estimate_available"]
     assert len(five["cases"])==ledger["sampled_count"]

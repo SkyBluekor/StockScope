@@ -67,3 +67,12 @@ def test_frozen_comparison_manifest_changes_when_evidence_changes():
     second=build_frozen_reference(**args)
     assert first["comparisons"]["reports"][0]["report"]["report_hash"]=="original"
     assert first["manifest_hash"]!=second["manifest_hash"]
+
+def test_diagnosis_is_included_in_manifest_even_without_comparison():
+    result=build_frozen_reference(**fixture())
+    diagnosis=result["diagnosis"]
+    assert diagnosis["status"]=="INSUFFICIENT_EVIDENCE"
+    assert diagnosis["execution_categories"]=={"SIMULATED_CLOSED_UNVERIFIED":1}
+    assert diagnosis["unavailable_captures"]==[{"capture_id":"cap","reason":"NOT_RECORDED"}]
+    assert diagnosis["causal_conclusion_allowed"] is False
+    assert result["manifest_hash"]==digest_json({k:v for k,v in result.items() if k!="manifest_hash"})
