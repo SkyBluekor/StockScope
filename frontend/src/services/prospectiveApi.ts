@@ -280,6 +280,7 @@ export function compareScannerCandidates(captureId: string, leftIndex: number, r
 
 export type P3FrozenReference = {
   version:string;run_id:string;manifest_hash:string;observation_cutoff:string;unit_count:number;
+  diagnosis?: P3Diagnosis;
   source_capture_count:number;categories:Record<string,number>;limitations_by_reason:Record<string,number>;
   cost_assumptions:Record<string,number|null>;verified_executable_count:number;actual_holdings_count:null;
   comparisons:{status:string;capture_count:number;reports:Array<{capture_id:string;report:{
@@ -289,4 +290,16 @@ export type P3FrozenReference = {
   units:Array<{capture_id:string;sample_index:number;market:string;ticker:string;signal_date:string;split:string;
     snapshot_hash:string|null;unit_hash:string;execution:{category:string;reasons:string[];legacy_status:string;legacy_reason:string|null;
       entry_date:string|null;exit_date:string|null;hypothetical_net_pct:number|null;hypothetical_open_mark_pct:number|null}}>;
+};
+
+
+export type P3DiagnosisCase = {ticker:string;raw_close_pct:number;market_close_pct:number;market_excess_pp:number;revision_id:number;reason:string};
+export type P3Diagnosis = {
+  status:string;diagnosis_hash:string;evaluation_run_id:string;
+  groups:Array<{capture_id:string;signal_date:string;market:string;role:string;horizon:string;
+    population:number;sampled:number;eligible:number;pending:number;other_unusable:number;patterns:Record<string,number>;
+    hypothesis:{code:string;status:string;support_count:number;counterexample_count:number;weighted_coverage:number|null;
+      conditional_weighted_support_share:number|null;support_examples:P3DiagnosisCase[];counterexamples:P3DiagnosisCase[];
+      question:string;alternative:string;falsifier:string}}>;
+  unavailable_captures:Array<{capture_id:string;reason:string}>;
 };

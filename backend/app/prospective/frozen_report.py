@@ -12,6 +12,7 @@ from typing import Any, Callable
 import math
 
 from .models import digest_json
+from .diagnosis import build_diagnosis
 
 VERSION = "P3_FROZEN_EVALUATION_REFERENCE_V1"
 MAX_COMPARISON_CAPTURES = 20
@@ -136,4 +137,5 @@ def build_frozen_reference(*, run_id: str, protocol: dict, samples: list, units:
           "comparisons":comparison,"units":rows,
           "verified_executable_count":0,"actual_holdings_count":None,
           "learning_eligible":False,"policy_change_allowed":False}
+    body["diagnosis"] = build_diagnosis(run_id=run_id, comparisons=comparison, units=rows)
     return {**body,"manifest_hash":digest_json(body)}

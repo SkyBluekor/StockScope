@@ -15,7 +15,7 @@ from app.prospective.comparison_observation import evaluate_comparison_capture
 from app.prospective.decision_ledger import ROLES
 from app.prospective.models import digest_json
 
-VERSION = "P3_COHORT_RAW_OBSERVATION_V1"
+VERSION = "P3_COHORT_RAW_OBSERVATION_V2"
 HORIZONS = ("5d", "10d", "20d")
 RETURNED = {"RETURNED_TOP", "RETURNED_MORE"}
 
@@ -162,7 +162,10 @@ def summarize_comparison(observation: dict) -> dict:
                 cases.append({"market":m["market"],"ticker":m["ticker"],"name":m.get("name"),
                     "role":m["role"],"reason":m["reason"],"action":m.get("action"),"sample_index":m.get("sample_index"),
                     "classification":label,"raw_close_pct":window["signal_close_change_pct"],
+                    "market_close_pct":window["market_close_change_pct"],
                     "market_excess_pp":excess,"revision_id":window["saved_revision_id"],"evidence_hash":window["evidence_hash"],
+                    "member_hash":m["member_hash"],"target_date":window.get("target_date"),
+                    "inclusion_num":m["inclusion_num"],"inclusion_den":m["inclusion_den"],
                     "causal_status":"UNTESTED","execution_status":"NOT_ASSESSED"})
             horizons[horizon]={"groups":groups,"market_roles":roles,"cases":cases,
                 "all":_metrics(all_rows,horizon,summary["population_count"])}

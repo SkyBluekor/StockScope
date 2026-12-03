@@ -1,4 +1,5 @@
 import type { P3FrozenReference } from "../services/prospectiveApi";
+import FailureDiagnosisPanel from "./FailureDiagnosisPanel";
 const labels:Record<string,string>={OUTSIDE_PROTOCOL:"기간 분리 제외",NOT_ENTRY_CANDIDATE:"진입 후보 아님",
  SIMULATED_CLOSED_UNVERIFIED:"가상 종료 · 미검증",SIMULATED_OPEN_UNVERIFIED:"가상 미종료 · 미검증",
  NOT_EXECUTED_UNCLASSIFIED:"미실행 · 원인 미확정",EXECUTION_UNAVAILABLE:"실행 확인 불가"};
@@ -28,6 +29,7 @@ export default function FrozenEvaluationReference({data}:{data?:P3FrozenReferenc
     <small>캡처 {c.capture_id} · 비교 지문 {c.report.report_hash?.slice(0,16)||"미기록"}</small>
    </div>)}
   </details>
+  <FailureDiagnosisPanel key={data.manifest_hash} data={data.diagnosis}/>
   <small>고정 보고서 지문 {data.manifest_hash} · 학습 및 정책 변경 승인 아님</small>
  </section>;
 }
