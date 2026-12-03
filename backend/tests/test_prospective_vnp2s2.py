@@ -535,6 +535,36 @@ def test_time_split_purges_boundary_overlap_and_keeps_holdout_separate(
     assert reopened["report"] == detail["report"]
     assert service.evaluation_detail(run["id"])["report"] == detail["report"]
 
+    # Integrate the actual completed evaluation, not a mocked adapter result.
+    from app.feedback import FeedbackService, EvidenceSelector, FeedbackAdapterError
+    from tools.data.migrate_feedback_vnp2s1 import migrate_feedback_store
+    migrate_feedback_store(simulation_db)
+    feedback = FeedbackService(simulation_db, tmp_path / "unused-tracking.db")
+    selector = EvidenceSelector(source_type="PROSPECTIVE", source_id=run["id"])
+    evidence = feedback.evidence(selector)
+    assert evidence["count"] == 1
+    assert evidence["rows"][0]["metrics"] == {}
+    assert evidence["rows"][0]["metadata"]["frozen_reference"] == frozen
+    cohort = feedback.create_cohort(client_request_id="p3-cohort",name="고정 평가",
+                                     selectors=[selector,selector])
+    assert len(cohort["members"]) == 1
+    report = feedback.create_report(cohort_id=cohort["id"],client_request_id="p3-report")
+    assert report["effective_status"] == "READY"
+    summary = report["summary"]
+    assert summary["prospective_reference_count"] == 1
+    assert summary["prospective_references"][0]["frozen_reference"] == frozen
+    assert summary["counts"]["metric_sample_count"] == 0
+    assert summary["comparison"]["groups"] == []
+    assert summary["evidence_state"] == "INSUFFICIENT_EVIDENCE"
+    assert summary["prospective_learning_eligible"] is False
+    assert feedback.get_report(report["id"])["summary"] == summary
+    assert feedback.create_report(cohort_id=cohort["id"],client_request_id="p3-report")["id"] == report["id"]
+    with pytest.raises(FeedbackAdapterError, match="부분 필터링"):
+        feedback.evidence(EvidenceSelector(source_type="PROSPECTIVE",source_id=run["id"],market="KOSPI"))
+    draft = service.create_evaluation_run(protocol_id=protocol["id"],client_request_id="p3-draft")
+    with pytest.raises(FeedbackAdapterError, match="완료된 평가"):
+        feedback.evidence(EvidenceSelector(source_type="PROSPECTIVE",source_id=draft["id"]))
+
 
 def test_non_entry_candidate_is_not_virtual_execution(tmp_path: Path) -> None:
     simulation_db = _simulation_db(tmp_path / "simulation.db")
