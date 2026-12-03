@@ -17,6 +17,9 @@ from app.market.providers.dart_disclosure_p6e import fetch_bounded_disclosures
 from app.event_evidence.dart_ingest_p6f import prepare_disclosure, live_storage_decision
 from app.market.providers.base import ProviderError, ProviderNotConfigured
 from app.market.service import MarketDataService
+from app.market.company_reference import VerifiedCompanyDart, parse_day
+from app.market.financial_reference import ReferenceFundamentalAnalyzer
+from app.core.stock_code import normalize_stock_code
 from app.strategy.service import StrategyAnalysisService
 
 router = APIRouter(tags=["market-data"])
@@ -436,9 +439,15 @@ async def stock_strategy_analysis(
     quantity: float | None = Query(default=None, gt=0),
 ) -> dict[str, Any]:
     krx, dart = _providers()
-    analysis_dart = _PointInTimeDartProxy(dart, as_of) if as_of else dart
-    service = StrategyAnalysisService(krx, analysis_dart)
     try:
+        code = normalize_stock_code(code)
+        if as_of:
+            parse_day(as_of)
+        verified_dart = VerifiedCompanyDart(dart, code, market)
+        analysis_dart = _PointInTimeDartProxy(verified_dart, as_of) if as_of else verified_dart
+        service = StrategyAnalysisService(krx, analysis_dart)
+        service.fundamental = ReferenceFundamentalAnalyzer(verified_dart, code=code, market=market,
+                                                           explicit_as_of=as_of)
         return await service.analyze(
             code,
             market,

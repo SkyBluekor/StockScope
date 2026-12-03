@@ -7,6 +7,7 @@ from typing import Any
 
 from app.core.stock_code import normalize_stock_code
 from app.market.providers import KrxProvider, OpenDartProvider
+from app.market.company_reference import company_reference
 
 
 class MarketDataService:
@@ -24,23 +25,12 @@ class MarketDataService:
         code = normalize_stock_code(code)
         stock_task = self.krx.latest_stock_daily(market, code, as_of)
         index_task = self.krx.latest_index_daily(market, as_of)
-        corp_task = self.dart.resolve_corp_code(code)
+        company_task = company_reference(self.dart, code, market.upper(), disclosure_days)
 
-        stock_result, index_result, corp_code = await asyncio.gather(
-            stock_task,
-            index_task,
-            corp_task,
+        stock_result, index_result, company_result = await asyncio.gather(
+            stock_task, index_task, company_task,
         )
-
-        company_task = self.dart.company(corp_code)
-        today = date.today()
-        disclosure_task = self.dart.disclosures(
-            corp_code,
-            (today - timedelta(days=disclosure_days)).isoformat(),
-            today.isoformat(),
-            20,
-        )
-        company, disclosures = await asyncio.gather(company_task, disclosure_task)
+        company, disclosures, company_evidence = company_result
 
         return {
             "code": code,
@@ -53,6 +43,7 @@ class MarketDataService:
             "market_index": index_result.get("main_index"),
             "company": company,
             "disclosures": disclosures,
+            "company_reference": company_evidence,
             "sources": {
                 "price": "KRX",
                 "index": "KRX",
