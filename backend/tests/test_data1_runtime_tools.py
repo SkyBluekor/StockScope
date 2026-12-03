@@ -1802,7 +1802,6 @@ def test_master_p4_backup_explicit_shadow_and_reports(tmp_path):
     import runpy
 
     holdings = _holdings_db(tmp_path / "holdings.db")
-    simulation = _simulation_db(tmp_path / "simulation.db")
     # Reuse the full migrated Governance/Prospective fixture, not a fake
     # production schema. The holdings and simulation files are disposable.
     helpers = runpy.run_path(str(Path(__file__).with_name("test_strategy_governance_lifecycle_vnp5s1.py")))
