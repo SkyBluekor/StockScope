@@ -344,7 +344,40 @@ export type DartDisclosureResponse = {
     filer_name: string | null;
     receipt_date: string | null;
     remark: string | null;
+    viewer_url?: string;
+    revision_status?: string;
   }>;
+  truncated?: boolean;
+  total_count?: number;
+};
+
+export type FinancialStatementReference = {
+  corp_code: string;
+  business_year: number;
+  report_code: string;
+  fs_div: string;
+  receipt_no: string;
+  receipt_date: string;
+  viewer_url: string;
+  observed_at: string;
+  content_hash: string;
+  revision_status: string;
+  point_in_time_verified: false;
+};
+
+export type FinancialReferenceEvidence = {
+  mode: "CURRENT_REFERENCE_ONLY";
+  source: string;
+  point_in_time_verified: false;
+  historical_identity_verified: false;
+  explicit_as_of: string | null;
+  observed_at: string;
+  statement_basis: string | null;
+  status: "AVAILABLE_REFERENCE" | "UNAVAILABLE";
+  reason: string | null;
+  rejected_statement_count: number;
+  statements: FinancialStatementReference[];
+  latest_statement: FinancialStatementReference | null;
 };
 
 export type StockContext = {
@@ -358,6 +391,19 @@ export type StockContext = {
   market_index: IndexPoint | null;
   company: DartCompany;
   disclosures: DartDisclosureResponse;
+  company_reference?: {
+    mode: "CURRENT_REFERENCE_ONLY";
+    identity_status: "CURRENT_IDENTITY_MATCHED" | "UNAVAILABLE";
+    disclosure_status: "NOT_CHECKED" | "AVAILABLE" | "PARTIAL_PAGE" | "UNAVAILABLE";
+    reason: string | null;
+    disclosure_reason: string | null;
+    observed_at: string | null;
+    disclosures_observed_at?: string;
+    historical_identity_verified: false;
+    point_in_time_verified: false;
+    published_time_quality: "DATE_ONLY";
+    source: string;
+  };
   sources: Record<string, string>;
 };
 
@@ -1013,6 +1059,7 @@ export type StrategyAnalysis = {
   };
   fundamental: {
     available: boolean;
+    reference_evidence?: FinancialReferenceEvidence;
     engine: "FUNDAMENTAL";
     version: "0.17" | string;
     source: string;

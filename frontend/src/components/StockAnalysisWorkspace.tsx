@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import type { ScannerOriginEvidence } from "../services/scannerOrigin";
+import { CompanySourceReference, FinancialSourceReference } from "./CompanySourceReference";
 import type { DomesticMarketSessionResponse, StockContext, StockDataContract, StockQuoteResponse, StockSearchItem, StrategyAnalysis } from "../services/api";
 import { analysisContractMessage, dataContractStatusLabel, dataContractTone } from "../services/dataContract";
 import type { StockQuotePollingState } from "../hooks/useStockQuote";
@@ -375,6 +376,8 @@ export default function StockAnalysisWorkspace({
             endDate={stock.data_date}
           />
 
+          <CompanySourceReference stock={stock} />
+
           <StockTrackingActions
             key={stock.market+":"+stock.code}
             code={stock.code}
@@ -563,6 +566,7 @@ export default function StockAnalysisWorkspace({
                       <div><dt>현금흐름</dt><dd>{strategyAnalysis.fundamental.recent_performance?.operating_cash_flow == null ? "확인 필요" : "데이터 확인됨"}</dd></div>
                     </dl>
                   ) : <p>현재 기업 재무 분석 데이터가 없습니다.</p>}
+                  <FinancialSourceReference evidence={strategyAnalysis.fundamental.reference_evidence} />
                   <small>세부 재무·공시 분석은 아래 전문 분석에서 확인합니다.</small>
                 </article>
 
