@@ -85,6 +85,7 @@ def _raise(error: Exception) -> None:
         "PROSPECTIVE_SCHEMA_UNSUPPORTED",
         "PROSPECTIVE_EVALUATION_ALREADY_RUNNING",
         "PROSPECTIVE_EXIT_POLICY_CHANGED",
+        "PROSPECTIVE_RUN_REQUEST_CONFLICT",
     }:
         status = 409
     else:

@@ -522,6 +522,18 @@ def test_time_split_purges_boundary_overlap_and_keeps_holdout_separate(
     assert hold["return_5d"] is not None
     assert detail["report"]["summary"]["split_counts"]["PURGED"] == 1
     assert detail["report"]["summary"]["split_counts"]["HOLDOUT"] == 1
+    frozen = detail["report"]["summary"]["p3_frozen_reference"]
+    assert frozen["unit_count"] == 2
+    assert frozen["source_capture_count"] == 2
+    assert frozen["verified_executable_count"] == 0
+    assert frozen["learning_eligible"] is False
+    assert frozen["categories"]["OUTSIDE_PROTOCOL"] == 1
+    assert all(c["report"]["status"] == "COMPARISON_MIGRATION_REQUIRED"
+               for c in frozen["comparisons"]["reports"])
+    # A completed run must reopen its stored evidence, not recompute it.
+    reopened = service.execute_evaluation_run(run["id"])
+    assert reopened["report"] == detail["report"]
+    assert service.evaluation_detail(run["id"])["report"] == detail["report"]
 
 
 def test_non_entry_candidate_is_not_virtual_execution(tmp_path: Path) -> None:
