@@ -13,7 +13,7 @@ from typing import Any
 
 from app.prospective.comparison_observation import evaluate_comparison_capture
 from app.prospective.decision_ledger import ROLES
-from app.prospective.catalog import digest_json
+from app.prospective.models import digest_json
 
 VERSION = "P3_COHORT_RAW_OBSERVATION_V1"
 HORIZONS = ("5d", "10d", "20d")

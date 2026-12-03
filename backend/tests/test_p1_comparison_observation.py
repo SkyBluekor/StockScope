@@ -136,3 +136,83 @@ def test_paged_refresh_reports_remaining_cursor_and_partial_failure(monkeypatch,
     error=cli.refresh_observation_pages(p,p,max_pages=2,apply=True)
     assert error["status"]=="COMPARISON_PAGE_INCOMPLETE"
     assert error["s22_writes"]==1
+
+
+def test_p3_cohort_uses_only_current_matching_saved_revisions(tmp_path):
+    from app.prospective.cohort_observation import summarize_comparison
+    sim, market, days, ledger = _sources(tmp_path)
+    kw = {"capture_id":"cap","today":days[-1]+timedelta(days=2)}
+    early = evaluate_comparison_capture(sim,market,as_of=days[4].isoformat(),**kw)
+    report = summarize_comparison(early)
+    assert report["status"]=="AVAILABLE",report
+    assert report["horizons"]["5d"]["all"]["pending"]==ledger["sampled_count"]
+    assert report["horizons"]["5d"]["all"]["mean_market_excess_pp"] is None
+    obs = evaluate_comparison_capture(sim,market,as_of=days[-1].isoformat(),**kw)
+    unsaved = summarize_comparison(obs)
+    assert unsaved["horizons"]["5d"]["all"]["eligible"]==0
+    assert unsaved["horizons"]["5d"]["all"]["states"]=={"OBSERVED_UNSAVED":ledger["sampled_count"]}
+    assert persist_comparison_capture(sim,obs)["status"]=="SAVED"
+    before=sim.read_bytes(),market.read_bytes()
+    saved=evaluate_comparison_capture(sim,market,as_of=days[-1].isoformat(),**kw)
+    result=summarize_comparison(saved)
+    assert result["status"]=="AVAILABLE",result
+    five=result["horizons"]["5d"]
+    assert five["all"]["eligible"]==ledger["sampled_count"]
+    assert five["all"]["mean_raw_close_pct"]==5
+    assert five["all"]["weighted_complete_case_excess_pp"]==3
+    assert five["all"]["weighted_coverage"]==1
+    assert five["all"]["full_population_estimate_available"]
+    assert len(five["cases"])==ledger["sampled_count"]
+    assert result["learning_eligible"] is False and result["stored_report"] is False
+    assert summarize_comparison(saved)["report_hash"]==result["report_hash"]
+    assert (sim.read_bytes(),market.read_bytes())==before
+    # An edited market price changes the currently computed evidence, not the
+    # prior saved observation; keep the changed record out until S22 refreshes.
+    ticker=saved["members"][0]["ticker"]
+    dd=days[5].strftime("%Y%m%d")
+    with sqlite3.connect(market) as c:
+        c.execute("UPDATE stock_daily SET row_json=? WHERE bas_dd=? AND stock_code=?",
+                  (json.dumps({"date":dd,"code":ticker,"close":110}),dd,ticker))
+    corrected=summarize_comparison(evaluate_comparison_capture(sim,market,as_of=days[-1].isoformat(),**kw))
+    metrics=corrected["horizons"]["5d"]["all"]
+    assert metrics["eligible"]==ledger["sampled_count"]-1
+    assert metrics["states"]["REVISION_CHANGED_OR_UNSAVED"]==1
+    assert metrics["full_population_estimate_available"] is False
+    assert 0<=metrics["weighted_coverage"]<1
+    assert corrected["report_hash"]!=result["report_hash"]
+
+
+def test_p3_rejects_invalid_sampling_and_separates_missing_path():
+    from app.prospective.cohort_observation import summarize_comparison
+    import copy
+    window={"status":"OBSERVED","saved_revision_id":1,"latest_saved_revision_id":1,
+            "evidence_hash":"a"*64,"signal_close_change_pct":5,"market_close_change_pct":2,
+            "excess_close_change_pp":3,"missing_intermediate_stock_bars":0}
+    rows=[]
+    for ticker,role,reason,num,den in [
+        ("000001","RETURNED_TOP","TOP_RESULT",1,1),
+        ("000002","QUICK_LIMIT_UNEVALUATED","QUICK_POOL_LIMIT",1,9),
+    ]:
+        rows.append({"market":"KOSPI","ticker":ticker,"role":role,"reason":reason,
+                     "member_hash":"b"*64,"inclusion_num":num,"inclusion_den":den,
+                     "windows":{h:copy.deepcopy(window) for h in ("5d","10d","20d")}})
+    rows[1]["windows"]["5d"].update(signal_close_change_pct=-1,market_close_change_pct=2,excess_close_change_pp=-3)
+    source={"status":"AVAILABLE","capture_id":"c","ledger_hash":"h","as_of_eod":"2026-12-10",
+            "summary":{"signal_date":"2026-12-01","population_count":10,"sampled_count":2,
+                       "role_counts":{"RETURNED_TOP":1,"QUICK_LIMIT_UNEVALUATED":9},
+                       "strata":[{"market":"KOSPI","role":"RETURNED_TOP","reason":"TOP_RESULT","N":1,"b":1,"n":0},
+                                 {"market":"KOSPI","role":"QUICK_LIMIT_UNEVALUATED","reason":"QUICK_POOL_LIMIT","N":9,"b":0,"n":1}]},
+            "members":rows}
+    result=summarize_comparison(source)
+    assert result["status"]=="AVAILABLE",result
+    five=result["horizons"]["5d"]
+    assert five["all"]["mean_market_excess_pp"]==0
+    assert five["all"]["weighted_complete_case_excess_pp"]==-2.4
+    assert five["cases"][1]["classification"]=="UNEVALUATED_BELOW_MARKET"
+    assert five["cases"][1]["causal_status"]=="UNTESTED"
+    rows[1]["windows"]["5d"]["missing_intermediate_stock_bars"]=1
+    incomplete=summarize_comparison(source)["horizons"]["5d"]["all"]
+    assert incomplete["states"]["INTERMEDIATE_BAR_MISSING"]==1
+    assert incomplete["weighted_coverage"]==0.1
+    rows[1]["inclusion_den"]=8
+    assert summarize_comparison(source)["status"]=="COHORT_EVIDENCE_INVALID"

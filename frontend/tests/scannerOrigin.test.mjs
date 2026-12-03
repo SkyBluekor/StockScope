@@ -39,3 +39,9 @@ test("legacy missing capture and unknown risk fields remain unknown",()=>{
   assert.equal(saved.captureStatus,null);
   assert.equal(normalizeScannerOrigin(null,"KOSPI","005930"),null);
 });
+
+
+test("equivalent compact and ISO signal dates link to the same source",()=>{
+  const saved=scannerOriginEvidence({...original,data_date:"20261201"},response);
+  assert.equal(saved.basisDate,"2026-12-01");
+});
