@@ -37,6 +37,7 @@ from tools.data import migrate_feedback_vnp2s1 as p2s1
 from tools.data import migrate_prospective_vnp2s2 as p2s2
 from tools.data import migrate_scanner_rank_evidence_jevx1 as rank_x1
 from tools.data import migrate_scanner_comparison_p1 as comparison_p1
+from app.simulation import research_manifest as research_p4
 from tools.data import migrate_holdings_decision_vnp3s1 as p3s1
 from tools.data import migrate_holdings_recovery_vnp3s2 as p3s2
 from tools.data import migrate_watch_vnp4s1 as p4s1
@@ -102,6 +103,7 @@ MIGRATION_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "NEXT-6E-S3": ("VN-P2-S2",),
     "JEV-X1": ("VN-P2-S2",),
     "MASTER-P1-COMPARISON": ("VN-P2-S2",),
+    "MASTER-P4-RESEARCH": ("VN-P5-S1","VN-P2-S1"),
     "JEV-SHADOW-V1": ("VN-P2-S2",),
     "JEV-EVALUATION-V1": ("JEV-SHADOW-V1",),
     "JEV-TYPESAFE-V2": ("VN-P2-S2",),
@@ -117,6 +119,7 @@ SIMULATION_REQUIRED_MIGRATIONS = frozenset(
         "NEXT-6E-S3",
         "JEV-X1",
         "MASTER-P1-COMPARISON",
+        "MASTER-P4-RESEARCH",
         "JEV-SHADOW-V1",
         "JEV-EVALUATION-V1",
         "JEV-TYPESAFE-V2",
@@ -140,6 +143,7 @@ MIGRATION_WRITE_DOMAINS: dict[str, frozenset[str]] = {
     "NEXT-6E-S3": frozenset({"simulation"}),
     "JEV-X1": frozenset({"simulation"}),
     "MASTER-P1-COMPARISON": frozenset({"simulation"}),
+    "MASTER-P4-RESEARCH": frozenset({"simulation"}),
     "JEV-SHADOW-V1": frozenset({"simulation"}),
     "JEV-EVALUATION-V1": frozenset({"simulation"}),
     "JEV-TYPESAFE-V2": frozenset({"simulation"}),
@@ -874,6 +878,16 @@ MIGRATIONS: tuple[MigrationSpec, ...] = (
             meta_table=comparison_p1.META, expected_version=comparison_p1.SCHEMA_VERSION,
         ),
         lambda paths: comparison_p1.migrate_decision_ledger(paths.simulation),
+    ),
+    MigrationSpec(
+        "MASTER-P4-RESEARCH",
+        "Strategy Research Manifest",
+        _simple_detector(
+            "MASTER-P4-RESEARCH", "Strategy Research Manifest", db_attr="simulation",
+            expected_tables=research_p4.TABLES, required_base=research_p4.BASE_TABLES,
+            meta_table=research_p4.META, expected_version=research_p4.VERSION,
+        ),
+        lambda paths: research_p4.migrate_research_store(paths.simulation),
     ),
     MigrationSpec(
         "JEV-SHADOW-V1",

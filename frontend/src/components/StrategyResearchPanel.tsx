@@ -38,7 +38,7 @@ export default function StrategyResearchPanel({policy}:{policy:ProductionSelecti
    {ready&&<form onSubmit={e=>{e.preventDefault();void save()}}>
     <label>개선 가설<textarea required maxLength={2000} value={hypothesis} onChange={e=>setHypothesis(e.currentTarget.value)}/></label>
     <fieldset><legend>연구용 제외 전략 (운영에는 반영되지 않음)</legend>
-     {keys.map(k=><label key={k}><input type="checkbox" checked={remove.includes(k)} onChange={e=>setRemove(r=>e.target.checked?[...r,k]:r.filter(x=>x!==k))}/>{k}</label>)}
+     {keys.map(k=><label key={k}><input type="checkbox" checked={remove.includes(k)} onChange={e=>{const checked=e.currentTarget.checked;setRemove(r=>checked?[...r,k]:r.filter(x=>x!==k));}}/>{k}</label>)}
     </fieldset>
     <label>참고 완료 평가 run ID (선택)<input value={source} onChange={e=>setSource(e.currentTarget.value)}/></label>
     <div className="sim-prospective-form">{fields.map(([k,label,type])=><label key={k}>{label}

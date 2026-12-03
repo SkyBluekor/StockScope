@@ -431,6 +431,6 @@ P1의 첫 격리 실행에서 쓸 **시범 설정**은 시장별 경계 1순위�
 ### P4 최초 구현 — 연구 조건 사전 등록
 
 - P3 Feedback 통합 CI [4/4 PASS](https://github.com/SkyBluekor/StockScope/actions/runs/47037196645). P3 기초 자동 검증 완료, 실제 성숙 표본·실사용 인수 대기. P4 독립 연구 개발 착수.
-- L1 현재 운영 전략의 진부분집합만 지원하는 연구 manifest를 별도 불변 Simulation 테이블에 저장한다. 현재 실제 pin 정책 hash·Scanner baseline·등록된 전략 정의·선택적 완료 평가 원본 hash·사용자 입력 개선 폭/낙폭/최소 신호일·walk-forward 구간·미래 holdout 기간을 고정한다. 날짜 기준 KST 등록일 이후 최종 검증만 허용하고 20거래일 purge 및 동일 입력/비용/PIT/shadow 요구를 계약에 기록한다. 실제 분할·평가 실행·독립 shadow 검증은 후속. Legacy 정의 일치 미입증 상태 유지, Q7 잠금·Risk·NO_TRADE·운영 정책·기존 보고서는 변경하지 않는다. 명시적 마이그레이션 `tools/data/migrate_research_manifest_p4.py --simulation-db <path>` 필요; GET/POST에서 자동 생성하지 않음. 실 DB 미실행.
+- L1 현재 운영 전략의 진부분집합만 지원하는 연구 manifest를 별도 불변 Simulation 테이블에 저장한다. 현재 실제 pin 정책 hash·Scanner baseline·등록된 전략 정의·선택적 완료 평가 원본 hash·사용자 입력 개선 폭/낙폭/최소 신호일·walk-forward 구간·미래 holdout 기간을 고정한다. 날짜 기준 KST 등록일 이후 최종 검증만 허용하고 20거래일 purge 및 동일 입력/비용/PIT/shadow 요구를 계약에 기록한다. 실제 분할·평가 실행·독립 shadow 검증은 후속. Legacy 정의 일치 미입증 상태 유지, Q7 잠금·Risk·NO_TRADE·운영 정책·기존 보고서는 변경하지 않는다. 명시적 마이그레이션 `tools/data/migrate_research_manifest_p4.py --simulation-db <path>` 필요; 기존 backup 기반 sync_local registry의 MASTER-P4-RESEARCH로도 적용 가능. GET/POST에서 자동 생성하지 않음. 실 DB 미실행.
 
 후속 세션은 이 표에서 가장 앞선 실행 가능한 작업 하나를 선택한다. 예상과 다른 기존 구현이 나오면 원본·사용자 데이터를 보존한 상태에서 동등 동작을 확인하고 영향받는 계약만 수정한다. 실제 동작과 완료 증거를 확보하면 다음 단계로 이동한다.
