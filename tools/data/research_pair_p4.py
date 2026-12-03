@@ -72,8 +72,10 @@ def _input_hash(path,day,*,allow_later_rows=False):
                         "RESEARCH_FUTURE_ROWS_PRESENT","미래 입력 행 존재")
             # Identical hash to a physically trimmed copy, without rewriting
             # the read-only portfolio outcome snapshot for each signal.
-            for row in c.execute(f"SELECT * FROM {table} WHERE bas_dd<=? ORDER BY {order}",
-                                 (day.replace("-",""),)):
+            rows = (c.execute(f"SELECT * FROM {table} WHERE bas_dd<=? OR bas_dd IS NULL ORDER BY {order}",
+                              (day.replace("-",""),)) if allow_later_rows else
+                    c.execute(f"SELECT * FROM {table} ORDER BY {order}"))
+            for row in rows:
                 h.update(json.dumps(row,ensure_ascii=False,separators=(",",":")).encode()+b"\n")
     return h.hexdigest()
 
