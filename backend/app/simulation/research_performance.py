@@ -197,7 +197,21 @@ def summarize(days):
     return result
 
 
+def development_schedule(manifest,plan):
+    require(plan.get("plan_hash")==digest_json({k:v for k,v in plan.items() if k!="plan_hash"})
+            and plan.get("manifest_id")==manifest["id"] and plan.get("manifest_hash")==manifest["manifest_hash"]
+            and plan.get("development_status")=="CALENDAR_SPLIT_READY"
+            and plan.get("holdout",{}).get("calendar") is None,
+            "RESEARCH_SPLIT_NOT_READY","개발 전용 검증 구간 확인 필요")
+    dates=[s["signal_date"] for f in plan["folds"] for s in f["test"]["signals"]]
+    require(dates==sorted(set(dates)) and bool(dates),"RESEARCH_BATCH_RANGE_INVALID","검증일 중복 또는 누락")
+    return dates
+
+
 def batch_report(manifest,plan,source_hash,cost,expected,offset,attempts):
+    require(expected==development_schedule(manifest,plan)
+            and cost==cost_contract(cost["round_trip_cost_pct"]),
+            "RESEARCH_BATCH_CONTRACT_INVALID","개발 일정 또는 비용 계약 불일치")
     require(expected==sorted(set(expected)) and type(offset) is int and 0<=offset<len(expected)
             and 0<len(attempts)<=len(expected)-offset,"RESEARCH_BATCH_RANGE_INVALID","검증일 범위 오류")
     require([a["signal_date"] for a in attempts]==expected[offset:offset+len(attempts)],
@@ -210,12 +224,13 @@ def batch_report(manifest,plan,source_hash,cost,expected,offset,attempts):
         require(o["observation_hash"]==digest_json({k:v for k,v in o.items() if k!="observation_hash"})
                 and o["pair"]["signal"]["signal_date"]==a["signal_date"]
                 and o["pair"]["manifest_hash"]==manifest["manifest_hash"]
+                and o["pair"]["manifest_id"]==manifest["id"]
                 and o["pair"]["plan_hash"]==plan["plan_hash"] and o["cost"]==cost,
                 "RESEARCH_BATCH_EVIDENCE_INVALID","검증 결과 연결 오류")
         days.append(o)
     next_offset=offset+len(attempts)
     body={"version":VERSION,"manifest_id":manifest["id"],"manifest_hash":manifest["manifest_hash"],
-          "plan_hash":plan["plan_hash"],"development_source_hash":source_hash,"cost":cost,
+          "plan_hash":plan["plan_hash"],"development_plan":plan,"development_source_hash":source_hash,"cost":cost,
           "expected_signal_dates":expected,"offset":offset,"next_offset":next_offset if next_offset<len(expected) else None,
           "attempts":attempts,"available_signal_days":len(days),"expected_signal_day_count":len(expected),
           "status":"DEVELOPMENT_REFERENCE_ONLY","metrics":summarize(days),
@@ -233,6 +248,8 @@ def merge_pages(manifest,plan,pages):
     require(bool(pages),"RESEARCH_BATCH_EMPTY","저장된 페이지 필요")
     pages=sorted(pages,key=lambda p:p["offset"])
     first=pages[0]
+    require(first["manifest_id"]==manifest["id"] and first["manifest_hash"]==manifest["manifest_hash"]
+            and first["plan_hash"]==plan["plan_hash"],"RESEARCH_BATCH_PAGE_MISMATCH","연구 식별자 불일치")
     expected=first["expected_signal_dates"]
     attempts=[]
     for p in pages:
