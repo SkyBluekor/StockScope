@@ -168,6 +168,13 @@ class ResearchManifestStore:
             _ready(conn)
             return [_row(r) for r in conn.execute(f"SELECT * FROM {TABLE} ORDER BY created_at DESC,id LIMIT 100")]
 
+    def get(self,ident):
+        with _connect(self.path) as conn:
+            _ready(conn)
+            row=conn.execute(f"SELECT * FROM {TABLE} WHERE id=?",(ident,)).fetchone()
+            require(row is not None,"RESEARCH_NOT_FOUND","등록된 연구를 찾을 수 없습니다.")
+            return _row(row)
+
     def create(self,request,*,baseline_reader,source_reader,now=None):
         from uuid import uuid4
         now=now or datetime.now(timezone.utc)

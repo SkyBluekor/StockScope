@@ -313,3 +313,17 @@ export function listResearchManifests(){
 export function createResearchManifest(input:ResearchManifestRequest){
  return apiJson<ResearchManifest>("/api/simulation/strategy-governance/research-manifests",postJson(input));
 }
+
+
+export type WalkForwardWindow = {start:string|null;end:string|null;signal_capacity:number};
+export type WalkForwardPlan = {
+ status:string;manifest_id:string;manifest_hash:string;plan_hash:string;as_of_eod:string;baseline_matches:boolean;
+ development_status:string;development_test_signal_capacity?:number;minimum_signal_days:number;
+ development_calendar:{common_session_count:number;unresolved:Record<string,string[]>;conflicts:string[]}|null;
+ folds:Array<{fold:number;status:string;train:WalkForwardWindow;test:WalkForwardWindow;purged_before_test:string[]}>;
+ holdout:{start:string;end:string;status:string;window:WalkForwardWindow|null;calendar:{common_session_count:number;unresolved:Record<string,string[]>;conflicts:string[]}|null};
+ actual_eligible_signal_days:null;performance:null;comparison_status:"NOT_RUN";production_change_allowed:false;
+};
+export function getResearchWalkForward(id:string){
+ return apiJson<WalkForwardPlan>("/api/simulation/strategy-governance/research-manifests/"+encodeURIComponent(id)+"/walk-forward");
+}

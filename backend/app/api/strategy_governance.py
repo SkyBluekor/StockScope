@@ -195,6 +195,22 @@ def create_research_manifest(request: ResearchManifestRequest):
         raise HTTPException(status_code=409,detail={"code":exc.code,"message":str(exc)}) from exc
 
 
+@router.get("/research-manifests/{manifest_id}/walk-forward")
+def research_walk_forward(manifest_id: str):
+    from app.simulation.research_manifest import ResearchManifestStore, ResearchError
+    from app.simulation.research_walk_forward import plan_walk_forward
+    market_db=Path(os.getenv("STOCKSCOPE_MARKET_STORE_DB") or os.getenv("STOCKSCOPE_MARKET_DB")
+                   or PROJECT_ROOT/"backend"/"runtime"/"market_history"/"market_history.db")
+    try:
+        manifest=ResearchManifestStore(_simulation_db()).get(manifest_id)
+        return plan_walk_forward(manifest,market_db,current_baseline=_query_service().production_policy())
+    except ResearchError as exc:
+        raise HTTPException(status_code=404 if exc.code=="RESEARCH_NOT_FOUND" else 409,
+                            detail={"code":exc.code,"message":exc.message}) from exc
+    except (StrategyGovernanceQueryError,SelectionPolicyError) as exc:
+        _http_error(exc)
+
+
 @router.get("/overview")
 def governance_overview():
     try:

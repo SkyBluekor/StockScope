@@ -1,4 +1,5 @@
 import {useEffect,useState} from "react";
+import ResearchWalkForwardPanel from "./ResearchWalkForwardPanel";
 import {createResearchManifest,listResearchManifests,type ResearchManifest,type ProductionSelectionPolicyStatus} from "../services/strategyGovernanceApi";
 export default function StrategyResearchPanel({policy}:{policy:ProductionSelectionPolicyStatus}){
  const [open,setOpen]=useState(false);
@@ -55,6 +56,7 @@ export default function StrategyResearchPanel({policy}:{policy:ProductionSelecti
     <p>제외 {r.removed_keys.join(", ")} · {r.registered_at}</p>
     <p>검증 {r.criteria.holdout_start} ~ {r.criteria.holdout_end} · 최소 개선 {r.criteria.minimum_delta_pp}%p · 허용 낙폭 {r.criteria.maximum_drawdown_pct}%</p>
     <small>지문 {r.manifest_hash} · 운영 변경 불가</small>
+    <ResearchWalkForwardPanel key={r.manifest_hash} id={r.id} hash={r.manifest_hash}/>
    </details>)}
   </>}
  </details>
