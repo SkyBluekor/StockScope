@@ -6,7 +6,8 @@ def test_ux_flow1_scanner_routes_to_stock_analysis() -> None:
 
     scanner_anchor = app.index("<ScannerPanel")
     scanner_block = app[scanner_anchor : scanner_anchor + 800]
-    assert 'chooseStock(item, { loadContext: true, origin: "scanner" })' in scanner_block
+    assert 'onAnalyzeStock={(item, evidence) =>' in scanner_block
+    assert 'chooseStock(item, { loadContext: true, origin: "scanner", evidence })' in scanner_block
     assert 'navigateApp("analysis")' in scanner_block
     assert 'navigateApp("backtest")' not in scanner_block
 
