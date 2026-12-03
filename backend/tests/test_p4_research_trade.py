@@ -41,9 +41,9 @@ def setup_trade(tmp_path,monkeypatch):
     frozen=helper["_signal"]()
     frozen["signal_date"]=days[0].strftime("%Y%m%d")
     frozen["audit_context"]={"future_data_used":False}
-    frozen["evaluations"]={"PULLBACK":SimpleNamespace(score=80,eligible=True)}
+    frozen["evaluations"]={"pullback":SimpleNamespace(score=80,eligible=True)}
     monkeypatch.setattr(base,"_signal_snapshot",lambda **kw:frozen)
-    c={"market":"KOSPI","ticker":"005930","strategy":"PULLBACK","action":"ENTRY_CANDIDATE",
+    c={"market":"KOSPI","ticker":"005930","strategy":"pullback","action":"ENTRY_CANDIDATE",
        "candidate_state":"READY","current_price":100,"risk_warning":False,
        "entry_risk_guide":{"price_rule":{"kind":"RANGE","range_low":90,"range_high":110}}}
     scanner=SimpleNamespace(engine=base,
@@ -91,7 +91,7 @@ def test_signal_mismatch_and_extended_horizon_are_not_trades(tmp_path,monkeypatc
     db,days,c,scanner=setup_trade(tmp_path,monkeypatch)
     with sqlite3.connect(db) as conn:
         assert simulate_candidate(conn,scanner,None,{**c,"current_price":999},days[0],days[20],0,FrozenExitRegistry(None))["status"]=="SIGNAL_PARITY_MISMATCH"
-        reg=FrozenExitRegistry({"strategies":{"PULLBACK":{"policy_id":"ATR_TRAIL_2_0","holding_policy":"TRAILING_HORIZON_AFTER_TARGET2"}}})
+        reg=FrozenExitRegistry({"strategies":{"pullback":{"policy_id":"ATR_TRAIL_2_0","holding_policy":"TRAILING_HORIZON_AFTER_TARGET2"}}})
         assert simulate_candidate(conn,scanner,None,c,days[0],days[20],0,reg)["status"]=="EXIT_HORIZON_UNSUPPORTED"
 
 
