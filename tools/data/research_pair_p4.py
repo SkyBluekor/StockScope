@@ -58,7 +58,7 @@ def _trim_snapshot(path,day):
         c.execute("VACUUM")
 
 
-def _input_hash(path,day):
+def _input_hash(path,day,*,allow_later_rows=False):
     # Full raw row content, all dates through the selected signal, not just
     # the Scanner's compact current-day fingerprint.
     h=hashlib.sha256()
@@ -67,9 +67,13 @@ def _input_hash(path,day):
                             ("main_index_daily","market,bas_dd,row_json"),
                             ("day_status","market,bas_dd,kind,status")):
             h.update(table.encode())
-            require(not c.execute(f"SELECT 1 FROM {table} WHERE bas_dd>? LIMIT 1",(day.replace("-",""),)).fetchone(),
-                    "RESEARCH_FUTURE_ROWS_PRESENT","미래 입력 행 존재")
-            for row in c.execute(f"SELECT * FROM {table} ORDER BY {order}"):
+            if not allow_later_rows:
+                require(not c.execute(f"SELECT 1 FROM {table} WHERE bas_dd>? LIMIT 1",(day.replace("-",""),)).fetchone(),
+                        "RESEARCH_FUTURE_ROWS_PRESENT","미래 입력 행 존재")
+            # Identical hash to a physically trimmed copy, without rewriting
+            # the read-only portfolio outcome snapshot for each signal.
+            for row in c.execute(f"SELECT * FROM {table} WHERE bas_dd<=? ORDER BY {order}",
+                                 (day.replace("-",""),)):
                 h.update(json.dumps(row,ensure_ascii=False,separators=(",",":")).encode()+b"\n")
     return h.hexdigest()
 
