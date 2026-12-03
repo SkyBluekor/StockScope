@@ -125,6 +125,10 @@ jobs:
         working-directory: frontend
         run: node --experimental-strip-types --test tests/scannerOrigin.test.mjs
 
+      - name: Test P2 read-only investment navigation
+        working-directory: frontend
+        run: node --experimental-strip-types --test tests/investmentNavigation.test.mjs
+
       - name: Build frontend
         working-directory: frontend
         run: npm run build
