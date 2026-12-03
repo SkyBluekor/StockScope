@@ -12,6 +12,9 @@ from app.strategy.production_selection_policy import SelectionPolicyPin
 from .catalog import ProspectiveCatalog, ProspectiveCatalogError
 from .evaluation import ProspectiveEvaluationError, ProspectiveEvaluator
 from .models import EvaluationProtocolSpec, ProspectiveCaptureRequest
+from .frozen_report import build_frozen_reference
+from .cohort_observation import summarize_comparison
+from .comparison_observation import evaluate_comparison_capture, _as_of
 
 
 class ProspectiveService:
@@ -336,6 +339,9 @@ class ProspectiveService:
             )
 
         spec = dict(protocol["spec"])
+        # Freeze the comparison cutoff once; retain the existing execution
+        # protocol semantics, which are explicitly unverified in P3.
+        observation_cutoff = _as_of(None, None).isoformat()
         try:
             samples = self.catalog.list_samples(
                 date_from=(
@@ -361,6 +367,14 @@ class ProspectiveService:
             counts, summary = self.evaluator.summarize(
                 protocol=protocol,
                 units=units,
+            )
+            summary["p3_frozen_reference"] = build_frozen_reference(
+                run_id=run_id, protocol=protocol, samples=samples, units=units,
+                capture_reader=self.catalog.get_capture,
+                comparison_reader=lambda cid, cutoff: summarize_comparison(
+                    evaluate_comparison_capture(self.catalog.db_path, self.evaluator.market.db_path,
+                                                capture_id=cid, as_of=cutoff)),
+                observation_cutoff=observation_cutoff,
             )
             self.catalog.replace_evaluation_units(
                 run_id=run_id,

@@ -831,6 +831,11 @@ class ProspectiveCatalog:
                 (client_request_id,),
             ).fetchone()
             if existing is not None:
+                if existing["protocol_id"] != protocol_id:
+                    raise ProspectiveCatalogError(
+                        "PROSPECTIVE_RUN_REQUEST_CONFLICT",
+                        "동일 요청 ID에 다른 평가 기준을 사용할 수 없습니다.",
+                    )
                 return self._run_from_row(existing)
             run_id = str(uuid4())
             conn.execute(

@@ -127,6 +127,7 @@ export type ProspectiveReport = {
   source_set_hash: string;
   summary: {
     evidence_state: string;
+    p3_frozen_reference?: P3FrozenReference;
     counts: {
       source_capture_count: number;
       source_sample_count: number;
@@ -275,3 +276,17 @@ export function compareScannerCandidates(captureId: string, leftIndex: number, r
     `/api/simulation/prospective/captures/${encodeURIComponent(captureId)}/candidate-comparison?${query}`
   );
 }
+
+
+export type P3FrozenReference = {
+  version:string;run_id:string;manifest_hash:string;observation_cutoff:string;unit_count:number;
+  source_capture_count:number;categories:Record<string,number>;limitations_by_reason:Record<string,number>;
+  cost_assumptions:Record<string,number|null>;verified_executable_count:number;actual_holdings_count:null;
+  comparisons:{status:string;capture_count:number;reports:Array<{capture_id:string;report:{
+    status:string;report_hash?:string;signal_date?:string;sampled?:number;population?:number;
+    horizons?:Record<string,{all:{eligible:number;pending:number;weighted_complete_case_excess_pp:number|null}}>;
+  }}>};
+  units:Array<{capture_id:string;sample_index:number;market:string;ticker:string;signal_date:string;split:string;
+    snapshot_hash:string|null;unit_hash:string;execution:{category:string;reasons:string[];legacy_status:string;legacy_reason:string|null;
+      entry_date:string|null;exit_date:string|null;hypothetical_net_pct:number|null;hypothetical_open_mark_pct:number|null}}>;
+};

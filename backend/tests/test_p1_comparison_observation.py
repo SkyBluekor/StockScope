@@ -208,8 +208,9 @@ def test_p3_rejects_invalid_sampling_and_separates_missing_path():
     five=result["horizons"]["5d"]
     assert five["all"]["mean_market_excess_pp"]==0
     assert five["all"]["weighted_complete_case_excess_pp"]==-2.4
-    assert five["cases"][1]["classification"]=="UNEVALUATED_BELOW_MARKET"
-    assert five["cases"][1]["causal_status"]=="UNTESTED"
+    missed=next(c for c in five["cases"] if c["ticker"]=="000002")
+    assert missed["classification"]=="UNEVALUATED_BELOW_MARKET"
+    assert missed["causal_status"]=="UNTESTED"
     rows[1]["windows"]["5d"]["missing_intermediate_stock_bars"]=1
     incomplete=summarize_comparison(source)["horizons"]["5d"]["all"]
     assert incomplete["states"]["INTERMEDIATE_BAR_MISSING"]==1

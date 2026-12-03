@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import FrozenEvaluationReference from "./FrozenEvaluationReference";
 import {
   createProspectiveProtocol,
   createProspectiveRun,
@@ -356,6 +357,20 @@ export default function ProspectiveEvaluationPanel() {
 
       {message && <p className="sim-prospective-message">{message}</p>}
 
+      {runs.some(r=>r.status==="COMPLETED")&&<label>저장 평가 다시 열기
+        <select value={latestRun?.id??""} disabled={busy} onChange={async e=>{
+          const id=e.currentTarget.value;
+          if(!id)return;
+          setBusy(true);setMessage(null);setEvidenceEligibility(null);
+          try{const detail=await getProspectiveRun(id);setLatestDetail(detail);
+            if(detail.report?.id)await loadEvidenceEligibility(detail.report.id);
+          }catch(error){setMessage(errorText(error));}finally{setBusy(false);}
+        }}>
+          <option value="">평가 선택</option>
+          {runs.filter(r=>r.status==="COMPLETED").map(r=><option key={r.id} value={r.id}>{r.completed_at??r.created_at} · {r.source_sample_count}건</option>)}
+        </select>
+      </label>}
+      {latestReport&&<FrozenEvaluationReference data={latestReport.p3_frozen_reference}/>}
       <section className="sim-prospective-result">
         <div className="sim-prospective-result-head">
           <div>
