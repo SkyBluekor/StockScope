@@ -9,7 +9,7 @@ from app.market.session_calendar_s21 import closure_evidence
 from app.prospective.models import digest_json
 from app.simulation.research_manifest import ResearchError
 from app.simulation.research_shadow import VERSION as SHADOW_VERSION
-from app.simulation.research_shadow_observation import observe_shadow
+from app.simulation.research_shadow_observation import observe_shadow, shadow_report
 
 
 def fixture(tmp_path):
@@ -108,3 +108,83 @@ def test_tamper_and_invalid_boundary_rejected(tmp_path):
         observe_shadow(record, db, days[0], 0)
     with pytest.raises(ResearchError):
         observe_shadow(record, db, date.today() + timedelta(days=2), 0)
+
+
+def linked_manifest_and_records(days, record):
+    manifest = {"id": "m", "registered_kst_date": "2026-10-01",
+                "criteria": {"holdout_end": (days[0] - timedelta(days=1)).isoformat(),
+                             "minimum_signal_days": 10, "minimum_delta_pp": 0.5,
+                             "maximum_drawdown_pct": 15}}
+    manifest["manifest_hash"] = digest_json({k: v for k, v in manifest.items() if k != "id"})
+    def at(i, unchanged=False):
+        r = deepcopy(record)
+        r.update(manifest_hash=manifest["manifest_hash"], signal_date=days[i].isoformat(),
+                 recorded_kst_date=days[i+1].isoformat())
+        if unchanged:
+            r["candidate"] = deepcopy(r["baseline"])
+        r["record_hash"] = digest_json({k: v for k, v in r.items() if k != "record_hash"})
+        return r
+    return manifest, at
+
+
+def test_shadow_report_counts_missing_unchanged_and_pending_days(tmp_path):
+    db, days, record = fixture(tmp_path)
+    manifest, at = linked_manifest_and_records(days, record)
+    records = [at(2, unchanged=True), at(0), at(11)]
+    before = db.read_bytes()
+    report = shadow_report(manifest, records, db, days[10], 0.5)
+    assert report["recorded_signal_days"] == 2
+    assert report["expected_signal_dates"] == [d.isoformat() for d in days[:10]]
+    assert len(report["missing_capture_dates"]) == 8
+    assert report["changed_projection_days"] == report["unchanged_projection_days"] == 1
+    assert report["excluded_future_decisions"] == 1
+    assert report["metrics"]["5"]["paired_raw_days"] == 2
+    assert report["metrics"]["5"]["paired_raw_delta_pp"] == -7.5
+    assert report["metrics"]["10"]["paired_raw_days"] == 1
+    assert report["metrics"]["20"]["paired_raw_days"] == 0
+    assert report["coverage"]["20"]["calendar_states"] == {"AWAITING_FUTURE_SESSIONS": 2}
+    assert report["decision"] == "INSUFFICIENT_VERIFIED_EVIDENCE"
+    assert report["production_change_allowed"] is False
+    assert report["report_hash"] == digest_json({k: v for k, v in report.items() if k != "report_hash"})
+    assert shadow_report(manifest, records[::-1], db, days[10], 0.5) == report
+    assert db.read_bytes() == before
+    from tools.data.research_batch_p4 import write_new_report
+    out = tmp_path / "shadow-report.json"
+    write_new_report(out, report)
+    with pytest.raises(FileExistsError):
+        write_new_report(out, report)
+    assert json.loads(out.read_text(encoding="utf-8")) == report
+
+
+def test_shadow_report_does_not_claim_coverage_with_calendar_gap(tmp_path):
+    db, days, record = fixture(tmp_path)
+    manifest, at = linked_manifest_and_records(days, record)
+    with sqlite3.connect(db) as c:
+        c.execute("DELETE FROM day_status WHERE market='KOSDAQ' AND bas_dd=?",
+                  (days[7].strftime("%Y%m%d"),))
+    report = shadow_report(manifest, [at(0)], db, days[10], 0)
+    assert report["calendar_status"] == "UNRESOLVED"
+    assert report["missing_capture_dates"] is None
+    assert report["metrics"]["5"]["paired_raw_days"] == 1
+    assert report["metrics"]["10"]["paired_raw_days"] == 0
+    assert report["coverage"]["10"]["calendar_states"] == {"CALENDAR_UNVERIFIED": 1}
+
+
+def test_report_rejects_mismatch_duplicates_and_invalid_cost_even_when_empty(tmp_path):
+    db, days, record = fixture(tmp_path)
+    manifest, at = linked_manifest_and_records(days, record)
+    with pytest.raises(ResearchError):
+        shadow_report(manifest, [record], db, days[10], 0)
+    with pytest.raises(ResearchError):
+        shadow_report(manifest, [at(0), at(0)], db, days[10], 0)
+    with pytest.raises(ResearchError):
+        shadow_report(manifest, [], db, days[10], -1)
+    altered = deepcopy(manifest)
+    altered["criteria"]["minimum_signal_days"] = 1
+    with pytest.raises(ResearchError):
+        shadow_report(altered, [], db, days[10], 0)
+    empty = shadow_report(manifest, [], db, days[10], 0)
+    assert empty["recorded_signal_days"] == 0
+    assert len(empty["missing_capture_dates"]) == 10
+    assert empty["metrics"]["5"]["paired_raw_delta_pp"] is None
+    assert empty["production_change_allowed"] is False
