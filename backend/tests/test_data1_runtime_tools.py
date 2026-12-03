@@ -1789,3 +1789,87 @@ def test_jev_shadow_store_roundtrip_is_declared_and_restored(tmp_path):
             "WHERE singleton_id=1"
         ).fetchone()
         assert activation == (0, 0)
+
+
+def test_master_p4_backup_explicit_shadow_and_reports(tmp_path):
+    from datetime import datetime, timezone
+    from app.prospective.models import digest_json
+    from app.simulation.research_manifest import ResearchManifestStore, migrate_research_store
+    from app.simulation.research_shadow import ShadowJournal, VERSION
+    from app.simulation.research_readiness import assess_readiness
+    from tools.data.research_runtime import inspect_shadow_journal
+    from tools.data.common import DataToolError, validate_manifest_hash
+    import runpy
+
+    holdings = _holdings_db(tmp_path / "holdings.db")
+    simulation = _simulation_db(tmp_path / "simulation.db")
+    # Reuse the full migrated Governance/Prospective fixture, not a fake
+    # production schema. The holdings and simulation files are disposable.
+    helpers = runpy.run_path(str(Path(__file__).with_name("test_strategy_governance_lifecycle_vnp5s1.py")))
+    sandbox = tmp_path / "governance"
+    sandbox.mkdir()
+    simulation = helpers["_db"](sandbox)
+    from app.strategy.production_selection_policy import legacy_selection_policy
+    legacy = legacy_selection_policy()
+    baseline = {"policy_id": legacy["policy_id"], "policy_hash": legacy["policy_hash"],
+                "policy_hash_valid": True, "operating_strategies": legacy["operating_strategies"],
+                "scanner_baseline": {"baseline_id": "s", "production_fingerprint": "p",
+                                     "production_policy_fingerprint": "f"}}
+    migrate_research_store(simulation)
+    manifest = ResearchManifestStore(simulation).create({
+        "request_id": "backup-p4", "hypothesis": "synthetic research",
+        "expected_policy_hash": legacy["policy_hash"],
+        "candidate_keys": [r["strategy_key"] for r in legacy["operating_strategies"] if r["strategy_key"] != "breakout"],
+        "development_start": "2026-01-01", "development_end": "2026-10-01",
+        "holdout_start": "2026-10-03", "holdout_end": "2026-11-01",
+        "minimum_delta_pp": 0.5, "maximum_drawdown_pct": 10,
+        "minimum_signal_days": 5, "walk_forward_folds": 2,
+    }, baseline_reader=lambda: baseline, source_reader=lambda _: None,
+       now=datetime(2026, 10, 2, tzinfo=timezone.utc))
+    journal = ShadowJournal(tmp_path / "shadow.db")
+    journal.initialize()
+    record = {"version": VERSION, "status": "FORWARD_DECISIONS_RECORDED",
+              "manifest_id": manifest["id"], "manifest_hash": manifest["manifest_hash"],
+              "signal_date": "2026-11-02", "production_change_allowed": False, "learning_eligible": False}
+    record["record_hash"] = digest_json(record)
+    # Fixture inserts an already recorded decision rather than pretending the
+    # test runs during a real morning capture.
+    with sqlite3.connect(journal.path) as c:
+        c.execute("INSERT INTO p4_shadow_decision VALUES(?,?,?,?)",
+                  (manifest["id"], record["signal_date"], record["record_hash"], json.dumps(record)))
+    report = assess_readiness(manifest, as_of=date(2026, 11, 3))
+    report_path = tmp_path / "readiness.json"
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    before = (holdings.read_bytes(), simulation.read_bytes(), journal.path.read_bytes(), report_path.read_bytes())
+    kw = dict(holdings_db=holdings, simulation_db=simulation, include_tracking=False, include_macro=False)
+    backup = create_backup(destination=tmp_path / "p4-backup", shadow_journal=journal.path,
+                           research_reports=(report_path,), **kw)
+    data = json.loads((backup / "backup_manifest.json").read_text(encoding="utf-8"))
+    extension = data["extensions"]["master_p4_research_v1"]
+    assert extension["manifest_count"] == extension["shadow"]["record_count"] == 1
+    assert extension["shadow_journal_included"] is True
+    assert extension["production_change_allowed"] is False
+    assert ResearchManifestStore(backup / "simulation.db").get(manifest["id"]) == manifest
+    assert ShadowJournal(backup / "research/shadow.db").list(manifest["id"]) == [record]
+    assert inspect_shadow_journal(backup / "research/shadow.db", {manifest["id"]: manifest["manifest_hash"]}) == extension["shadow"]
+    relative = extension["reports"][0]["path"]
+    assert json.loads((backup / relative).read_text(encoding="utf-8")) == report
+    for relative in ("research/shadow.db", relative):
+        validate_manifest_hash(backup / relative, data["files"][relative], relative)
+    assert before == (holdings.read_bytes(), simulation.read_bytes(), journal.path.read_bytes(), report_path.read_bytes())
+    old_style = create_backup(destination=tmp_path / "default-backup", **kw)
+    old_data = json.loads((old_style / "backup_manifest.json").read_text(encoding="utf-8"))
+    assert old_data["extensions"]["master_p4_research_v1"]["manifest_count"] == 1
+    assert not old_data["extensions"]["master_p4_research_v1"]["shadow_journal_included"]
+    assert not (old_style / "research").exists()
+    bad = tmp_path / "wrong.json"
+    report["manifest_hash"] = "wrong"
+    report["report_hash"] = digest_json({k: v for k, v in report.items() if k != "report_hash"})
+    bad.write_text(json.dumps(report), encoding="utf-8")
+    with pytest.raises(DataToolError):
+        create_backup(destination=tmp_path / "rejected-backup", shadow_journal=journal.path,
+                      research_reports=(bad,), **kw)
+    assert not (tmp_path / "rejected-backup").exists()
+    with pytest.raises(DataToolError):
+        create_backup(destination=tmp_path / "no-journal-backup", research_reports=(report_path,), **kw)
+    assert not (tmp_path / "no-journal-backup").exists()
