@@ -4,6 +4,7 @@ The live canonical capture is authoritative. A replay is admitted only when
 it matches that capture's returned decision projection and input fingerprint.
 This is not proof of complete historical input vintages or executable returns.
 """
+import ast
 from contextlib import closing
 from datetime import date, datetime, time, timedelta
 import json
@@ -57,6 +58,16 @@ def validate_latest_calendar(conn,signal_day,now):
     require(cal["status"]=="CONFIRMED" and cal["days"]==[signal_day],
             "SHADOW_STALE_EOD","공통 최신 확정 거래일 또는 휴장 근거 미확인")
     return cal["calendar_hash"]
+
+
+def _stored_fingerprint(raw):
+    # Older capture rows store Python's dict repr; P1 ledger uses canonical
+    # JSON with sorted keys. Compare structured values, never key order.
+    try:
+        value=ast.literal_eval(raw)
+    except (ValueError,SyntaxError,TypeError):
+        return None
+    return value if isinstance(value,dict) else None
 
 
 def _projection(snapshot,sample,group):
@@ -113,7 +124,7 @@ def load_live_reference(simulation_db,capture_id,manifest,pin,now):
         require(set(roles)==set(range(len(samples))) and summary["returned_count"]==len(samples)
                 and summary["signal_date"]==signal.isoformat() and summary["market_scope"]=="ALL"
                 and summary["scanner_version"]==r["scanner_version"]
-                and str(summary["input_fingerprint"])==r["input_fingerprint"],
+                and summary["input_fingerprint"]==_stored_fingerprint(r["input_fingerprint"]),
                 "SHADOW_LEDGER_INVALID","원본 입력 지문 또는 후보 분모 오류")
         projected=[];hashes=[]
         for i,s in enumerate(samples):

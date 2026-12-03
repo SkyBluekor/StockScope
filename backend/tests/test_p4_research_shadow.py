@@ -30,7 +30,7 @@ def fixture(tmp_path,monkeypatch):
           "candidate_state":"WATCH","priority":{"rank":1},"risk":{"status":"CAUTION","warning":True}}
     member={"market":"KOSPI","ticker":"005930","signal_date":DAY,"role":"RETURNED_TOP",
             "sample_index":0,"strategy":"pullback","action":"WAIT","candidate_state":"WATCH","rank":1}
-    fp={"id":"f","markets":{}}
+    fp={"id":"f","markets":{},"scanner_version":"v"}
     summary={"returned_count":1,"signal_date":DAY,"market_scope":"ALL","scanner_version":"v",
              "input_fingerprint":fp,"population_count":100}
     request={"requested_as_of":DAY,"market_scope":"ALL","candidate_limit":5,"horizon_purpose":"PRODUCTION_POLICY",
@@ -46,7 +46,7 @@ def fixture(tmp_path,monkeypatch):
         """)
         conn.execute("INSERT INTO prospective_capture_run VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
           ("cap","COMPLETE",None,"ALL",5,DAY,DAY,"2027-04-06T06:00:00+09:00","2027-04-06T06:01:00+09:00",
-           "2027-04-06T06:05:00+09:00",json.dumps(request),"s","execution","snapshot","result",1,"v",str(fp),"job"))
+           "2027-04-06T06:05:00+09:00",json.dumps(request),"s","execution","snapshot","result",1,"v",str({"scanner_version":"v","id":"f","markets":{}}),"job"))
         conn.execute("INSERT INTO prospective_recommendation_sample VALUES(?,?,?,?,?,?,?,?,?,?,?)",
           ("cap",0,DAY,json.dumps(item),digest_json(item),"KOSPI","005930",1,"pullback","WAIT","WATCH"))
     def ledger(**kw):
