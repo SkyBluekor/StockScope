@@ -570,6 +570,8 @@ def create_backup(
         )
     )
 
+    from tools.data.restore_recovery import require_no_pending
+    require_no_pending(source_holdings, source_market, source_simulation, source_tracking, source_macro)
     validate_holdings_db(source_holdings)
     if include_market:
         validate_market_db(source_market)
