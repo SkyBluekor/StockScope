@@ -2081,7 +2081,7 @@ restore.restore_backup(Path(backup), restore_simulation=True,
     exact = (prior_holdings.read_bytes(), prior_simulation.read_bytes())
     check = verify_reconciled_prior(pending)
     assert check["status"] == "PRIOR_SET_MATCH"
-    assert check["domains"] == {"holdings": "MATCH", "simulation": "MATCH"}
+    assert check["domains"] == {"holdings": "MATCH", "simulation": "MATCH", "strategy_selection": "MATCH"}
     with pytest.raises(DataToolError, match="중지 확인"):
         release_reconciled_prior(pending, expected_intent_hash=intent["intent_hash"])
     with pytest.raises(DataToolError, match="예상 지문"):
