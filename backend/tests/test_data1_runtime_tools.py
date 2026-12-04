@@ -1979,3 +1979,102 @@ def test_master_p4_backup_explicit_shadow_and_reports(tmp_path, monkeypatch):
     assert ResearchManifestStore(old_target / "simulation.db").get(manifest["id"]) == manifest
     assert not (old_target / "research").exists()
     assert before == (holdings.read_bytes(), simulation.read_bytes(), journal.path.read_bytes(), report_path.read_bytes())
+
+
+@pytest.mark.parametrize("interrupt_domain", ["holdings", "simulation"])
+def test_restore_interrupted_subprocess_recovers_prior_set_without_live_writes(tmp_path, interrupt_domain):
+    import subprocess
+    import sys
+    from tools.data.restore_recovery import marker_path, read_intent, recover_isolated, require_no_pending
+
+    source = tmp_path / "source"
+    source.mkdir()
+    holdings = _holdings_db(source / "holdings.db")
+    simulation = _simulation_db(source / "simulation.db")
+    live = tmp_path / "live"
+    live.mkdir()
+    prior_holdings = _holdings_db(live / "holdings.db")
+    prior_simulation = _simulation_db(live / "simulation.db")
+
+    def mark(path, value):
+        with sqlite3.connect(path) as c:
+            c.execute("CREATE TABLE interruption_fixture(marker TEXT)")
+            c.execute("INSERT INTO interruption_fixture VALUES(?)", (value,))
+
+    def read_marker(path):
+        with closing(sqlite3.connect(path)) as c:
+            return c.execute("SELECT marker FROM interruption_fixture").fetchone()[0]
+
+    for path in (holdings, simulation):
+        mark(path, "incoming")
+    for path in (prior_holdings, prior_simulation):
+        mark(path, "previous")
+    backup = create_backup(destination=tmp_path / "backup", holdings_db=holdings,
+                           simulation_db=simulation, include_tracking=False, include_macro=False)
+    code = """
+import os, sys
+from pathlib import Path
+from tools.data import restore_runtime as restore
+backup, holdings, simulation, domain = sys.argv[1:]
+interrupt = Path(holdings if domain == 'holdings' else simulation)
+original_replace = restore.os.replace
+def replace_then_die(src, dst):
+    original_replace(src, dst)
+    if Path(dst).resolve() == interrupt.resolve():
+        os._exit(73)
+restore.os.replace = replace_then_die
+restore.restore_backup(Path(backup), restore_simulation=True,
+                       target_holdings=Path(holdings), target_simulation=Path(simulation),
+                       target_strategy_selection_runtime=Path(simulation).parent / 'selection')
+"""
+    root = Path(__file__).resolve().parents[2]
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(root), str(root / "backend"),
+                                                       os.environ.get("PYTHONPATH", ""))))
+    proc = subprocess.run([sys.executable, "-c", code, str(backup), str(prior_holdings),
+                           str(prior_simulation), interrupt_domain],
+                          cwd=root, env=env, capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 73, proc.stdout + proc.stderr
+    # The real subprocess did not execute exception handlers or finally.
+    assert read_marker(prior_holdings) == "incoming"
+    assert read_marker(prior_simulation) == ("incoming" if interrupt_domain == "simulation" else "previous")
+    pending = marker_path(prior_holdings)
+    intent = read_intent(pending)
+    assert read_intent(marker_path(prior_simulation)) == intent
+    assert set(intent["targets"]) == {"holdings", "simulation"}
+    current_bytes = (prior_holdings.read_bytes(), prior_simulation.read_bytes())
+    with pytest.raises(DataToolError, match="중단된 복원"):
+        require_no_pending(prior_holdings, prior_simulation)
+    with pytest.raises(DataToolError, match="중단된 복원"):
+        restore_backup(backup, restore_simulation=True, target_holdings=prior_holdings,
+                       target_simulation=prior_simulation, target_strategy_selection_runtime=live / "selection")
+    recovered = tmp_path / "recovered"
+    result = recover_isolated(pending, recovered)
+    assert result["status"] == "PRE_RESTORE_SET_RECOVERED_ISOLATED"
+    assert result["live_runtime_modified"] is False and result["marker_retained"] is True
+    assert read_marker(recovered / "holdings.db") == read_marker(recovered / "simulation.db") == "previous"
+    assert (recovered / "recovery_manifest.json").is_file()
+    assert current_bytes == (prior_holdings.read_bytes(), prior_simulation.read_bytes())
+    assert pending.is_file() and marker_path(prior_simulation).is_file()
+    with pytest.raises(DataToolError):
+        recover_isolated(pending, recovered)
+    safe = Path(intent["targets"]["simulation"]["prior"])
+    safe.write_bytes(safe.read_bytes() + b"tamper")
+    with pytest.raises(DataToolError, match="지문 불일치"):
+        recover_isolated(pending, tmp_path / "rejected")
+    assert not (tmp_path / "rejected").exists()
+    assert current_bytes == (prior_holdings.read_bytes(), prior_simulation.read_bytes())
+
+
+def test_restore_completed_clears_interruption_markers(tmp_path):
+    from tools.data.restore_recovery import marker_path, require_no_pending
+    holdings = _holdings_db(tmp_path / "source-holdings.db")
+    simulation = _simulation_db(tmp_path / "source-simulation.db")
+    backup = create_backup(destination=tmp_path / "backup", holdings_db=holdings,
+                           simulation_db=simulation, include_tracking=False, include_macro=False)
+    target = tmp_path / "restored"
+    target.mkdir()
+    a, b = target / "holdings.db", target / "simulation.db"
+    restore_backup(backup, restore_simulation=True, target_holdings=a, target_simulation=b,
+                   target_strategy_selection_runtime=target / "selection")
+    assert not marker_path(a).exists() and not marker_path(b).exists()
+    require_no_pending(a, b)
