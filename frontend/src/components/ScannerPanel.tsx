@@ -2055,7 +2055,7 @@ export default function ScannerPanel({
           tabIndex={workspaceTab === "analysis" ? 0 : -1}
           onClick={() => setWorkspaceTab("analysis")}
           onKeyDown={onWorkspaceTabKeyDown}>
-          이번 분석{result ? ` · ${result.candidates.length}개` : ""}
+          이번 분석{result ? ` · ${allCandidates.length}개` : ""}
         </button>
         <button type="button" id="scanner-tab-history" role="tab"
           aria-controls="scanner-panel-history"
@@ -2072,7 +2072,7 @@ export default function ScannerPanel({
       {!result && !busy && !error && !freshnessFailure && (
         <section className="scanner-empty-start ux13-scanner-empty">
           <strong>후보 결과</strong>
-          <p>아직 후보가 없습니다.</p>
+          <p>아직 분석을 실행하지 않았습니다. 위에서 시장을 선택하고 후보 찾기를 실행하세요.</p>
         </section>
       )}
 
@@ -2080,7 +2080,9 @@ export default function ScannerPanel({
         <>
           <section className="scanner-result-summary scanner-ux2-result-strip" aria-label="종목 찾기 결과 요약">
             <div className="scanner-ux2-result-identity">
-              <strong>찾은 후보 <b>{result.candidates.length}개</b></strong>
+              <strong>반환 후보 <b>{allCandidates.length}개</b></strong>
+              <span className="scanner-result-count-breakdown">상단 {result.candidates.length}개 · 추가 {result.more_candidates.length}개</span>
+              {preparationItems.length > 0 && <small className="scanner-ux2-result-alert">일부 시장 자료 부족 · 제한된 탐색 결과</small>}
               <small className="scanner-ux3-global-ai-state">
                 {jobBusy ? "이전 기본 분석 결과 · 새 스캔 진행 중" : "기본 분석 완료"}
                 {" · "}
