@@ -19122,3 +19122,11 @@ html[data-theme="dark"] .backtest-workspace.multi-strategy-workspace > .backtest
   font-weight: 650;
   letter-spacing: 0;
 }
+
+
+/* P5 UX-01: visible keyboard focus without changing the existing theme. */
+.topnav .nav-item:focus-visible,
+.header-actions button:focus-visible{
+  outline:2px solid var(--accent-primary);
+  outline-offset:-3px;
+}
