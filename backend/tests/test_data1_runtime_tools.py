@@ -1791,7 +1791,7 @@ def test_jev_shadow_store_roundtrip_is_declared_and_restored(tmp_path):
         assert activation == (0, 0)
 
 
-def test_master_p4_backup_explicit_shadow_and_reports(tmp_path):
+def test_master_p4_backup_explicit_shadow_and_reports(tmp_path, monkeypatch):
     from datetime import datetime, timezone
     from app.prospective.models import digest_json
     from app.simulation.research_manifest import ResearchManifestStore, migrate_research_store
@@ -1872,3 +1872,95 @@ def test_master_p4_backup_explicit_shadow_and_reports(tmp_path):
     with pytest.raises(DataToolError):
         create_backup(destination=tmp_path / "no-journal-backup", research_reports=(report_path,), **kw)
     assert not (tmp_path / "no-journal-backup").exists()
+
+
+    # Existing runtime restore remains explicit. The research destination is
+    # a separate new directory, never the original journal or policy folder.
+    restored = tmp_path / "restored"
+    restored.mkdir()
+    targets = dict(target_holdings=restored / "holdings.db",
+                   target_simulation=restored / "simulation.db",
+                   target_strategy_selection_runtime=restored / "selection")
+    research = restored / "research"
+    result = restore_backup(backup, restore_simulation=True, research_destination=research, **targets)
+    assert result["research"]["status"] == "RESTORED_ISOLATED"
+    assert result["research"]["record_count"] == result["research"]["report_count"] == 1
+    assert result["research"]["production_change_allowed"] is False
+    assert ResearchManifestStore(targets["target_simulation"]).get(manifest["id"]) == manifest
+    assert ShadowJournal(research / "shadow.db").list(manifest["id"]) == [record]
+    assert (research / Path(relative).name).read_bytes() == report_path.read_bytes()
+    with sqlite3.connect(research / "shadow.db") as c:
+        with pytest.raises(sqlite3.IntegrityError):
+            c.execute("DELETE FROM p4_shadow_decision")
+    restored_before = tuple(p.read_bytes() for p in (targets["target_holdings"], targets["target_simulation"], research / "shadow.db"))
+    with pytest.raises(DataToolError):
+        restore_backup(backup, restore_simulation=True, research_destination=research, **targets)
+    with pytest.raises(DataToolError):
+        restore_backup(backup, research_destination=restored / "no-simulation", **targets)
+    assert restored_before == tuple(p.read_bytes() for p in (targets["target_holdings"], targets["target_simulation"], research / "shadow.db"))
+
+    # A damaged report or unsupported backup version fails before replacing
+    # any existing runtime data, even without selecting research extraction.
+    report_copy = backup / relative
+    original_report = report_copy.read_bytes()
+    report_copy.write_bytes(original_report + b" ")
+    with pytest.raises(DataToolError):
+        restore_backup(backup, restore_simulation=True,
+                       research_destination=restored / "damaged", **targets)
+    assert not (restored / "damaged").exists()
+    assert restored_before == tuple(p.read_bytes() for p in (targets["target_holdings"], targets["target_simulation"], research / "shadow.db"))
+    report_copy.write_bytes(original_report)
+    manifest_path = backup / "backup_manifest.json"
+    original_backup_manifest = manifest_path.read_bytes()
+    tampered = json.loads(original_backup_manifest)
+    tampered["extensions"]["master_p4_research_v1"]["version"] = "UNKNOWN"
+    manifest_path.write_text(json.dumps(tampered), encoding="utf-8")
+    with pytest.raises(DataToolError):
+        restore_backup(backup, restore_simulation=True, **targets)
+    manifest_path.write_bytes(original_backup_manifest)
+
+    # An injected failure after creating the new research directory must
+    # remove that partial destination and restore the prior runtime data.
+    import tools.data.research_runtime as research_runtime
+    snapshot = research_runtime.sqlite_snapshot
+    def fail_shadow_copy(source, target):
+        if Path(target).name == "shadow.db":
+            Path(target).write_bytes(b"partial")
+            raise DataToolError("synthetic shadow copy failure")
+        return snapshot(source, target)
+    # Use another fresh set of existing targets to avoid timestamped
+    # pre_restore backup-name conflicts with earlier successful restores.
+    failure = tmp_path / "failure"
+    failure.mkdir()
+    failure_targets = dict(target_holdings=_holdings_db(failure / "holdings.db"),
+                           target_simulation=_simulation_db(failure / "simulation.db"),
+                           target_strategy_selection_runtime=failure / "selection")
+    for name in ("target_holdings", "target_simulation"):
+        with sqlite3.connect(failure_targets[name]) as c:
+            c.execute("CREATE TABLE local_new_data(marker TEXT)")
+            c.execute("INSERT INTO local_new_data VALUES('preserve')")
+    with monkeypatch.context() as patch:
+        patch.setattr(research_runtime, "sqlite_snapshot", fail_shadow_copy)
+        with pytest.raises(DataToolError, match="synthetic shadow copy failure"):
+            restore_backup(backup, restore_simulation=True,
+                           research_destination=failure / "research", **failure_targets)
+    assert not (failure / "research").exists()
+    for name in ("target_holdings", "target_simulation"):
+        with sqlite3.connect(failure_targets[name]) as c:
+            assert c.execute("SELECT marker FROM local_new_data").fetchall() == [("preserve",)]
+            assert c.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+
+    # Old format-compatible backups do not falsely report a restored journal.
+    old_target = tmp_path / "legacy-restore"
+    old_target.mkdir()
+    old_manifest_path = old_style / "backup_manifest.json"
+    legacy_data = json.loads(old_manifest_path.read_text(encoding="utf-8"))
+    del legacy_data["extensions"]["master_p4_research_v1"]
+    old_manifest_path.write_text(json.dumps(legacy_data), encoding="utf-8")
+    old_result = restore_backup(old_style, restore_simulation=True,
+        target_holdings=old_target / "holdings.db", target_simulation=old_target / "simulation.db",
+        target_strategy_selection_runtime=old_target / "selection")
+    assert old_result["research"]["status"] == "LEGACY_UNDECLARED"
+    assert ResearchManifestStore(old_target / "simulation.db").get(manifest["id"]) == manifest
+    assert not (old_target / "research").exists()
+    assert before == (holdings.read_bytes(), simulation.read_bytes(), journal.path.read_bytes(), report_path.read_bytes())
