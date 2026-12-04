@@ -635,6 +635,9 @@ test("P5 research list distinguishes loading, unavailable, and confirmed empty w
     if(reads===1){await held;return fulfill(route,{detail:"연구 조회 실패"},503);}
     return fulfill(route,[]);
   });
+  await page.route("**/api/tracking/items",route=>fulfill(route,[]));
+  await page.route("**/api/simulation/validation-periods/preview?**",route=>fulfill(route,{detail:"격리 테스트에서 기간 조회 생략"},503));
+  await page.route("**/api/simulation/horizon-policy",route=>fulfill(route,{options:[]}));
   await page.goto("/simulation");
   await page.getByRole("tab",{name:"전략 성과 검증",exact:true}).click();
   const panel=page.locator(".sim-research-panel");
