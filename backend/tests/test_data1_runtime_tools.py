@@ -1041,6 +1041,21 @@ def test_corrupt_backup_is_blocked_before_target_change(tmp_path):
     assert sha256_file(target) == before_hash
 
 
+def test_restore_rejects_shared_db_target_before_writing(tmp_path):
+    backup = create_backup(
+        destination=tmp_path / "backup",
+        include_market=True,
+        holdings_db=_holdings_db(tmp_path / "source-holdings.db"),
+        market_db=_market_db(tmp_path / "source-market.db"),
+    )
+    target = tmp_path / "target.db"
+    with pytest.raises(DataToolError, match="별도 대상 파일"):
+        restore_backup(backup, restore_market=True, target_holdings=target, target_market=target)
+    with pytest.raises(DataToolError, match="백업 폴더"):
+        restore_backup(backup, target_holdings=backup / "holdings.db")
+    assert not target.exists()
+
+
 def test_doctor_is_read_only_and_makes_no_network_request(tmp_path):
     holdings = _holdings_db(tmp_path / "holdings.db")
     market = _market_db(tmp_path / "market.db")
@@ -1936,7 +1951,7 @@ def test_master_p4_backup_explicit_shadow_and_reports(tmp_path, monkeypatch):
                            target_simulation=_simulation_db(failure / "simulation.db"),
                            target_strategy_selection_runtime=failure / "selection")
     for name in ("target_holdings", "target_simulation"):
-        with sqlite3.connect(failure_targets[name]) as c:
+        with closing(sqlite3.connect(failure_targets[name])) as c, c:
             c.execute("CREATE TABLE local_new_data(marker TEXT)")
             c.execute("INSERT INTO local_new_data VALUES('preserve')")
     with monkeypatch.context() as patch:

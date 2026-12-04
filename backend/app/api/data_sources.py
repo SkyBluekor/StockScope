@@ -36,7 +36,7 @@ def _providers() -> tuple[KrxProvider, OpenDartProvider]:
 
 def _service() -> MarketDataService:
     krx, dart = _providers()
-    return MarketDataService(krx, dart)
+    return MarketDataService(krx, dart, market_db=_market_store_path())
 
 
 def _market_store_path() -> Path | None:

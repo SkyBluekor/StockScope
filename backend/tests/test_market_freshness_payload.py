@@ -1,5 +1,7 @@
 import pytest
 
+from app.backtest.market_store import HistoricalMarketStore
+from app.market.providers import KrxProvider
 from app.market.service import MarketDataService
 
 
@@ -75,3 +77,23 @@ async def test_dashboard_missing_stock_evidence_is_not_neutral_market():
     assert result["data_freshness"]["aggregate_available"] is False
     assert result["market_sessions"]["KOSPI"]["breadth"] is None
     assert result["market"]["regime"] == "판단 보류"
+
+
+@pytest.mark.asyncio
+async def test_dashboard_and_history_use_saved_eod_when_krx_is_unconfigured(tmp_path):
+    path = tmp_path / "market.db"
+    store = HistoricalMarketStore(path)
+    for market in ("KOSPI", "KOSDAQ"):
+        for day in ("20260907", "20260908"):
+            store.put_stock_day(market, day, [{"code": "005930", "change_rate": 1.0}], stable=True)
+            store.put_index_day(market, day, {"name": market, "close": 3000, "change_rate": 1.0}, stable=True)
+    store.put_index_day("KOSPI", "20260909", {"name": "KOSPI", "close": 9999}, stable=True)
+    service = MarketDataService(KrxProvider(None), FakeDart(), market_db=path)
+
+    dashboard = await service.market_dashboard("2026-09-09")
+    assert dashboard["data_date"] == "20260908"
+    assert dashboard["data_freshness"]["aggregate_available"] is True
+    assert dashboard["indices"]["kospi"]["close"] == 3000
+    assert dashboard["market_sessions"]["KOSDAQ"]["source"] == "저장된 KRX 일봉"
+    history = await service.market_history("2026-09-07", points=3)
+    assert [row["date"] for row in history["kospi"]] == ["20260907"]

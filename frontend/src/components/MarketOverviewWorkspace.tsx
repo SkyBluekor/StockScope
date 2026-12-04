@@ -94,7 +94,7 @@ function IndexCard({ name, point, history, session, basisDate }: {
         <span className="summary-label">{name}</span>
         <strong className="summary-value">{number(point.close)}</strong>
         <span className={`summary-change ${rateClass(point.change_rate)}`}>{signedRate(point.change_rate)}</span>
-        <small className="summary-sub">KRX · 지수 {formatDate(session?.index_date ?? basisDate ?? point.date)}</small>
+        <small className="summary-sub">{session?.source ?? "KRX"} · 지수 {formatDate(session?.index_date ?? basisDate ?? point.date)}</small>
         {session && <small className="summary-sub">{session.status === "READY"
           ? `종목 ${formatDate(session.stock_date)} · 상승 ${number(session.breadth?.up)} / 하락 ${number(session.breadth?.down)}`
           : "종목·지수 자료 확인 필요"}</small>}

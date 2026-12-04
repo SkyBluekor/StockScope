@@ -1,19 +1,67 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import date, timedelta
+import json
+import sqlite3
+from contextlib import closing
+from datetime import date, datetime, timedelta
+from pathlib import Path
 from statistics import fmean
 from typing import Any
+from zoneinfo import ZoneInfo
 
+from app.backtest.market_store import HistoricalMarketStore
 from app.core.stock_code import normalize_stock_code
 from app.market.providers import KrxProvider, OpenDartProvider
+from app.market.providers.base import ProviderError
 from app.market.company_reference import company_reference
 
 
 class MarketDataService:
-    def __init__(self, krx: KrxProvider, dart: OpenDartProvider) -> None:
+    def __init__(self, krx: KrxProvider, dart: OpenDartProvider, *, market_db: Path | None = None) -> None:
         self.krx = krx
         self.dart = dart
+        self.market_db = market_db or HistoricalMarketStore._default_db
+
+    def _saved_market(self, as_of: str | None, *, points: int = 1) -> dict[str, Any]:
+        today = datetime.now(ZoneInfo("Asia/Seoul")).date()
+        requested = today
+        if as_of is not None:
+            compact = as_of.strip().replace("-", "")
+            if len(compact) != 8 or not compact.isdigit():
+                raise ValueError("기준일자는 YYYY-MM-DD 또는 YYYYMMDD 형식이어야 합니다.")
+            requested = datetime.strptime(compact, "%Y%m%d").date()
+        requested_dd = requested.strftime("%Y%m%d")
+        cutoff = min(requested, today).strftime("%Y%m%d")
+        result = {}
+        try:
+            uri = self.market_db.resolve().as_uri() + "?mode=ro"
+            with closing(sqlite3.connect(uri, uri=True)) as conn:
+                conn.execute("BEGIN")
+                for scope in ("KOSPI", "KOSDAQ"):
+                    rows = conn.execute(
+                        """SELECT i.bas_dd, i.row_json FROM main_index_daily i
+                           JOIN day_status ds USING (market, bas_dd)
+                           WHERE i.market=? AND i.bas_dd<=? AND ds.kind='index' AND ds.status='data'
+                             AND EXISTS (SELECT 1 FROM day_status s WHERE s.market=i.market AND
+                                 s.bas_dd=i.bas_dd AND s.kind='stock' AND s.status='data')
+                             AND EXISTS (SELECT 1 FROM stock_daily s WHERE s.market=i.market AND s.bas_dd=i.bas_dd)
+                           ORDER BY i.bas_dd DESC LIMIT ?""", (scope, cutoff, points),
+                    ).fetchall()
+                    if not rows:
+                        raise ProviderError(f"{scope}에 저장된 확정 일봉이 없습니다.")
+                    day = rows[0][0]
+                    indices = [{**json.loads(raw), "date": day_key} for day_key, raw in reversed(rows)]
+                    stocks = [json.loads(raw) for (raw,) in conn.execute(
+                        "SELECT row_json FROM stock_daily WHERE market=? AND bas_dd=? ORDER BY stock_code",
+                        (scope, day),
+                    )] if points == 1 else []
+                    result[scope] = ({"date": day, "requested_date": requested_dd,
+                                      "fallback_used": day != requested_dd, "main_index": indices[-1],
+                                      "rows": indices}, {"date": day, "rows": stocks})
+        except (sqlite3.Error, TypeError, ValueError) as exc:
+            raise ProviderError("저장된 시장 일봉을 읽지 못했습니다.") from exc
+        return result
 
     async def stock_context(
         self,
@@ -161,21 +209,26 @@ class MarketDataService:
         self,
         as_of: str | None = None,
     ) -> dict[str, Any]:
-        kospi_index, kosdaq_index = await asyncio.gather(
-            self.krx.latest_index_daily("KOSPI", as_of),
-            self.krx.latest_index_daily("KOSDAQ", as_of),
-        )
+        from_store = False
+        try:
+            kospi_index, kosdaq_index = await asyncio.gather(
+                self.krx.latest_index_daily("KOSPI", as_of),
+                self.krx.latest_index_daily("KOSDAQ", as_of),
+            )
+            kospi_stocks, kosdaq_stocks = await asyncio.gather(
+                self.krx.stock_daily("KOSPI", kospi_index["date"]),
+                self.krx.stock_daily("KOSDAQ", kosdaq_index["date"]),
+            )
+        except ProviderError as provider_error:
+            try:
+                saved = await asyncio.to_thread(self._saved_market, as_of)
+            except ProviderError:
+                raise provider_error
+            (kospi_index, kospi_stocks), (kosdaq_index, kosdaq_stocks) = saved["KOSPI"], saved["KOSDAQ"]
+            from_store = True
 
         kospi_date = kospi_index["date"]
         kosdaq_date = kosdaq_index["date"]
-
-        # 첫 화면에 필요한 최신 시장 데이터만 먼저 가져옵니다.
-        # 최근 N거래일 차트는 별도 endpoint에서 지연 로딩하여
-        # 히스토리 조회가 대시보드 전체 표시를 막지 않도록 합니다.
-        kospi_stocks, kosdaq_stocks = await asyncio.gather(
-            self.krx.stock_daily("KOSPI", kospi_date),
-            self.krx.stock_daily("KOSDAQ", kosdaq_date),
-        )
 
         kospi_main = kospi_index.get("main_index") or {}
         kosdaq_main = kosdaq_index.get("main_index") or {}
@@ -200,7 +253,7 @@ class MarketDataService:
                 "status": "READY" if usable else "INCOMPLETE_OR_UNALIGNED",
                 "fallback_used": bool(index.get("fallback_used")),
                 "breadth": local_breadth if usable else None,
-                "source": "KRX",
+                "source": "저장된 KRX 일봉" if from_store else "KRX",
             }
         aggregate_available = (
             kospi_date == kosdaq_date
@@ -248,7 +301,10 @@ class MarketDataService:
         fallback_used = bool(
             kospi_index.get("fallback_used") or kosdaq_index.get("fallback_used")
         )
-        if fallback_used:
+        if from_store:
+            freshness_message = "KRX 연결을 확인할 수 없어 이 PC에 저장된 확정 일봉을 표시합니다."
+            freshness_status = "FALLBACK"
+        elif fallback_used:
             requested_label = (
                 f"{requested_date[:4]}.{requested_date[4:6]}.{requested_date[6:8]}"
                 if len(requested_date) == 8 else requested_date
@@ -283,7 +339,8 @@ class MarketDataService:
                 "aggregate_reason": None if aggregate_available else (
                     "MARKET_DATE_MISMATCH" if kospi_date != kosdaq_date else "MARKET_EVIDENCE_INCOMPLETE"
                 ),
-                "retry_note": "당일 KRX 빈 응답은 5분만 임시 보관하고 이후 다시 확인합니다.",
+                "retry_note": ("시세 기준일과 데이터 연결 설정을 확인하세요." if from_store else
+                               "당일 KRX 빈 응답은 5분만 임시 보관하고 이후 다시 확인합니다."),
             },
             "market_sessions": market_sessions,
             "market": {
@@ -316,10 +373,21 @@ class MarketDataService:
         points: int = 7,
     ) -> dict[str, Any]:
         """Load chart history separately so the main dashboard can render first."""
-        kospi, kosdaq = await asyncio.gather(
-            self.krx.index_history("KOSPI", as_of, points),
-            self.krx.index_history("KOSDAQ", as_of, points),
-        )
+        try:
+            kospi, kosdaq = await asyncio.gather(
+                self.krx.index_history("KOSPI", as_of, points),
+                self.krx.index_history("KOSDAQ", as_of, points),
+            )
+            if kospi and kosdaq:
+                return {"real_trading": False, "kospi": kospi, "kosdaq": kosdaq}
+        except ProviderError:
+            kospi, kosdaq = [], []
+        try:
+            saved = await asyncio.to_thread(self._saved_market, as_of, points=points)
+        except ProviderError:
+            pass
+        else:
+            kospi, kosdaq = saved["KOSPI"][0]["rows"], saved["KOSDAQ"][0]["rows"]
         return {
             "real_trading": False,
             "kospi": kospi,

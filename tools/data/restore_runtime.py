@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 
@@ -84,7 +85,7 @@ def _prepare_restore_copy(
 def _force_typesafe_jev_network_off(path: Path) -> bool:
     if not path.is_file():
         return False
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn, conn:
         exists = conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='jev_typesafe_activation'"
         ).fetchone()
@@ -370,6 +371,13 @@ def restore_backup(
         targets.append(
             ("macro", source_macro, macro_target, validate_macro_db)
         )
+
+    destinations = [target.resolve() for _, _, target, _ in targets]
+    if len(set(destinations)) != len(destinations):
+        raise DataToolError("복원할 DB마다 별도 대상 파일이 필요합니다.")
+    backup_root = backup_dir.resolve()
+    if any(target == backup_root or target.is_relative_to(backup_root) for target in destinations):
+        raise DataToolError("백업 폴더 안에는 운영 DB를 복원할 수 없습니다.")
 
     if research_destination is not None:
         research_destination = Path(research_destination)
