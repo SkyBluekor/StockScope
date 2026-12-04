@@ -659,3 +659,29 @@ test("P5 research list distinguishes loading, unavailable, and confirmed empty w
   expect(writes).toBe(0);
   expect(violations).toEqual([]);
 });
+
+
+test("UX-01 narrow navigation preserves the visible current page and keyboard focus",async({page})=>{
+  const {violations}=await setup(page);
+  await page.setViewportSize({width:390,height:844});
+  await page.route("**/api/tracking/items",route=>fulfill(route,[]));
+  const nav=page.getByRole("navigation",{name:"주요 기능"});
+  const active=nav.locator('[aria-current="page"]');
+  await expect(active).toHaveText("종목 후보 찾기");
+  await nav.getByRole("button",{name:"종목 성과 추적",exact:true}).click();
+  await expect(active).toHaveText("종목 성과 추적");
+  await expect.poll(()=>nav.evaluate(n=>{
+    const a=n.querySelector('[aria-current="page"]');
+    if(!a)return false;
+    const outer=n.getBoundingClientRect(), inner=a.getBoundingClientRect();
+    return inner.left>=outer.left-1&&inner.right<=outer.right+1;
+  })).toBe(true);
+  await active.focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(active).toBeFocused();
+  expect(await active.evaluate(el=>getComputedStyle(el).outlineStyle)).toBe("solid");
+  await page.goBack();
+  await expect(active).toHaveText("종목 후보 찾기");
+  expect(violations).toEqual([]);
+});
