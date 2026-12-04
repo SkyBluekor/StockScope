@@ -137,6 +137,7 @@ export default function RecommendationTracking() {
   async function loadRows() {
     try {
       const next = await listTrackedRecommendations();
+      if (!Array.isArray(next)) throw new Error("추적 목록 응답 형식이 올바르지 않습니다. 다시 조회하세요.");
       setRows(next);
       const dates = next.map((row) => row.performance?.market_date).filter((value): value is string => Boolean(value));
       if (dates.length) { dates.sort(); setLastMarketDate(dates[dates.length - 1] ?? null); }
