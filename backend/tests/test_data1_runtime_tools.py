@@ -1997,7 +1997,7 @@ def test_restore_interrupted_subprocess_recovers_prior_set_without_live_writes(t
     prior_simulation = _simulation_db(live / "simulation.db")
 
     def mark(path, value):
-        with sqlite3.connect(path) as c:
+        with closing(sqlite3.connect(path)) as c, c:
             c.execute("CREATE TABLE interruption_fixture(marker TEXT)")
             c.execute("INSERT INTO interruption_fixture VALUES(?)", (value,))
 
