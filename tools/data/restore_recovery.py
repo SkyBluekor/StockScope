@@ -57,7 +57,9 @@ def _digest(body):
 
 
 def _flush_file(path):
-    with Path(path).open("rb") as f:
+    # Windows FlushFileBuffers needs a writable handle. These are our
+    # newly created safety copies, not the original runtime files.
+    with Path(path).open("r+b") as f:
         os.fsync(f.fileno())
 
 
