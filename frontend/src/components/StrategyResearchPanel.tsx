@@ -46,21 +46,21 @@ export default function StrategyResearchPanel({policy}:{policy:ProductionSelecti
   if(next&&!busy){setLoadState("loading");setLoadError("");setRows([]);setMessage("")}
   setOpen(next);
  }}>
-  <summary><strong>전략 집합 개선 연구 · 사전 등록</strong></summary>
+  <summary onClick={e=>{if(busy)e.preventDefault()}}><strong>전략 집합 개선 연구 · 사전 등록</strong></summary>
   {open&&<>
    <p>현재 정책에서 일부 전략을 제외하는 가설을 사전에 등록합니다. 수치 기준은 연구용 선택이며 Q7 운영 승인과 관계없습니다.</p>
    <p className="sim-research-baseline">기준선: <strong>{policy.policy_id}</strong> · 운영 전략 {keys.length}개 · <strong>운영 변경 없음</strong></p>
    {ready&&<form className="sim-research-form" onSubmit={e=>{e.preventDefault();void save()}}>
     <h4>새 연구 조건</h4>
-    <label>개선 가설<textarea required maxLength={2000} value={hypothesis} onChange={e=>setHypothesis(e.currentTarget.value)}/></label>
+    <label>개선 가설<textarea disabled={busy} required maxLength={2000} value={hypothesis} onChange={e=>setHypothesis(e.currentTarget.value)}/></label>
     <fieldset className="sim-research-strategies" disabled={busy}><legend>연구용 제외 전략 (운영에는 반영되지 않음)</legend>
      {keys.map(k=><label key={k}><input type="checkbox" checked={remove.includes(k)} onChange={e=>{const checked=e.currentTarget.checked;setRemove(r=>checked?[...r,k]:r.filter(x=>x!==k));}}/>{k}</label>)}
     </fieldset>
     <p className="sim-research-hint">제외 {remove.length}개 · 비교 후보 {keys.length-remove.length}개. 최소 하나의 전략은 남겨야 합니다.</p>
-    <label>참고 완료 평가 run ID (선택)<input value={source} onChange={e=>setSource(e.currentTarget.value)}/></label>
+    <label>참고 완료 평가 run ID (선택)<input disabled={busy} value={source} onChange={e=>setSource(e.currentTarget.value)}/></label>
     <h4>기간과 판정 기준</h4>
     <div className="sim-prospective-form">{fields.map(([k,label,type])=><label key={k}>{label}
-     <input required type={type} step={type==="number"?(k.includes("days")||k.includes("folds")?"1":"any"):undefined}
+     <input disabled={busy} required type={type} step={type==="number"?(k.includes("days")||k.includes("folds")?"1":"any"):undefined}
       value={values[k]??""} onChange={e=>{const v=e.currentTarget.value;setValues(old=>({...old,[k]:v}))}}/>
     </label>)}</div>
     <p className="sim-research-hint">조건은 등록 후 변경할 수 없습니다. 연구를 등록해도 성과 검증이나 운영 전략 변경이 자동으로 실행되지 않습니다.</p>
