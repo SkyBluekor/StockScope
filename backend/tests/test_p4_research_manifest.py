@@ -89,3 +89,70 @@ def test_runtime_change_during_registration_is_rejected(tmp_path):
         store.create(request,baseline_reader=lambda:next(versions),source_reader=lambda _:None,now=NOW)
     assert exc.value.code=="RESEARCH_BASELINE_CHANGED"
     assert store.list()==[]
+
+
+def test_research_doctor_read_only_and_optional_journal(tmp_path, monkeypatch, capsys):
+    import json
+    import sys
+    from tools.data.doctor import main
+    from tools.data.research_runtime import inspect_research_readiness
+    from app.simulation.research_shadow import ShadowJournal
+
+    missing = tmp_path / "missing.db"
+    assert inspect_research_readiness(missing)["manifest_status"] == "SIMULATION_MISSING"
+    assert not missing.exists()
+    db, baseline, request = fixture(tmp_path)
+    journal = tmp_path / "shadow.db"
+    before = db.read_bytes()
+    result = inspect_research_readiness(db, journal)
+    assert result["manifest_status"] == "MIGRATION_REQUIRED"
+    assert result["journal_status"] == "NOT_INITIALIZED"
+    assert db.read_bytes() == before and not journal.exists()
+    migrate_research_store(db)
+    result = inspect_research_readiness(db)
+    assert result["manifest_status"] == "CURRENT" and result["manifest_count"] == 0
+    assert result["journal_status"] == "NOT_SELECTED"
+    manifest = ResearchManifestStore(db).create(request, baseline_reader=lambda: baseline,
+        source_reader=lambda _: None, now=NOW)
+    ShadowJournal(journal).initialize()
+    before = (db.read_bytes(), journal.read_bytes())
+    result = inspect_research_readiness(db, journal)
+    assert result["manifest_count"] == 1
+    assert result["journal_status"] == "CURRENT" and result["journal_record_count"] == 0
+    assert result["production_change_allowed"] is False and result["network_requests"] == 0
+    assert inspect_research_readiness(db, db)["journal_status"] == "INVALID"
+    monkeypatch.setattr(sys, "argv", ["doctor.py", "--research-only", "--json",
+        "--simulation-db", str(db), "--shadow-journal", str(journal)])
+    assert main() == 0
+    assert json.loads(capsys.readouterr().out) == result
+    assert before == (db.read_bytes(), journal.read_bytes())
+
+
+def test_research_sync_detects_damaged_empty_schema_and_corrupt_manifest(tmp_path):
+    from tools.data.research_runtime import inspect_research_readiness
+    from tools.dev.sync_local import RuntimePaths, MigrationState, _detect_master_p4_research
+
+    db, baseline, request = fixture(tmp_path)
+    paths = RuntimePaths(holdings=tmp_path / "holdings.db", market=tmp_path / "market.db", simulation=db)
+    assert _detect_master_p4_research(paths).state is MigrationState.MISSING
+    migrate_research_store(db)
+    assert _detect_master_p4_research(paths).state is MigrationState.CURRENT
+    with sqlite3.connect(db) as c:
+        c.execute("DROP TRIGGER strategy_research_no_update")
+    before = db.read_bytes()
+    assert inspect_research_readiness(db)["manifest_status"] == "INVALID"
+    assert _detect_master_p4_research(paths).state is MigrationState.INCOMPATIBLE
+    assert db.read_bytes() == before
+    with sqlite3.connect(db) as c:
+        c.execute("""CREATE TRIGGER strategy_research_no_update BEFORE UPDATE ON strategy_research_manifest
+            BEGIN SELECT RAISE(ABORT,'immutable research manifest'); END""")
+    ResearchManifestStore(db).create(request, baseline_reader=lambda: baseline, source_reader=lambda _:None, now=NOW)
+    with sqlite3.connect(db) as c:
+        c.execute("DROP TRIGGER strategy_research_no_update")
+        c.execute("UPDATE strategy_research_manifest SET manifest_hash='tampered'")
+        c.execute("""CREATE TRIGGER strategy_research_no_update BEFORE UPDATE ON strategy_research_manifest
+            BEGIN SELECT RAISE(ABORT,'immutable research manifest'); END""")
+    before = db.read_bytes()
+    assert inspect_research_readiness(db)["manifest_status"] == "INVALID"
+    assert _detect_master_p4_research(paths).state is MigrationState.INCOMPATIBLE
+    assert db.read_bytes() == before
