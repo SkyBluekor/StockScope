@@ -948,12 +948,12 @@ const strategyName: Record<string, string> = {
           <strong className="brand">StockScope</strong>
         </div>
         <nav className="topnav" aria-label="주요 기능">
-          <button className={`nav-item ${appPage === "dashboard" ? "active" : ""}`} onClick={() => navigateApp("dashboard")}>시장 현황</button>
-          <button className={`nav-item ${appPage === "analysis" ? "active" : ""}`} onClick={() => navigateApp("analysis")}>종목 분석</button>
-          <button className={`nav-item ${appPage === "backtest" ? "active" : ""}`} onClick={() => navigateApp("backtest")}>종목 과거 성과</button>
-          <button className={`nav-item ${appPage === "scanner" ? "active" : ""}`} onClick={() => navigateApp("scanner")}>종목 후보 찾기</button>
-          <button className={`nav-item ${appPage === "simulation" ? "active" : ""}`} onClick={() => navigateApp("simulation")}>종목 성과 추적</button>
-          <button className={`nav-item ${appPage === "holdings" ? "active" : ""}`} onClick={() => navigateApp("holdings")}>내 종목 관리</button>
+          <button type="button" aria-current={appPage === "dashboard" ? "page" : undefined} className={`nav-item ${appPage === "dashboard" ? "active" : ""}`} onClick={() => navigateApp("dashboard")}>시장 현황</button>
+          <button type="button" aria-current={appPage === "analysis" ? "page" : undefined} className={`nav-item ${appPage === "analysis" ? "active" : ""}`} onClick={() => navigateApp("analysis")}>종목 분석</button>
+          <button type="button" aria-current={appPage === "backtest" ? "page" : undefined} className={`nav-item ${appPage === "backtest" ? "active" : ""}`} onClick={() => navigateApp("backtest")}>종목 과거 성과</button>
+          <button type="button" aria-current={appPage === "scanner" ? "page" : undefined} className={`nav-item ${appPage === "scanner" ? "active" : ""}`} onClick={() => navigateApp("scanner")}>종목 후보 찾기</button>
+          <button type="button" aria-current={appPage === "simulation" ? "page" : undefined} className={`nav-item ${appPage === "simulation" ? "active" : ""}`} onClick={() => navigateApp("simulation")}>종목 성과 추적</button>
+          <button type="button" aria-current={appPage === "holdings" ? "page" : undefined} className={`nav-item ${appPage === "holdings" ? "active" : ""}`} onClick={() => navigateApp("holdings")}>내 종목 관리</button>
         </nav>
         <div className="header-actions">
           <button
