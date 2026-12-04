@@ -1193,3 +1193,27 @@
     gap: 4px;
   }
 }
+
+
+/* P5 research: separate the persisted list, input contract and status. */
+.sim-research-panel{min-width:0;border-top:1px solid var(--border-default);padding:14px 0}
+.sim-research-panel>summary,.sim-research-record>summary{cursor:pointer;overflow-wrap:anywhere}
+.sim-research-panel>summary{font-weight:750}
+.sim-research-panel>p,.sim-research-panel>.sim-notice{margin:12px 0;line-height:1.55}
+.sim-research-baseline{overflow-wrap:anywhere;color:var(--text-secondary)}
+.sim-research-form{display:flex;flex-direction:column;gap:12px;padding:16px 0;border-bottom:1px solid var(--border-default);min-width:0}
+.sim-research-form h4{margin:0;font-size:var(--font-body)}
+.sim-research-form>label{display:flex;flex-direction:column;gap:6px;color:var(--text-secondary);font-size:var(--font-body-small)}
+.sim-research-form>label>input,.sim-research-form textarea{box-sizing:border-box;min-width:0;width:100%;font:inherit;padding:9px 10px;border:1px solid var(--border-default);color:var(--text-primary);background:var(--bg-input)}
+.sim-research-form textarea{min-height:84px;resize:vertical}
+.sim-research-strategies{min-width:0;display:flex;flex-wrap:wrap;gap:10px 18px;padding:12px;border:1px solid var(--border-default)}
+.sim-research-strategies label{display:flex;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere}
+.sim-research-strategies input{flex:none}
+.sim-research-hint{margin:0!important;color:var(--text-secondary);font-size:var(--font-body-small);line-height:1.55}
+.sim-research-form .sim-prospective-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.sim-research-form .sim-prospective-form input{min-width:0;max-width:100%;box-sizing:border-box}
+.sim-research-form>.sim-primary{align-self:flex-start}
+.sim-research-record{padding:12px 0;border-top:1px solid var(--border-subtle);overflow-wrap:anywhere}
+.sim-research-record[open]>summary{margin-bottom:12px}
+.sim-research-panel .sim-notice p{margin:0 0 8px;overflow-wrap:anywhere}
+@media(max-width:680px){.sim-research-form .sim-prospective-form{grid-template-columns:minmax(0,1fr)}.sim-research-form>.sim-primary{width:100%}}
