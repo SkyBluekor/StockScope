@@ -62,11 +62,12 @@ function fulfill(route,data,status=200) {
   return route.fulfill({status,contentType:"application/json",
     headers:{"cache-control":"no-store"},body:JSON.stringify(data)});
 }
-async function setup(page,{matched=false}={}) {
+async function setup(page,{matched=false,additional=false}={}) {
   const calls=[],violations=[],pageErrors=[];
   page.on("pageerror",error=>pageErrors.push(String(error)));
   page.on("console",msg=>{if(msg.type()==="error")pageErrors.push("console: "+msg.text());});
   const oldResult=scanner(previousDate,[priorStock]);
+  if(additional){oldResult.more_candidates=[candidate("KOSDAQ","012345",previousDate,"가상 추가 후보")];oldResult.summary.shown_count=2;}
   const newResult=scanner(nextDate,matched?[candidate("KOSPI","145720",nextDate,"가상 이전 후보"),otherStock]:[otherStock],recheck(matched));
   await page.route("**/*",route=>{
     const url=route.request().url();
@@ -570,6 +571,10 @@ test("P2 actual app: market date mismatch, explicit scope choice and no automati
   await page.route("**/api/macro/reference-diagnostic**",route=>fulfill(route,{reference_diagnostic:{horizons:[],source:{current_observation_date:null}}}));
   await page.getByRole("button",{name:"시장 현황",exact:true}).click();
   await expect(page.getByText("통합 시장 비교 보류",{exact:true})).toBeVisible();
+  await expect(page.locator(".market-overview-head .date-box")).toContainText("KOSPI 2026.10.21 · KOSDAQ 2026.10.20");
+  const actions=page.getByRole("region",{name:"다음 작업"});
+  await expect(actions.getByRole("button",{name:"종목 후보 찾기",exact:true})).toBeVisible();
+  expect(await actions.evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector(".dashboard-grid")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   await expect(page.getByRole("heading",{name:"거래대금 상위 종목"})).toHaveCount(0);
   await page.getByRole("button",{name:"KOSDAQ 후보 찾기",exact:true}).click();
   const choice=page.getByRole("region",{name:"시장 현황에서 선택한 탐색 범위"});
@@ -717,5 +722,16 @@ test("UX-01 tracking shows existing records first and aligns numeric comparisons
   await list.getByRole("button",{name:"+ 추적 종목 추가",exact:true}).click();
   await expect(add.getByRole("heading",{name:"후보를 찾거나 직접 검색"})).toBeFocused();
   expect(calls.filter(x=>x.method==="POST")).toHaveLength(before);
+  expect(violations).toEqual([]);
+});
+
+
+test("UX-02 scanner separates featured and additional returned candidates",async({page})=>{
+  const {calls,violations}=await setup(page,{additional:true});
+  const summary=page.getByRole("region",{name:"종목 찾기 결과 요약"});
+  await expect(summary).toContainText("반환 후보 2개");
+  await expect(summary).toContainText("상단 1개 · 추가 1개");
+  await expect(page.getByRole("tab",{name:"이번 분석 · 2개",exact:true})).toBeVisible();
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
 });
