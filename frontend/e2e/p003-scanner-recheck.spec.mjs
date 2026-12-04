@@ -614,3 +614,45 @@ test("P2 actual app: Scanner source survives detail reload and returns to origin
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
 });
+
+
+test("P5 research list distinguishes loading, unavailable, and confirmed empty without writes",async({page})=>{
+  const {violations}=await setup(page);
+  let reads=0, writes=0, release;
+  const held=new Promise(resolve=>{release=resolve;});
+  const scanner_baseline={scanner_version:"test",baseline_id:"baseline",production_fingerprint:"test",production_policy_fingerprint:"test"};
+  await page.route("**/api/simulation/strategy-governance/overview",route=>fulfill(route,{
+    registry:{operating_count:2,candidate_count:0,on_hold_count:0,demoted_count:0},
+    evidence:{artifact_count:0,current_count:0,stale_or_missing_count:0},
+    proposal:{latest_id:null},approval:{blocked_reason:"Q7_APPROVAL_PROTOCOL_UNAPPROVED"},
+    scanner_baseline,production_policy:{policy_id:"test-policy",policy_hash:"test-hash",
+      policy_source:"LEGACY_CURRENT_10_FALLBACK",rollback_available:false,
+      operating_strategies:[{strategy_key:"strategy_a"},{strategy_key:"strategy_b"}]}
+  }));
+  await page.route("**/api/simulation/strategy-governance/research-manifests",async route=>{
+    if(route.request().method()!=="GET"){writes++;return fulfill(route,{detail:"writes blocked"},405);}
+    reads++;
+    if(reads===1){await held;return fulfill(route,{detail:"연구 조회 실패"},503);}
+    return fulfill(route,[]);
+  });
+  await page.goto("/simulation");
+  await page.getByRole("tab",{name:"전략 성과 검증",exact:true}).click();
+  const panel=page.locator(".sim-research-panel");
+  await expect(panel.locator("summary").first()).toBeVisible();
+  expect(reads).toBe(0);
+  await panel.locator("summary").first().click();
+  await expect(panel.getByText("등록된 연구를 불러오는 중입니다…")).toBeVisible();
+  await expect(panel.getByText("등록된 연구 없음",{exact:true})).toHaveCount(0);
+  release();
+  await expect(panel.getByRole("alert")).toContainText("연구 목록을 불러오지 못했습니다.");
+  await expect(panel.getByText("등록된 연구 없음",{exact:true})).toHaveCount(0);
+  await expect(panel.getByRole("button",{name:"연구 조건 고정"})).toHaveCount(0);
+  await panel.getByRole("button",{name:"다시 조회"}).click();
+  await expect(panel.getByText("등록된 연구 없음",{exact:true})).toBeVisible();
+  await expect(panel.getByRole("button",{name:"연구 조건 고정"})).toBeDisabled();
+  await panel.getByRole("checkbox",{name:"strategy_a",exact:true}).check();
+  await expect(panel.getByText("제외 1개 · 비교 후보 1개.",{exact:false})).toBeVisible();
+  expect(reads).toBe(2);
+  expect(writes).toBe(0);
+  expect(violations).toEqual([]);
+});
