@@ -148,3 +148,6 @@ Write-Host "Google Drive is not required for a new project."
 Write-Host "If API settings are still blank, edit .env before using provider-dependent features."
 Write-Host "Run .\run-dev.ps1 and open http://127.0.0.1:5173"
 Write-Host "Manual .venv activation is optional; run-dev.ps1 uses .venv directly."
+Write-Host "P4 research: optional Shadow journal is not created automatically."
+Write-Host 'Read-only research check: .\.venv\Scripts\python.exe .\tools\data\doctor.py --research-only'
+Write-Host "Include any existing Shadow journal and research reports explicitly in backups."
