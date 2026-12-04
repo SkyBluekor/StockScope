@@ -284,6 +284,16 @@ export default function App() {
   const [macroReferenceLoading, setMacroReferenceLoading] = useState(false);
   const [macroReferenceError, setMacroReferenceError] = useState<string | null>(null);
   const [appPage, setAppPage] = useState<AppPage>(() => pageFromPathname(window.location.pathname));
+  const primaryNavRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const nav = primaryNavRef.current;
+    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return;
+    const outer = nav.getBoundingClientRect();
+    const inner = active.getBoundingClientRect();
+    if (inner.left < outer.left) nav.scrollLeft += inner.left - outer.left;
+    else if (inner.right > outer.right) nav.scrollLeft += inner.right - outer.right;
+  }, [appPage]);
   const [initialAnalysisSelection] = useState(() => readAnalysisSelectionContext());
   const [stockCode, setStockCode] = useState(initialAnalysisSelection?.code ?? "005930");
   const [stockMarket, setStockMarket] = useState<"KOSPI" | "KOSDAQ">(initialAnalysisSelection?.market ?? "KOSPI");
@@ -947,7 +957,7 @@ const strategyName: Record<string, string> = {
           <StockScopeMark theme={theme} />
           <strong className="brand">StockScope</strong>
         </div>
-        <nav className="topnav" aria-label="주요 기능">
+        <nav ref={primaryNavRef} className="topnav" aria-label="주요 기능">
           <button type="button" aria-current={appPage === "dashboard" ? "page" : undefined} className={`nav-item ${appPage === "dashboard" ? "active" : ""}`} onClick={() => navigateApp("dashboard")}>시장 현황</button>
           <button type="button" aria-current={appPage === "analysis" ? "page" : undefined} className={`nav-item ${appPage === "analysis" ? "active" : ""}`} onClick={() => navigateApp("analysis")}>종목 분석</button>
           <button type="button" aria-current={appPage === "backtest" ? "page" : undefined} className={`nav-item ${appPage === "backtest" ? "active" : ""}`} onClick={() => navigateApp("backtest")}>종목 과거 성과</button>
