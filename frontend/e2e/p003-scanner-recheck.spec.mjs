@@ -685,3 +685,37 @@ test("UX-01 narrow navigation preserves the visible current page and keyboard fo
   await expect(active).toHaveText("종목 후보 찾기");
   expect(violations).toEqual([]);
 });
+
+
+test("UX-01 tracking shows existing records first and aligns numeric comparisons",async({page})=>{
+  const {violations,calls}=await setup(page);
+  await page.route("**/api/tracking/items",route=>fulfill(route,[{
+    id:"ux-tracking-1",ticker:"005930",name:"가상 추적 종목",market:"KOSPI",
+    source:"MANUAL",has_manual_source:true,has_scanner_source:false,sources:["MANUAL"],
+    recommendation_date:"2026-11-30",reference_price:"50000",status:"ACTIVE",
+    performance:{market_date:"2026-12-02",latest_date:"2026-12-02",latest_close:"52500",
+      price_status:"FRESH",current_return_pct:"5",mfe_pct:"7.5",mae_pct:"-2",trading_days:2}
+  }]));
+  const before=calls.filter(x=>x.method==="POST").length;
+  await page.goto("/simulation");
+  const list=page.locator(".tracking-list-always"), add=page.locator(".tracking-add-workflow");
+  const table=list.getByRole("table"), row=table.getByRole("row").nth(1);
+  await expect(row).toContainText("가상 추적 종목");
+  await expect(row).toContainText("52,500원");
+  await expect(row).toContainText("+5.00%");
+  expect(await list.evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector(".tracking-add-workflow")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  await expect(table.getByRole("columnheader",{name:"현재 성과"})).toBeVisible();
+  expect(await row.locator("td").nth(5).evaluate(el=>getComputedStyle(el).textAlign)).toBe("right");
+  expect(await row.locator("td").nth(5).evaluate(el=>getComputedStyle(el).fontVariantNumeric)).toContain("tabular-nums");
+  for(const width of [1280,390]){
+    await page.setViewportSize({width,height:844});
+    const region=list.getByRole("region",{name:"추적 성과 표 · 가로 스크롤 가능"});
+    await region.focus();
+    await expect(region).toBeFocused();
+    expect(await region.evaluate(el=>el.clientWidth<=el.parentElement.clientWidth+1)).toBe(true);
+  }
+  await list.getByRole("button",{name:"+ 추적 종목 추가",exact:true}).click();
+  await expect(add.getByRole("heading",{name:"후보를 찾거나 직접 검색"})).toBeFocused();
+  expect(calls.filter(x=>x.method==="POST")).toHaveLength(before);
+  expect(violations).toEqual([]);
+});
