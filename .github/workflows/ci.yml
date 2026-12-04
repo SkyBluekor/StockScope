@@ -191,6 +191,11 @@ jobs:
           Write-Host 'S17 task installer syntax: PASS'
 
 
+      - name: Verify P5 Windows restore interruption and prior-set recovery (disposable DBs)
+        shell: powershell
+        timeout-minutes: 5
+        run: .\.venv\Scripts\python.exe -m pytest -c .\backend\pyproject.toml .\backend\tests\test_data1_runtime_tools.py -k 'test_restore_interrupted_subprocess_recovers_prior_set_without_live_writes or test_restore_completed_clears_interruption_markers'
+
       - name: Verify local startup contract without provider credentials
         shell: powershell
         run: .\.venv\Scripts\python.exe -m pytest -c .\backend\pyproject.toml .\backend\tests\test_health.py
