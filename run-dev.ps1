@@ -18,6 +18,10 @@ if (-not (Get-Command npm -ErrorAction SilentlyContinue)) {
 }
 
 $python = Join-Path $root ".venv\Scripts\python.exe"
+& $python ".\tools\data\restore_recovery.py" --check
+if ($LASTEXITCODE -ne 0) {
+    throw "[StockScope] Restore interruption guard blocked startup. Resolve the pending restore before starting servers."
+}
 
 # A previous uvicorn --reload/frontend process can continue to serve another
 # SQLite store. Do not silently start duplicate windows while its port is held.
