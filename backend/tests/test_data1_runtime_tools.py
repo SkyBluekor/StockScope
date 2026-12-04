@@ -2064,6 +2064,45 @@ restore.restore_backup(Path(backup), restore_simulation=True,
     assert not (tmp_path / "rejected").exists()
     assert current_bytes == (prior_holdings.read_bytes(), prior_simulation.read_bytes())
 
+    # Restore the disposable safety file after the corruption-rejection test.
+    import shutil
+    from tools.data.restore_recovery import verify_reconciled_prior, release_reconciled_prior
+    shutil.copyfile(recovered / "simulation.db", safe)
+    assert verify_reconciled_prior(pending)["status"] == "RECONCILIATION_REQUIRED"
+    with pytest.raises(DataToolError, match="일치하지 않습니다"):
+        release_reconciled_prior(pending, expected_intent_hash=intent["intent_hash"], writers_stopped=True)
+    assert pending.exists()
+    assert current_bytes == (prior_holdings.read_bytes(), prior_simulation.read_bytes())
+
+    # Reconcile only disposable test databases, with the exact sealed prior
+    # artifact. The production release command itself never modifies a DB.
+    shutil.copyfile(recovered / "holdings.db", prior_holdings)
+    shutil.copyfile(recovered / "simulation.db", prior_simulation)
+    exact = (prior_holdings.read_bytes(), prior_simulation.read_bytes())
+    check = verify_reconciled_prior(pending)
+    assert check["status"] == "PRIOR_SET_MATCH"
+    assert check["domains"] == {"holdings": "MATCH", "simulation": "MATCH"}
+    with pytest.raises(DataToolError, match="중지 확인"):
+        release_reconciled_prior(pending, expected_intent_hash=intent["intent_hash"])
+    with pytest.raises(DataToolError, match="예상 지문"):
+        release_reconciled_prior(pending, expected_intent_hash="wrong", writers_stopped=True)
+    sidecar = Path(str(prior_simulation) + "-journal")
+    sidecar.touch()
+    with pytest.raises(DataToolError, match="sidecar"):
+        verify_reconciled_prior(pending)
+    sidecar.unlink()
+    assert pending.exists()
+    # Simulate interruption during cleanup: one marker has already gone.
+    marker_path(prior_simulation).unlink()
+    result = release_reconciled_prior(pending, expected_intent_hash=intent["intent_hash"], writers_stopped=True)
+    assert result["status"] == "PRIOR_SET_RELEASED"
+    assert result["live_runtime_modified"] is False
+    assert exact == (prior_holdings.read_bytes(), prior_simulation.read_bytes())
+    receipt = json.loads(Path(result["receipt"]).read_text(encoding="utf-8"))
+    assert receipt["intent"] == intent and receipt["status"] == "PRIOR_SET_RECONCILED"
+    require_no_pending(prior_holdings, prior_simulation)
+    assert not pending.exists()
+
 
 def test_restore_completed_clears_interruption_markers(tmp_path):
     from tools.data.restore_recovery import marker_path, require_no_pending
