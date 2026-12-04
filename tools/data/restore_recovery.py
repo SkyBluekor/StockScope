@@ -227,19 +227,152 @@ def recover_isolated(marker, destination):
         raise
 
 
+
+def _assert_sealed_db(path):
+    # Refuse even empty sidecars: the operator must stop all writers and
+    # reconcile any pending SQLite transactions before trusting raw bytes.
+    path = Path(path)
+    for suffix in ("-wal", "-shm", "-journal"):
+        sidecar = Path(str(path) + suffix)
+        if sidecar.exists() or sidecar.is_symlink():
+            raise DataToolError("SQLite sidecar가 남아 있습니다. 원본을 변경하지 않습니다: " + str(path))
+
+
+def verify_reconciled_prior(marker):
+    """Read-only, conservative exact-byte comparison against the sealed prior set.
+
+    A logically equivalent but byte-different SQLite file is deliberately
+    rejected. This is not a tool for approving a newer or incoming data set.
+    """
+    record = read_intent(marker)
+    states = {}
+    for label, entry in record["targets"].items():
+        target = Path(entry["target"])
+        prior = entry["prior"]
+        _assert_sealed_db(target)
+        if prior:
+            source = Path(prior)
+            _assert_sealed_db(source)
+            if _file_entry(source) != entry["prior_file"]:
+                raise DataToolError("복원 전 DB 안전 백업 지문 불일치: " + label)
+            VALIDATORS[label](source)
+            states[label] = ("MATCH" if target.is_file() and not target.is_symlink()
+                             and _file_entry(target) == entry["prior_file"] else "MISMATCH")
+            if states[label] == "MATCH":
+                VALIDATORS[label](target)
+        else:
+            if entry["prior_file"] is not None:
+                raise DataToolError("복원 전 DB 부재 상태 불일치")
+            states[label] = "MATCH" if not target.exists() and not target.is_symlink() else "MISMATCH"
+
+    policy = record["policy"]
+    if policy:
+        target = Path(policy["target"])
+        prior = policy["prior"]
+        if prior:
+            if _policy_files(Path(prior)) != policy["files"]:
+                raise DataToolError("복원 전 정책 안전 백업 지문 불일치")
+            sim = record["targets"].get("simulation", {}).get("prior")
+            validate_strategy_selection_runtime(Path(prior), simulation_db=Path(sim) if sim else None)
+        elif policy["files"]:
+            raise DataToolError("복원 전 정책 부재 상태 불일치")
+        states["strategy_selection"] = ("MATCH" if not target.is_symlink()
+                                       and _policy_files(target) == policy["files"] else "MISMATCH")
+        if states["strategy_selection"] == "MATCH" and states.get("simulation") == "MATCH":
+            sim = Path(record["targets"]["simulation"]["target"])
+            validate_strategy_selection_runtime(target, simulation_db=sim if sim.is_file() else None)
+    if record.get("research_target"):
+        # A partial/new research directory may contain newer data. Preserve it;
+        # require the operator to reconcile it outside the original location.
+        research = Path(record["research_target"])
+        states["research"] = "MISMATCH" if research.exists() or research.is_symlink() else "MATCH"
+    markers = {}
+    for label, entry in record["targets"].items():
+        path = marker_path(entry["target"])
+        if path.exists() or path.is_symlink():
+            if read_intent(path) != record:
+                raise DataToolError("복원 기록이 서로 일치하지 않습니다.")
+            markers[label] = "PRESENT"
+        else:
+            markers[label] = "ABSENT"
+    return {"status": "PRIOR_SET_MATCH" if all(s == "MATCH" for s in states.values()) else "RECONCILIATION_REQUIRED",
+            "restore_id": record["restore_id"], "intent_hash": record["intent_hash"],
+            "domains": states, "markers": markers, "live_runtime_modified": False,
+            "production_change_allowed": False}
+
+
+def release_reconciled_prior(marker, *, expected_intent_hash, writers_stopped=False):
+    """Explicitly unblock a reconciled prior set; never write or delete a DB."""
+    if writers_stopped is not True:
+        raise DataToolError("모든 서버, 예약 작업, 복원 프로세스 및 writer 중지 확인이 필요합니다.")
+    record = read_intent(marker)
+    if record["intent_hash"] != expected_intent_hash:
+        raise DataToolError("복원 기록의 예상 지문이 다릅니다.")
+    check = verify_reconciled_prior(marker)
+    if check["status"] != "PRIOR_SET_MATCH":
+        raise DataToolError("원본이 복원 전 안전본과 일치하지 않습니다. 중단 기록을 유지합니다.")
+    # Keep an immutable local receipt before deleting any markers. The receipt
+    # sits next to the holdings target, which is always in the intent.
+    root = Path(record["targets"]["holdings"]["target"]).parent
+    receipt = root / (".restore-resolved-" + record["restore_id"] + ".json")
+    body = {"version": VERSION, "status": "PRIOR_SET_RECONCILED", "intent": record,
+            "domains": check["domains"], "live_runtime_modified": False}
+    if receipt.exists() or receipt.is_symlink():
+        if receipt.is_symlink() or not receipt.is_file() or json.loads(receipt.read_text(encoding="utf-8")) != body:
+            raise DataToolError("기존 복구 확인 기록이 다릅니다.")
+    else:
+        with receipt.open("x", encoding="utf-8") as f:
+            json.dump(body, f, ensure_ascii=False, sort_keys=True)
+            f.flush()
+            os.fsync(f.fileno())
+        _flush_directory(root)
+    # Recheck after receipt publication. An interruption during marker cleanup
+    # can be retried from any surviving marker after the same exact checks.
+    if verify_reconciled_prior(marker)["status"] != "PRIOR_SET_MATCH":
+        raise DataToolError("복구 확인 중 원본이 변경되었습니다.")
+    for entry in record["targets"].values():
+        path = marker_path(entry["target"])
+        if path.exists() or path.is_symlink():
+            if read_intent(path) != record:
+                raise DataToolError("복원 기록이 변경되었습니다.")
+            path.unlink()
+            _flush_directory(path.parent)
+    return {"status": "PRIOR_SET_RELEASED", "restore_id": record["restore_id"],
+            "receipt": str(receipt), "live_runtime_modified": False,
+            "production_change_allowed": False}
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="read-only guard for configured runtime")
     parser.add_argument("--marker", type=Path, help="explicit interrupted restore marker")
     parser.add_argument("--recover-to", type=Path, help="new isolated recovery directory")
+    parser.add_argument("--verify-prior", action="store_true", help="read-only exact prior-set comparison")
+    parser.add_argument("--release-prior", action="store_true", help="release markers only after exact prior-set reconciliation")
+    parser.add_argument("--expected-intent-hash", help="required explicit intent hash for release")
+    parser.add_argument("--writers-stopped", action="store_true", help="confirm all servers, writers and restore processes are stopped")
     args = parser.parse_args()
     try:
+        if sum(bool(x) for x in (args.check, args.recover_to, args.verify_prior, args.release_prior)) > 1:
+            raise DataToolError("복구 작업은 한 가지씩 지정하세요.")
+        if (args.expected_intent_hash or args.writers_stopped) and not args.release_prior:
+            raise DataToolError("release 전용 옵션입니다.")
+        if (args.verify_prior or args.release_prior or args.recover_to) and not args.marker:
+            raise DataToolError("--marker is required")
         if args.check:
             if args.marker or args.recover_to:
                 raise DataToolError("--check must be used alone")
             require_no_pending(holdings_db_path(), market_db_path(), simulation_db_path(),
                                tracking_db_path(), macro_db_path())
             print("Restore interruption guard: PASS")
+        elif args.marker and args.verify_prior:
+            result = verify_reconciled_prior(args.marker)
+            print(json.dumps(result, ensure_ascii=False, indent=2))
+            return 0 if result["status"] == "PRIOR_SET_MATCH" else 2
+        elif args.marker and args.release_prior:
+            print(json.dumps(release_reconciled_prior(args.marker,
+                expected_intent_hash=args.expected_intent_hash,
+                writers_stopped=args.writers_stopped), ensure_ascii=False, indent=2))
         elif args.marker and args.recover_to:
             print(json.dumps(recover_isolated(args.marker, args.recover_to), ensure_ascii=False, indent=2))
         elif args.marker:
