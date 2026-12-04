@@ -6,10 +6,13 @@ directory. Original stores are read-only; hashes are integrity, not approval.
 import json
 import re
 import shutil
+import sqlite3
 from pathlib import Path
 
 from app.prospective.models import digest_json
-from app.simulation.research_manifest import ResearchManifestStore, ResearchError, TABLE as MANIFEST_TABLE
+from app.simulation.research_manifest import (
+    ResearchManifestStore, ResearchError, TABLE as MANIFEST_TABLE, META, BASE_TABLES, _ready,
+)
 from app.simulation.research_shadow import ShadowJournal, TABLE as SHADOW_TABLE, VERSION as SHADOW_VERSION
 from tools.data.common import DataToolError, manifest_file_entry, sqlite_readonly, sqlite_snapshot
 
@@ -25,9 +28,10 @@ def inspect_research_manifests(simulation_db):
     if simulation_db is None:
         return {}
     with sqlite_readonly(simulation_db) as conn:
-        if not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name=?",
-                            (MANIFEST_TABLE,)).fetchone():
+        names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        if not ({MANIFEST_TABLE, META} & names):
             return {}
+        _ready(conn)
         ids = [r[0] for r in conn.execute(f"SELECT id FROM {MANIFEST_TABLE} ORDER BY id")]
     store = ResearchManifestStore(simulation_db)
     return {ident: store.get(ident)["manifest_hash"] for ident in ids}
@@ -208,3 +212,63 @@ def restore_research_extension(backup_root, simulation_db, extension, files, des
     except Exception:
         shutil.rmtree(target)
         raise
+
+
+def inspect_research_readiness(simulation_db, shadow_journal=None):
+    """Optional local readiness only; no migration, creation, or network calls."""
+    simulation_db = Path(simulation_db)
+    result = {"manifest_status": "SIMULATION_MISSING", "manifest_count": None,
+              "journal_status": "NOT_SELECTED", "journal_record_count": None,
+              "research_backup_scope": "MANIFEST_ONLY",
+              "production_change_allowed": False, "network_requests": 0, "actions": []}
+    manifests = None
+    try:
+        if simulation_db.is_file():
+            with sqlite_readonly(simulation_db) as conn:
+                names = {r[0] for r in conn.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+                if {MANIFEST_TABLE, META} & names:
+                    _ready(conn)
+                    if not BASE_TABLES <= names:
+                        raise DataToolError("연구 선행 schema 누락")
+                    result["manifest_status"] = "CURRENT"
+                elif BASE_TABLES <= names:
+                    result["manifest_status"] = "MIGRATION_REQUIRED"
+                else:
+                    result["manifest_status"] = "PREREQUISITES_MISSING"
+            if result["manifest_status"] == "CURRENT":
+                manifests = inspect_research_manifests(simulation_db)
+                result["manifest_count"] = len(manifests)
+    except (ResearchError, DataToolError, sqlite3.Error, OSError, ValueError, KeyError, TypeError):
+        result["manifest_status"] = "INVALID"
+    actions = {
+        "SIMULATION_MISSING": "RESTORE_OR_BOOTSTRAP_EXISTING_SIMULATION",
+        "PREREQUISITES_MISSING": "CHECK_EXISTING_SCHEMA_SYNC_PLAN",
+        "MIGRATION_REQUIRED": "BACKUP_AND_APPROVE_EXPLICIT_SCHEMA_MIGRATION",
+        "INVALID": "STOP_RESEARCH_AND_CHECK_ISOLATED_BACKUP",
+    }
+    if result["manifest_status"] in actions:
+        result["actions"].append(actions[result["manifest_status"]])
+    elif result["manifest_count"] == 0:
+        result["actions"].append("NO_REGISTERED_RESEARCH")
+    if shadow_journal is not None:
+        path = Path(shadow_journal)
+        if path.resolve() == simulation_db.resolve() or path.is_symlink():
+            result["journal_status"] = "INVALID"
+        elif not path.exists():
+            result["journal_status"] = "NOT_INITIALIZED"
+        elif manifests is None:
+            result["journal_status"] = "MANIFEST_UNAVAILABLE"
+        else:
+            try:
+                state = inspect_shadow_journal(path, manifests)
+                result.update(journal_status="CURRENT", journal_record_count=state["record_count"],
+                              research_backup_scope="EXPLICIT_JOURNAL_AND_REPORT_SELECTION_REQUIRED")
+            except (ResearchError, DataToolError, sqlite3.Error, OSError, ValueError, KeyError, TypeError):
+                result["journal_status"] = "INVALID"
+    journal_actions = {"NOT_SELECTED": "SELECT_JOURNAL_EXPLICITLY_IF_USED",
+                       "NOT_INITIALIZED": "INITIALIZE_ONLY_A_NEW_JOURNAL_AFTER_APPROVAL",
+                       "MANIFEST_UNAVAILABLE": "CHECK_MANIFEST_BEFORE_JOURNAL",
+                       "INVALID": "STOP_RESEARCH_AND_CHECK_ISOLATED_BACKUP",
+                       "CURRENT": "INCLUDE_JOURNAL_AND_REPORTS_EXPLICITLY_IN_BACKUP"}
+    result["actions"].append(journal_actions[result["journal_status"]])
+    return result
