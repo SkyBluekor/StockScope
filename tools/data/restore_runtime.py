@@ -21,6 +21,7 @@ from tools.data.event_evidence_runtime import (
     inspect_event_evidence_store,
     validate_event_evidence_state,
 )
+from tools.data.restore_recovery import begin_restore_intent, finish_restore_intent, require_no_pending
 from tools.data.research_runtime import validate_research_extension, restore_research_extension
 from tools.data.macro_runtime import (
     inspect_macro_store,
@@ -388,6 +389,7 @@ def restore_backup(
                 or any(dest == p or dest in p.parents or p in dest.parents for p in protected)):
             raise DataToolError("기존 경로와 겹치지 않는 새 연구 복원 폴더가 필요합니다.")
 
+    require_no_pending(*(target for _, _, target, _ in targets))
     for _, _, target, _ in targets:
         assert_replaceable(target)
 
@@ -465,6 +467,11 @@ def restore_backup(
                 validator=validator,
             )
 
+        intent = begin_restore_intent(
+            targets, pre_restore, temps,
+            policy_target=strategy_selection_target if restore_strategy_selection else None,
+            research_target=research_destination,
+        )
         replaced: list[str] = []
         try:
             for label, _, target, validator in targets:
@@ -542,8 +549,10 @@ def restore_backup(
                     "Strategy Selection 복원 실패 후 기존 상태 원복에도 실패했습니다: "
                     + str(selection_rollback_error)
                 ) from restore_error
+            finish_restore_intent(intent)
             raise
 
+        finish_restore_intent(intent)
         identity_manifest = dict(extensions.get("input_identity_v1") or {})
         horizon_manifest = dict(extensions.get("horizon_context_v1") or {})
         feedback_manifest = dict(extensions.get("feedback_v1") or {})
