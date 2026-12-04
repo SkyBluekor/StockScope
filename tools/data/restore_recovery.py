@@ -23,7 +23,7 @@ for folder in (ROOT, ROOT / "backend"):
 
 from tools.data.common import (
     DataToolError, holdings_db_path, market_db_path, simulation_db_path,
-    tracking_db_path, macro_db_path, manifest_file_entry, sqlite_snapshot,
+    tracking_db_path, macro_db_path, manifest_file_entry,
     validate_holdings_db, validate_market_db, validate_simulation_db, validate_tracking_db,
 )
 from tools.data.macro_runtime import validate_macro_db
@@ -181,6 +181,7 @@ def recover_isolated(marker, destination):
         prior = entry["prior"]
         if prior:
             path = Path(prior)
+            _assert_sealed_db(path)
             if _file_entry(path) != entry["prior_file"]:
                 raise DataToolError("복원 전 DB 안전 백업 지문 불일치: " + label)
             VALIDATORS[label](path)
@@ -203,8 +204,17 @@ def recover_isolated(marker, destination):
                 recovered[label] = {"status": "ABSENT_BEFORE_RESTORE"}
                 continue
             path = target / (label + ".db")
-            sqlite_snapshot(Path(entry["prior"]), path)
+            # Prior is a closed SQLite backup, not an active runtime DB.
+            # Preserve its exact bytes so the recovery artifact can also be
+            # used for conservative reconciliation. Never copy live WAL files.
+            source = Path(entry["prior"])
+            _assert_sealed_db(source)
+            shutil.copyfile(source, path)
+            _flush_file(path)
             VALIDATORS[label](path)
+            _assert_sealed_db(path)
+            if _file_entry(path) != entry["prior_file"]:
+                raise DataToolError("격리 복구 DB 지문 불일치: " + label)
             recovered[label] = {"status": "RECOVERED", "file": path.name, **_file_entry(path)}
         if policy:
             if policy["prior"]:
