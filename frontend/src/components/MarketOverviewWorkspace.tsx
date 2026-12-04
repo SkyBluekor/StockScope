@@ -145,6 +145,7 @@ export default function MarketOverviewWorkspace({
         <div className="date-box">
           <span>시장 요약 기준</span>
           <strong>{dashboard && !aggregateAvailable ? "통합 판단 보류" : formatDate(dashboard?.data_date)}</strong>
+          {dashboard && !aggregateAvailable && <small>KOSPI {formatDate(dashboard.data_freshness.kospi_data_date)} · KOSDAQ {formatDate(dashboard.data_freshness.kosdaq_data_date)}</small>}
           {dashboard?.fallback_used && <small>최근 확정 거래일 사용 중</small>}
         </div>
       </section>
@@ -164,10 +165,10 @@ export default function MarketOverviewWorkspace({
         <span>조회 · 분석 · 종목 과거 성과 · 시뮬레이션 전용이며 증권사 주문을 전송하지 않습니다.</span>
       </div>
 
-      {loading && <div className="loading-card">KRX 시장 데이터를 불러오는 중입니다...</div>}
+      {loading && <div className="loading-card" role="status">{dashboard ? "새 시장 자료를 확인 중입니다. 아래는 마지막 조회 결과입니다." : "KRX 시장 데이터를 불러오는 중입니다..."}</div>}
       {error && (
         <div className="error-card">
-          <strong>시장 데이터 조회 실패</strong>
+          <strong>{dashboard ? "새 시장 데이터 조회 실패 · 마지막 조회 결과 유지" : "시장 데이터 조회 실패"}</strong>
           <span>{error}</span>
           <button type="button" onClick={onReload}>다시 조회</button>
         </div>
@@ -196,6 +197,23 @@ export default function MarketOverviewWorkspace({
             <strong>통합 시장 비교 보류</strong>
             <span>{aligned ? "일부 종목·지수 자료가 부족합니다." : "KOSPI와 KOSDAQ의 기준일이 다릅니다."} 각 시장의 기준일을 확인하세요.</span>
           </div>}
+          <section className="market-overview-next" aria-label="다음 작업">
+            <div>
+              <span>다음 작업</span>
+              <strong>확인할 시장을 선택하세요.</strong>
+              <small>시장별 날짜는 화면 참고 기준이며, 탐색 실행 시 확정 일봉을 다시 확인합니다.</small>
+            </div>
+            <nav>
+              <button type="button" className="market-overview-primary" onClick={() => onNavigate("scanner")}>종목 후보 찾기</button>
+              {onMarketScan && <>
+                <button type="button" onClick={() => onMarketScan({scope:"KOSPI",referenceDate:dashboard.data_freshness.kospi_data_date ?? null})}>KOSPI 후보 찾기</button>
+                <button type="button" onClick={() => onMarketScan({scope:"KOSDAQ",referenceDate:dashboard.data_freshness.kosdaq_data_date ?? null})}>KOSDAQ 후보 찾기</button>
+              </>}
+              <button type="button" onClick={() => onNavigate("analysis")}>종목 분석</button>
+              <button type="button" onClick={() => onNavigate("holdings")}>내 종목 관리</button>
+            </nav>
+          </section>
+
           <section className="dashboard-grid">
             {aggregateAvailable && <>
             <article className="panel market-panel">
@@ -248,7 +266,7 @@ export default function MarketOverviewWorkspace({
               </div>
               <div className="table-wrap">
                 <table>
-                  <thead><tr><th>순위</th><th>종목</th><th>시장</th><th>현재 기준가</th><th>등락률</th><th>거래대금</th></tr></thead>
+                  <thead><tr><th>순위</th><th>종목</th><th>시장</th><th>확정 종가</th><th>등락률</th><th>거래대금</th></tr></thead>
                   <tbody>
                     {dashboard.top_turnover.map((row, index) => (
                       <tr key={`${row.code}-${index}`}>
@@ -317,21 +335,7 @@ export default function MarketOverviewWorkspace({
             </article>
           </section>
 
-          <section className="market-overview-next" aria-label="다음 작업">
-            <div>
-              <span>다음으로 무엇을 볼까요?</span>
-              <strong>시장 전체 흐름을 확인했으면 필요한 작업으로 바로 이동하세요.</strong>
-            </div>
-            <nav>
-              <button type="button" onClick={() => onNavigate("scanner")}>종목 후보 찾기</button>
-              {onMarketScan && <>
-                <button type="button" onClick={() => onMarketScan({scope:"KOSPI",referenceDate:dashboard.data_freshness.kospi_data_date ?? null})}>KOSPI 후보 찾기</button>
-                <button type="button" onClick={() => onMarketScan({scope:"KOSDAQ",referenceDate:dashboard.data_freshness.kosdaq_data_date ?? null})}>KOSDAQ 후보 찾기</button>
-              </>}
-              <button type="button" onClick={() => onNavigate("analysis")}>종목 분석</button>
-              <button type="button" onClick={() => onNavigate("holdings")}>내 종목 관리</button>
-            </nav>
-          </section>
+
         </>
       )}
     </section>
