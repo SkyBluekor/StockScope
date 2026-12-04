@@ -264,6 +264,8 @@ def bootstrap_runtime(
 ) -> dict[str, object]:
     runtime = locations or RuntimeLocations.current()
     paths = _domain_paths(runtime)
+    from tools.data.restore_recovery import require_no_pending
+    require_no_pending(*paths.values())
     backups = Path(backup_root or DEFAULT_BACKUP_ROOT)
     backups.mkdir(parents=True, exist_ok=True)
 
