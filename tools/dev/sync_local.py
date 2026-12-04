@@ -1231,6 +1231,8 @@ def sync_runtime(
     backup_factory: Callable[..., Path] = create_backup,
 ) -> dict[str, Any]:
     runtime = paths or RuntimePaths.current()
+    from tools.data.restore_recovery import require_no_pending
+    require_no_pending(runtime.holdings, runtime.market, runtime.simulation)
     initial_plan = build_runtime_plan(runtime)
 
     if check_only:
