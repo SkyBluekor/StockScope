@@ -761,3 +761,32 @@ test("UX-03 holdings workspace distinguishes failed list lookup from confirmed z
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
 });
+
+
+test("UX-06 provider lookup failure is not missing configuration or live connectivity",async({page})=>{
+  const {calls,violations}=await setup(page);
+  let fail=true;
+  await page.route("**/api/providers/status",route=>fail?fulfill(route,{detail:"합성 설정 조회 실패"},503):fulfill(route,{
+    krx:{configured:true,role:"mock"},dart:{configured:true,role:"mock"},
+    naver_news:{configured:true,provider_kind:"mock",role:"mock"},kis:{enabled:false,role:"mock"},real_trading:false
+  }));
+  await page.reload();
+  const trigger=page.locator(".data-status-trigger");
+  await expect(trigger).toContainText("데이터 설정 조회 실패");
+  await trigger.click();
+  const dialog=page.getByRole("dialog",{name:"데이터 상태",exact:true});
+  await expect(dialog.getByRole("alert")).toContainText("미설정이나 실제 연결 실패로 단정하지 않습니다");
+  await expect(dialog.getByText("백엔드 API: 정상",{exact:false})).toBeVisible();
+  await expect(dialog.getByRole("button",{name:"데이터 상태 닫기"})).toBeFocused();
+  fail=false;
+  await dialog.getByRole("button",{name:"설정 상태 다시 확인"}).click();
+  await expect(dialog).toContainText("기본 데이터 설정됨");
+  await expect(dialog.getByText("설정됨 · 연결 확인 전",{exact:true})).toHaveCount(3);
+  await dialog.getByText("연결 오류 및 DB 복구 안내",{exact:true}).click();
+  await expect(dialog.getByText("tools/data/restore_recovery.py --check",{exact:false})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});

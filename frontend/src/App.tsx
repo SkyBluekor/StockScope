@@ -275,7 +275,9 @@ export default function App() {
 
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
   const [dataStatusOpen, setDataStatusOpen] = useState(false);
-  const [providerRefreshing, setProviderRefreshing] = useState(false);
+  const [providerRefreshing, setProviderRefreshing] = useState(true);
+  const [providerStatusFailed, setProviderStatusFailed] = useState(false);
+  const [systemCheckedAt, setSystemCheckedAt] = useState<string | null>(null);
   const [activeDataTask, setActiveDataTask] = useState<DataTaskSnapshot | null>(() => readActiveDataTask());
   const [dashboard, setDashboard] = useState<MarketDashboard | null>(null);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
@@ -399,11 +401,18 @@ export default function App() {
     } else {
       setApiStatus("연결 실패");
     }
-    if (providerResult.status === "fulfilled") {
+    if (providerResult.status === "fulfilled"
+      && typeof providerResult.value?.krx?.configured === "boolean"
+      && typeof providerResult.value?.dart?.configured === "boolean"
+      && typeof providerResult.value?.naver_news?.configured === "boolean"
+      && typeof providerResult.value?.kis?.enabled === "boolean") {
       setProviders(providerResult.value);
+      setProviderStatusFailed(false);
     } else {
       setProviders(null);
+      setProviderStatusFailed(true);
     }
+    setSystemCheckedAt(new Date().toISOString());
     setProviderRefreshing(false);
   }
 
@@ -947,7 +956,7 @@ const strategyName: Record<string, string> = {
     navigateApp("scanner");
   }
 
-  const dataSummary = dataStatusSummary(apiStatus, providers);
+  const dataSummary = dataStatusSummary(apiStatus, providers, providerRefreshing, providerStatusFailed);
   const dataTaskRunning = dataTaskIsRunning(activeDataTask);
 
   return (
@@ -1033,6 +1042,11 @@ const strategyName: Record<string, string> = {
         providers={providers}
         task={activeDataTask}
         refreshing={providerRefreshing}
+        providerStatusFailed={providerStatusFailed}
+        checkedAt={systemCheckedAt}
+        dashboard={dashboard}
+        dashboardError={dashboardError}
+        onOpenMarket={() => { setDataStatusOpen(false); navigateApp("dashboard"); }}
         onClose={() => setDataStatusOpen(false)}
         onRefresh={() => void refreshSystemStatus()}
         onOpenTask={openActiveDataTask}
