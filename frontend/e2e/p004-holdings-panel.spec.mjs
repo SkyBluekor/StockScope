@@ -330,3 +330,33 @@ test("UX-04 feedback never displays a previous cohort's report on another cohort
   expect(writes).toEqual([]);
   expect(unexpected).toEqual([]);
 });
+
+
+test("UX-04 prospective distinguishes unavailable evidence from confirmed zero",async({page})=>{
+  const base="/api/simulation/prospective",writes=[],unexpected=[];
+  let fail=true;
+  await page.route("**/*",route=>{
+    const url=route.request().url();
+    if(!url.startsWith(host+"/")&&!url.startsWith("data:")){unexpected.push(url);return route.abort("blockedbyclient");}
+    return route.continue();
+  });
+  await page.route("**/api/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const reply=(body,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(body)});
+    if(req.method()!=="GET"){writes.push(path);return reply({detail:"blocked"},405);}
+    if(path===base+"/status")return fail?reply({detail:"합성 조회 실패"},503):reply({sample_count:0,capture_counts:{}});
+    if([base+"/captures",base+"/protocols",base+"/evaluation-runs"].includes(path))return reply([]);
+    unexpected.push(path);return reply({detail:"blocked"},503);
+  });
+  await page.goto("/p004-test.html?ux04=prospective");
+  const panel=page.locator(".sim-prospective");
+  await expect(panel.getByRole("alert")).toContainText("평가 자료 조회 실패");
+  await expect(panel.locator(".sim-prospective-status strong").first()).toHaveText("—건");
+  await expect(panel.getByText("아직 시간 분리 평가 결과가 없습니다.")).toHaveCount(0);
+  fail=false;
+  await panel.getByRole("button",{name:"새로고침",exact:true}).click();
+  await expect(panel.locator(".sim-prospective-status strong").first()).toHaveText("0건");
+  await expect(panel.getByText("아직 시간 분리 평가 결과가 없습니다.")).toBeVisible();
+  expect(writes).toEqual([]);
+  expect(unexpected).toEqual([]);
+});
