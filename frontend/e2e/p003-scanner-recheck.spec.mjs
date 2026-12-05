@@ -1205,3 +1205,55 @@ test("UX-R04 actual analysis preserves independent chart, risk, scenario and sou
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
 });
+
+
+test("UX-R05 tracking separates failed lookup, confirmed empty and observed prices",async({page})=>{
+  const {calls,violations}=await setup(page);
+  let mode="failed",release;
+  const tracked=[
+    {id:"r05-observed",ticker:"005930",name:"가상 추적 종목 장문 이름",market:"KOSPI",source:"MANUAL",has_manual_source:true,has_scanner_source:false,sources:["MANUAL"],recommendation_date:"2026-11-30",reference_price:"50000",status:"ACTIVE",performance:{market_date:"2026-12-03",latest_date:"2026-12-02",latest_close:"52500",price_status:"STALE",current_return_pct:"5",mfe_pct:"7.5",mae_pct:"-2",trading_days:2}},
+    {id:"r05-missing",ticker:"012345",name:"관측 미확인 종목",market:"KOSDAQ",source:"MANUAL",has_manual_source:true,has_scanner_source:false,sources:["MANUAL"],recommendation_date:"2026-12-01",reference_price:"10000",status:"ACTIVE",performance:null}
+  ];
+  await page.route("**/api/tracking/items",async route=>{
+    if(route.request().method()!=="GET")return route.fallback();
+    if(mode==="delayed")await new Promise(resolve=>{release=resolve;});
+    return mode==="failed"?fulfill(route,{detail:"합성 추적 목록 조회 실패"},503):fulfill(route,mode==="empty"?[]:tracked);
+  });
+  await page.goto("/simulation");
+  const list=page.locator(".tracking-list-always");
+  await expect(list.getByRole("alert")).toContainText("추적 목록 조회 실패");
+  await expect(list).toContainText("등록된 추적 종목 수를 확인할 수 없습니다.");
+  await expect(list).not.toContainText("아직 추적 중인 종목이 없습니다.");
+  await expect(page.locator(".tracking-summary strong")).toHaveText("—");
+  await expect(page.getByRole("button",{name:"최신 데이터 반영",exact:true})).toBeDisabled();
+  mode="delayed";
+  await list.getByRole("button",{name:"목록 다시 조회"}).click();
+  await expect(list.getByRole("status")).toHaveText("추적 목록 조회 중");
+  await expect.poll(()=>Boolean(release)).toBe(true);
+  mode="empty";release();
+  await expect(list).toContainText("아직 추적 중인 종목이 없습니다.");
+  await expect(page.locator(".tracking-summary strong")).toHaveText("0");
+  mode="records";
+  await page.reload();
+  const observed=list.locator("tbody tr").filter({hasText:"가상 추적 종목 장문 이름"}).first();
+  const missing=list.locator("tbody tr").filter({hasText:"관측 미확인 종목"}).first();
+  await expect(observed).toContainText("52,500원");
+  await expect(observed).toContainText("2026.12.02 · 지연");
+  await expect(observed).toContainText("+5.00%");
+  await expect(missing).toContainText("성과 미확인");
+  await expect(missing).not.toContainText("0D");
+  await missing.getByRole("button",{name:/관측 미확인 종목/}).click();
+  await expect(list.locator(".tracking-detail")).toContainText("관측 자료를 확인하지 못했습니다.");
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1920,1440,1280,1024,768,390]){
+      await page.setViewportSize({width,height:900});
+      expect(await list.evaluate(el=>el.scrollWidth-el.clientWidth),theme+" "+width).toBeLessThanOrEqual(2);
+      await list.scrollIntoViewIfNeeded();
+      await page.screenshot({path:test.info().outputPath("ux-r05-tracking-"+theme+"-"+width+".png"),animations:"disabled"});
+    }
+  }
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
