@@ -18,7 +18,12 @@ def test_ux_flow1_analysis_has_tracking_actions_without_strategy_coupling() -> N
 
     tracking_position = workspace.index("<StockTrackingActions")
     verdict_position = workspace.index("strategyAnalysis && summary")
-    assert tracking_position < verdict_position
+    # UX-R04: verdict first if a result exists; registration remains outside
+    # the result-only branch and available without running Strategy.
+    assert verdict_position < tracking_position
+    assert workspace.index("          )}", verdict_position) < tracking_position
+    assert workspace.index('<section className={`stock-analysis-execution') < verdict_position
+    assert verdict_position < workspace.index("<StockAnalysisPriceChart")
 
     assert "listHoldingStocks" in actions
     assert "addWatchStock" in actions
@@ -126,3 +131,30 @@ def test_p2_navigation_preserves_explicit_scan_and_holdings_boundary():
     assert "onOpenHoldings(" in review
     assert "실제 보유 수량, 체결 기록, 적용 계획을 변경하지 않습니다" in review
     assert "setStrategyAnalysis(null)" in app.split("function openAnalysisFromHoldings")[1].split("function openMarketScan")[0]
+
+
+def test_ux_r04_keeps_historical_result_separate_from_current_judgment() -> None:
+    source = Path("frontend/src/components/BacktestPanel.tsx").read_text(encoding="utf-8")
+    historical = source.index('aria-label="과거 비교 핵심 성과"')
+    current = source.index('className={`strategy-selector-hero')
+    assert historical < current
+    block = source[historical:current]
+    for field in ("trades", "win_rate_pct", "expectancy_pct", "max_drawdown_pct"):
+        assert f"historicalBestStrategy.historical_metrics.{field}" in block
+    assert "과거 비교 1위 미확인" in block
+    assert "가상 체결" in block
+    assert "과거 순위는 현재 매수 판단과 별개" in block
+    assert "topStrategy.historical_metrics" not in block
+    assert source.index('className="backtest-warning"', source.index('className="multi-strategy-results"')) < historical
+
+
+def test_ux_r04_analysis_keeps_basis_risk_and_full_evidence() -> None:
+    source = Path("frontend/src/components/StockAnalysisWorkspace.tsx").read_text(encoding="utf-8")
+    verdict = source.split('aria-label="전략 분석 요약"', 1)[1].split("</section>", 1)[0]
+    assert "이전 입력 기준 진입 판단" in verdict
+    assert "가상 시나리오 진입 판단" in verdict
+    assert "변경 입력 미반영" in verdict
+    assert "strategyAnalysis.risk_gate.active" in verdict
+    assert "positiveSignals.slice(0, 2)" in source
+    assert "cautionSignals.map(" in source
+    assert "[...positiveSignals, ...cautionSignals].map(" in source
