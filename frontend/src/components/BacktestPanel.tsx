@@ -1157,7 +1157,7 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                 <div className="backtest-result-context-head">
                   <div>
                     <span>검증 범위</span>
-                    <strong>요청 조건과 실제 사용한 데이터 범위를 구분해 표시합니다.</strong>
+                    <strong>요청 기간과 실제 데이터 기간</strong>
                   </div>
                   <small>
                     {resultCompletedAt
@@ -1186,7 +1186,30 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                     <span>상장 기간 또는 확보 가능한 과거 데이터 범위를 확인해주세요. 현재 화면은 실제 확보된 데이터로 계산된 결과입니다.</span>
                   </div>
                 )}
-                <p>이 결과는 과거 같은 조건의 비교 결과입니다. 과거 성과 1위가 현재 매수해야 할 전략이라는 뜻은 아닙니다.</p>
+                <p>가상 체결 결과 · 실제 계좌 손익이나 현재 매수 신호가 아닙니다.</p>
+              </section>
+
+              {result.warnings.length > 0 && <div className="backtest-warning"><strong>데이터 확인사항</strong>{result.warnings.map((warning) => <span key={warning}>{warning}</span>)}</div>}
+
+              <section className="backtest-result-context" aria-label="과거 비교 핵심 성과">
+                <div className="backtest-result-context-head">
+                  <div>
+                    <span>과거 비교 1위 · 가상 체결</span>
+                    <strong>{historicalBestStrategy?.guide.easy_name ?? "과거 비교 1위 미확인"}</strong>
+                  </div>
+                  {historicalBestStrategy && <small>{historicalBestStrategy.historical_fit.label}</small>}
+                </div>
+                {historicalBestStrategy ? (
+                  <>
+                    <div className="backtest-result-context-grid">
+                      <div><span>거래 표본</span><strong>{historicalBestStrategy.historical_metrics.trades}건</strong></div>
+                      <div><span>승률</span><strong>{formatPct(historicalBestStrategy.historical_metrics.win_rate_pct)}</strong></div>
+                      <div><span>거래당 평균 순수익</span><strong>{formatPct(historicalBestStrategy.historical_metrics.expectancy_pct)}</strong></div>
+                      <div><span>최대 낙폭(MDD)</span><strong>{formatPct(historicalBestStrategy.historical_metrics.max_drawdown_pct)}</strong></div>
+                    </div>
+                    <small>{historicalEvidenceHint(historicalBestStrategy)} 과거 순위는 현재 매수 판단과 별개입니다.</small>
+                  </>
+                ) : <small>서버가 지정한 과거 비교 1위가 없습니다. 아래 전체 전략별 결과를 확인하세요.</small>}
               </section>
 
               <section className={`strategy-selector-hero action-${result.recommendation.action.toLowerCase()}`}>
@@ -1210,7 +1233,8 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                 </div>
 
                 {result.recommendation.strategy_description && (
-                  <div className="strategy-beginner-explanation">
+                  <details className="strategy-beginner-explanation">
+                    <summary>전략 설명 보기</summary>
                     <div>
                       <span>이게 무슨 방법인가요?</span>
                       <strong>{result.recommendation.strategy_description}</strong>
@@ -1218,13 +1242,13 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                     {result.recommendation.strategy_when_to_use && (
                       <p><b>주로 언제 쓰나요?</b> {result.recommendation.strategy_when_to_use}</p>
                     )}
-                  </div>
+                  </details>
                 )}
 
                 {scannerContext && (
                   <div className={`strategy-origin-context ${scannerContextMatchesDate ? "matched" : "mismatch"}`}>
                     <div>
-                      <span>종목 찾기에서 넘어온 현재 판단</span>
+                      <span>종목 찾기 당시 판단</span>
                       <strong>{scannerContext.strategy_easy_name} · {scannerContext.action_label}</strong>
                       <small>{scannerContext.passed}/{scannerContext.total} 충족 · Risk {scannerContext.risk_status ?? "-"} · 기준일 {scannerContext.data_date}</small>
                     </div>
@@ -1281,7 +1305,8 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                   </div>
                 </div>
 
-                <div className="strategy-next-check-card">
+                <details className="strategy-next-check-card">
+                  <summary>다음 분석에서 확인할 항목</summary>
                   <div className="strategy-next-check-copy">
                     <span>다음 분석에서는 무엇을 하나요?</span>
                     <strong>최신 확정 데이터로 부족했던 조건과 위험을 다시 계산합니다.</strong>
@@ -1296,7 +1321,7 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                       <li>목표 가격까지의 여유</li>
                     </ul>
                   </div>
-                </div>
+                </details>
 
                 <div className="strategy-transition-card">
                   <div>
@@ -1307,10 +1332,11 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                   <button type="button" className="secondary" disabled={busy} onClick={rerunLatest}>최신 확정 데이터로 다시 분석</button>
                 </div>
 
-                <div className="strategy-recheck-note">
+                <details className="strategy-recheck-note">
+                  <summary>재확인 방식 · 자동 감시 아님</summary>
                   <b>현재 버전은 상시 자동 감시가 아닙니다.</b>
                   <span>다음 거래일 데이터가 확정된 뒤 다시 분석하면 StockScope가 최신 데이터로 조건을 자동 재평가합니다. 사용자가 거래량·RSI·이동평균을 직접 계산할 필요는 없습니다.</span>
-                </div>
+                </details>
                 <small>{result.recommendation.guardrail}</small>
               </section>
 
@@ -1334,7 +1360,7 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                 <div className="multi-strategy-mini-grid">{topThree.map((row) => <StrategyMiniCard key={row.strategy} row={row} />)}</div>
               </section>
 
-              {result.warnings.length > 0 && <div className="backtest-warning"><strong>데이터 확인사항</strong>{result.warnings.map((warning) => <span key={warning}>{warning}</span>)}</div>}
+              
 
               <div className="multi-strategy-details-stack">
                 <details>
