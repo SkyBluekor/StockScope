@@ -735,3 +735,21 @@ test("UX-02 scanner separates featured and additional returned candidates",async
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
 });
+
+
+test("UX-03 holdings workspace distinguishes failed list lookup from confirmed zero holdings",async({page})=>{
+  const {calls,violations}=await setup(page);
+  let fail=true;
+  await page.route("**/api/holdings/stocks",route=>fulfill(route,fail?{detail:"합성 목록 조회 실패"}:[],fail?503:200));
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목 관리",exact:true}).click();
+  const list=page.locator(".holdings-list-pane");
+  await expect(list.getByRole("alert")).toContainText("내 종목 목록 조회 실패");
+  await expect(list.getByText("아직 등록한 종목이 없습니다.",{exact:true})).toHaveCount(0);
+  await expect(page.getByRole("region",{name:"내 종목 요약"}).locator("strong").first()).toHaveText("—");
+  fail=false;
+  await list.getByRole("button",{name:"목록 다시 조회"}).click();
+  await expect(list.getByText("아직 등록한 종목이 없습니다.",{exact:true})).toBeVisible();
+  await expect(page.getByRole("region",{name:"내 종목 요약"}).locator("strong").first()).toHaveText("0");
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
