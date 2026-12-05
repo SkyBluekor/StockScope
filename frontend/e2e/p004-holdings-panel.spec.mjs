@@ -279,3 +279,54 @@ test("UX-03 holding status failure is not absence and real position values start
   expect(writes).toEqual([]);
   expect(unexpected).toEqual([]);
 });
+
+
+test("UX-04 feedback never displays a previous cohort's report on another cohort",async({page})=>{
+  const base="/api/simulation/feedback",writes=[],unexpected=[];
+  let listFails=true, reportBValid=false;
+  const cohorts=["a","b"].map(id=>({id,name:"비교 묶음 "+id,member_count:10,included_count:8,status:"READY"}));
+  const metric=(n,average_pct)=>({sample_count:n,average_pct,median_pct:average_pct});
+  const report=id=>({id:"report-"+id,cohort_id:id,status:"READY",summary:{
+    cohort_id:id,evidence_state:"SAMPLE_SIZE_POLICY_UNDEFINED",
+    counts:{member_count:10,included_count:8,excluded_count:2,comparison_group_count:1,metric_sample_count:3},
+    comparison:{groups:[{comparison_key:id,comparison_dimensions:{origin_kind:"OBSERVATION",market:"KOSPI",strategy:id},
+      member_count:8,maturity:{CENSORED:1},metrics:{return_20d:metric(3,id==="a"?12.34:4.56),realized_net_return:metric(0,null)}}]},
+    exclusion_reasons:{}
+  }});
+  await page.route("**/*",route=>{
+    const url=route.request().url();
+    if(!url.startsWith(host+"/")&&!url.startsWith("data:")){unexpected.push(url);return route.abort("blockedbyclient");}
+    return route.continue();
+  });
+  await page.route("**/api/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const reply=(body,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(body)});
+    if(req.method()!=="GET"){writes.push(path);return reply({detail:"blocked"},405);}
+    if(path===base+"/cohorts")return listFails?reply({detail:"합성 조회 실패"},503):reply(cohorts);
+    const id=path.split("/").at(-1);
+    if(path.startsWith(base+"/cohorts/"))return reply({...cohorts.find(x=>x.id===id),sources:[],members:[],reports:[{id:"report-"+id}]});
+    if(path===base+"/reports/report-a")return reply(report("a"));
+    if(path===base+"/reports/report-b")return reply(report(reportBValid?"b":"a"));
+    unexpected.push(path);return reply({detail:"blocked"},503);
+  });
+  await page.goto("/p004-test.html?ux04=feedback");
+  const panel=page.getByRole("region",{name:"성과 근거 비교"});
+  await expect(panel.getByRole("alert")).toContainText("목록 조회 실패");
+  await expect(panel.getByText("아직 저장된 cohort가 없습니다.")).toHaveCount(0);
+  listFails=false;
+  await panel.getByRole("button",{name:"목록 새로고침"}).click();
+  await panel.getByRole("button",{name:/비교 묶음 a/}).click();
+  const table=panel.getByRole("region",{name:"그룹별 성과 비교 표"});
+  await expect(table).toContainText("+12.34%");
+  await expect(table).toContainText("3 / 8건");
+  await panel.getByRole("button",{name:/비교 묶음 b/}).click();
+  await expect(panel.getByRole("alert")).toContainText("보고서 조회 실패");
+  await expect(table).toHaveCount(0);
+  await expect(panel.getByText("+12.34%",{exact:false})).toHaveCount(0);
+  reportBValid=true;
+  await panel.getByRole("button",{name:"저장 보고서 다시 조회"}).click();
+  await expect(table).toContainText("+4.56%");
+  await expect(table).toContainText("0 / 8건");
+  expect(writes).toEqual([]);
+  expect(unexpected).toEqual([]);
+});
