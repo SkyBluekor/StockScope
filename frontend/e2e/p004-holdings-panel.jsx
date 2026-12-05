@@ -1,6 +1,7 @@
 import React, {useCallback, useEffect, useState} from "react";
 import {createRoot} from "react-dom/client";
 import HoldingDecisionPanel from "../src/components/HoldingDecisionPanel";
+import StockTrackingActions from "../src/components/StockTrackingActions";
 import {getHoldingDecisionSupport, getHoldingManagement} from "../src/services/holdingsApi";
 
 // A test-only React mount of the genuine production component.
@@ -47,4 +48,8 @@ function Fixture() {
   );
 }
 
-createRoot(document.getElementById("root")).render(<Fixture />);
+createRoot(document.getElementById("root")).render(
+  new URLSearchParams(window.location.search).get("ux03")==="1"
+    ? <StockTrackingActions code="000001" market="KOSPI" name="합성 종목" referencePrice={52500} onOpenHoldings={()=>{}} />
+    : <Fixture />
+);
