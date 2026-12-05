@@ -580,7 +580,7 @@ test("P2 actual app: market date mismatch, explicit scope choice and no automati
   await expect(page.getByText("통합 시장 비교 보류",{exact:true})).toBeVisible();
   await expect(page.locator(".market-overview-head .date-box")).toContainText("KOSPI 2026.10.21 · KOSDAQ 2026.10.20");
   const actions=page.getByRole("region",{name:"다음 작업"});
-  await expect(actions.getByRole("button",{name:"종목 후보 찾기",exact:true})).toBeVisible();
+  await expect(actions.getByRole("button",{name:"종목 후보 찾기 전체",exact:true})).toBeVisible();
   expect(await actions.evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector(".dashboard-grid")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   await expect(page.getByRole("heading",{name:"거래대금 상위 종목"})).toHaveCount(0);
   await page.screenshot({path:test.info().outputPath("ux07-market-mismatched-dates.png"),animations:"disabled"});
@@ -891,4 +891,56 @@ test("verified Scanner history: narrow detail column keeps verdict readable and 
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
   expect(pageErrors).toEqual([]);
+});
+
+
+test("UX-R02 aligned fallback market uses one concise date, progressive detail and explicit scope",async({page})=>{
+  const {calls,violations}=await setup(page);
+  const breadth={total:2771,up:415,down:2163,flat:193,up_ratio:415/2771,avg_abs_change_rate:3.59};
+  await page.route("**/api/market/dashboard",route=>fulfill(route,{
+    real_trading:false,data_date:"2026-12-04",requested_date:"2026-12-05",fallback_used:true,
+    data_freshness:{status:"FALLBACK",message:"합성 긴 요청일 자료 미확인 설명입니다. 상세 영역에서만 표시합니다.",requested_date:"2026-12-05",data_date:"2026-12-04",kospi_data_date:"2026-12-04",kosdaq_data_date:"2026-12-04",aggregate_available:true,retry_note:"합성 재조회 설명"},
+    market_sessions:{
+      KOSPI:{index_date:"2026-12-04",stock_date:"2026-12-04",status:"READY",fallback_used:true,breadth:{...breadth,total:935,up:127,down:759,flat:49},source:"KRX"},
+      KOSDAQ:{index_date:"2026-12-04",stock_date:"2026-12-04",status:"READY",fallback_used:true,breadth:{...breadth,total:1836,up:288,down:1404,flat:144},source:"KRX"}},
+    market:{regime:"강한 하락",volatility_proxy:"보통",breadth},
+    indices:{kospi:{close:5241.55,change_rate:-5.01,date:"2026-12-04"},kosdaq:{close:711.39,change_rate:-5.92,date:"2026-12-04"}},
+    history:{kospi:[{close:5500},{close:5241.55}],kosdaq:[{close:756},{close:711.39}]},
+    strong_groups:[],top_turnover:[],summary:"합성 상세 시장 해설",sources:{}
+  }));
+  await page.route("**/api/market/history?**",route=>fulfill(route,{kospi:[{close:5500},{close:5241.55}],kosdaq:[{close:756},{close:711.39}]}));
+  await page.route("**/api/macro/reference-diagnostic**",route=>fulfill(route,{reference_diagnostic:{horizons:[],source:{current_observation_date:null}}}));
+  await page.getByRole("button",{name:"시장 현황",exact:true}).click();
+  const market=page.getByRole("region",{name:"시장 현황",exact:true});
+  const board=market.getByRole("region",{name:"핵심 시장 지표"});
+  await expect(board).toContainText("5,241.55");
+  await expect(board).toContainText("711.39");
+  await expect(board).toContainText("강한 하락");
+  await expect(board).toContainText("15.0%");
+  await expect(market.getByText("2026.12.04 확정 일봉",{exact:true})).toBeVisible();
+  await expect(market.getByText("요청일 2026.12.05 자료 미확인",{exact:true})).toBeVisible();
+  await expect(market.locator(".freshness-notice,.trade-lock")).toHaveCount(0);
+  await expect(market.getByText("합성 긴 요청일 자료 미확인 설명입니다. 상세 영역에서만 표시합니다.")).not.toBeVisible();
+  await expect(market.getByRole("heading",{name:"거래대금 상위 종목"})).not.toBeVisible();
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1920,1440,1280,1024,768,390]){
+      await page.setViewportSize({width,height:900});
+      expect(await market.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+      expect(await board.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+      for(const el of await board.locator(":scope > *").all()){
+        expect(await el.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(2);
+      }
+      await page.screenshot({path:test.info().outputPath("ux-r02-market-"+theme+"-"+width+".png"),animations:"disabled"});
+    }
+  }
+  await market.getByText("기준일·출처",{exact:true}).click();
+  await expect(market.getByText("합성 재조회 설명",{exact:true})).toBeVisible();
+  await market.locator(".market-r02-details > summary").click();
+  await expect(market.getByRole("heading",{name:"거래대금 상위 종목"})).toBeVisible();
+  await market.getByRole("button",{name:"종목 후보 찾기 전체",exact:true}).click();
+  await expect(page.getByRole("region",{name:"시장 현황에서 선택한 탐색 범위"})).toContainText("ALL 후보 탐색");
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
 });
