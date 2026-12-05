@@ -289,12 +289,19 @@ export default function App() {
   const primaryNavRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const nav = primaryNavRef.current;
-    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
-    if (!nav || !active || nav.scrollWidth <= nav.clientWidth) return;
-    const outer = nav.getBoundingClientRect();
-    const inner = active.getBoundingClientRect();
-    if (inner.left < outer.left) nav.scrollLeft += inner.left - outer.left;
-    else if (inner.right > outer.right) nav.scrollLeft += inner.right - outer.right;
+    if (!nav) return;
+    const revealActive = () => {
+      const active = nav.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!active || nav.scrollWidth <= nav.clientWidth) return;
+      const outer = nav.getBoundingClientRect();
+      const inner = active.getBoundingClientRect();
+      if (inner.left < outer.left) nav.scrollLeft += inner.left - outer.left;
+      else if (inner.right > outer.right) nav.scrollLeft += inner.right - outer.right;
+    };
+    revealActive();
+    const observer = new ResizeObserver(revealActive);
+    observer.observe(nav);
+    return () => observer.disconnect();
   }, [appPage]);
   const [initialAnalysisSelection] = useState(() => readAnalysisSelectionContext());
   const [stockCode, setStockCode] = useState(initialAnalysisSelection?.code ?? "005930");
@@ -1028,6 +1035,7 @@ const strategyName: Record<string, string> = {
               className={`data-status-trigger tone-${dataSummary.tone}`}
               onClick={() => setDataStatusOpen(true)}
               aria-haspopup="dialog"
+              aria-label={`데이터 상태 · ${dataSummary.label}`}
             >
               <span className="status-dot" aria-hidden="true" />
               <b>{dataSummary.label}</b>

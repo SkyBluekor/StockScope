@@ -19015,7 +19015,7 @@ html[data-theme="dark"] .backtest-workspace.multi-strategy-workspace > .backtest
   flex: 0 0 auto;
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 1380px) {
   .topbar {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: auto 44px;
@@ -19156,3 +19156,20 @@ html[data-theme="dark"] .backtest-workspace.multi-strategy-workspace > .backtest
 .data-status-recovery code{display:block;padding:10px;border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
 .data-status-panel button:focus-visible,.data-status-panel summary:focus-visible{outline:2px solid var(--accent-primary);outline-offset:2px}
 @media(max-width:430px){.data-status-market dl{grid-template-columns:1fr}}
+
+
+/* UX-07 visual acceptance: prevent header controls from covering navigation. */
+@media(min-width:1381px){
+  .topbar{grid-template-columns:max-content minmax(0,1fr) max-content;column-gap:12px}
+  .topnav{justify-content:safe center;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain}
+  .topnav::-webkit-scrollbar{display:none}
+}
+@media(max-width:480px){
+  .topbar{column-gap:6px}
+  .brand-wrap{gap:5px}
+  .brand{font-size:18px;white-space:nowrap}
+  .header-actions{gap:5px}
+  .jev-mode-toggle{gap:5px;padding-inline:6px}
+  .jev-mode-label{font-size:0}
+  .jev-mode-label::after{content:"AI";font-size:12px}
+}

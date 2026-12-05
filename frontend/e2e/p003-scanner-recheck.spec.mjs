@@ -810,8 +810,18 @@ test("UX-07 theme persistence, viewport and keyboard acceptance on actual app",a
     await expect(active).toHaveText("종목 후보 찾기");
     await expect(page.getByRole("region",{name:"종목 찾기 결과 요약"})).toBeVisible();
     await page.screenshot({path:test.info().outputPath("ux07-scanner-"+theme+"-1440.png"),animations:"disabled"});
-    for(const width of [1440,390]){
+    for(const width of [1440,1280,390]){
       await page.setViewportSize({width,height:900});
+      // Screenshot review found nav labels physically overlapping header controls at 1280px.
+      await expect.poll(()=>page.locator(".topbar").evaluate(el=>{
+        const rect=selector=>el.querySelector(selector).getBoundingClientRect();
+        const b=rect(".brand"), a=rect(".header-actions"), n=rect(".topnav");
+        const overlaps=(p,q)=>Math.min(p.right,q.right)-Math.max(p.left,q.left)>1 && Math.min(p.bottom,q.bottom)-Math.max(p.top,q.top)>1;
+        const active=el.querySelector('[aria-current="page"]').getBoundingClientRect();
+        return !overlaps(b,a)&&!overlaps(b,n)&&!overlaps(a,n)&&active.left>=n.left-1&&active.right<=n.right+1;
+      })).toBe(true);
+      if(width!==1440)await page.screenshot({path:test.info().outputPath("ux07-scanner-"+theme+"-"+width+".png"),animations:"disabled"});
+      await expect(trigger).toHaveAccessibleName(/데이터 상태/);
       await trigger.click();
       await expect(dialog).toBeVisible();
       await expect(dialog.getByRole("button",{name:"데이터 상태 닫기"})).toBeFocused();
