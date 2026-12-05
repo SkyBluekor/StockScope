@@ -1063,3 +1063,79 @@ test("UX-R04 historical result is separate from current judgment and old inputs"
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
 });
+
+
+test("UX-R04 actual analysis preserves independent chart, risk, scenario and source return",async({page})=>{
+  const {calls,violations}=await setup(page);
+  let analysisReads=0, rejectRerun=false;
+  const context={code:"145720",market:"KOSPI",data_date:nextDate,real_trading:false,stock:{code:"145720",name:"가상 이전 후보",close:12000,change_rate:1.25},
+    company:{corp_name:"가상 이전 후보"},disclosures:{count:0,rows:[]},sources:{}};
+  const signal=(key,label,status)=>({key,label,status,value:"확인",action_hint:"합성 설명 "+label,detail:"합성 상세 "+label});
+  const signals=[signal("p1","긍정 조건 1","POSITIVE"),signal("p2","긍정 조건 2","POSITIVE"),signal("p3","긍정 조건 3","POSITIVE"),signal("n1","중요 위험 조건","NEGATIVE"),signal("n2","추가 주의 조건","CAUTION")];
+  const analysis={code:context.code,market:context.market,data_date:nextDate,history_points:60,real_trading:false,
+    data_freshness:{analysis_basis:"CONFIRMED_EOD",price_source:"KRX_EOD",eod_date:nextDate,eod_close:12000,reference:null},
+    risk_gate:{active:true,decision:"BLOCK",reasons:["중요 위험 조건"],message:"합성 차단"},risk_analysis:{basis:"CONFIRMED_EOD",selected_plan:null},
+    strategies:[],top_strategy:null,best_regular_strategy:null,position_context:{label:"신규 진입"},
+    technical:{ma20_slope_pct:0.8,rsi14:53,volume_ratio_20:1.1,atr_pct:3.1,ma5:12000,ma20:11800,ma60:11500,ma120:11000,support:11500,resistance:13000},
+    relative_strength:{available:false},sector_relative_strength:{available:false},fundamental:{available:false},
+    analysis_summary:{verdict_code:"WAIT",verdict_label:"관망",risk_level:"높음",perspective:"신규 진입",summary:"합성 판단",
+      top_strategy:{strategy:null,score:null},priority_signals:signals.slice(0,3),other_signals:signals.slice(3),key_reasons:["합성 근거"],change_conditions:["위험 해소"],navigation:[],
+      entry_timing:{relevant:false,style_context:{}},
+      action_plan:{label:"진입 보류",headline:"위험 확인 필요",summary:"합성 장문 판단",decision_scenarios:[],price_levels:[],do_now:[],avoid_now:[],conflict:{show:false,blockers:[]}}}};
+  await page.route("**/api/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path==="/api/stocks/145720/context")return fulfill(route,context);
+    if(path==="/api/stocks/145720/strategy-analysis"){
+      analysisReads++;
+      return rejectRerun?fulfill(route,{detail:"합성 재분석 실패"},503):fulfill(route,analysis);
+    }
+    if(new URL(page.url()).pathname==="/analysis" && route.request().method()==="GET" &&
+      !["/api/health","/api/providers/status","/api/holdings/stocks"].includes(path))
+      return fulfill(route,{detail:"합성 부가 자료 미확인"},503);
+    return route.fallback();
+  });
+  await page.locator(".scanner-selected-detail .scanner-ux5-primary-action").click();
+  await expect(page).toHaveURL(/\/analysis$/);
+  const origin=page.getByRole("region",{name:"선택 당시 Scanner 판단"});
+  await expect(origin).toContainText("2026.10.20");
+  await expect(page.locator(".stock-analysis-chart-stage")).toBeVisible();
+  const run=page.getByRole("button",{name:"전략 분석 실행",exact:true});
+  await expect(run).toBeVisible();
+  expect(analysisReads).toBe(0);
+  await run.click();
+  const verdict=page.getByRole("region",{name:"전략 분석 요약"});
+  await expect(verdict).toContainText("진입 보류");
+  await expect(verdict).toContainText("위험 차단");
+  await expect(verdict).toContainText("2026.10.21");
+  await expect(page.locator(".stock-analysis-evidence-columns")).toContainText("중요 위험 조건");
+  await expect(page.locator(".stock-analysis-evidence-columns")).not.toContainText("긍정 조건 3");
+  expect(analysisReads).toBe(1);
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1920,1440,1280,1024,768,390]){
+      await page.setViewportSize({width,height:900});
+      for(const target of [verdict,page.locator(".stock-analysis-plan-section"),page.locator(".stock-analysis-evidence-columns")])
+        expect(await target.evaluate(el=>el.scrollWidth-el.clientWidth),theme+" "+width).toBeLessThanOrEqual(2);
+      expect(await verdict.evaluate(el=>el.getBoundingClientRect().bottom<=document.querySelector(".stock-analysis-chart-stage").getBoundingClientRect().top+1)).toBe(true);
+      await verdict.scrollIntoViewIfNeeded();
+      await page.screenshot({path:test.info().outputPath("ux-r04-analysis-"+theme+"-"+width+".png"),animations:"disabled"});
+    }
+  }
+  await page.getByText("전체 판단 근거와 변경 조건 보기",{exact:true}).click();
+  await expect(page.locator(".stock-analysis-evidence-more")).toContainText("긍정 조건 3");
+  await page.locator(".stock-analysis-expert-details > summary").click();
+  await page.locator(".stock-reference-scenario > summary").click();
+  await page.getByLabel("현재 참고가격",{exact:true}).fill("12300");
+  await expect(verdict).toContainText("변경 입력 미반영");
+  expect(analysisReads).toBe(1);
+  rejectRerun=true;
+  await page.getByRole("button",{name:"변경값으로 다시 분석",exact:true}).click();
+  await expect(page.locator(".stock-analysis-execution")).toContainText("새 전략 분석을 완료하지 못했습니다.");
+  await expect(verdict).toContainText("변경 입력 미반영");
+  expect(analysisReads).toBe(2);
+  await page.getByRole("button",{name:"후보 목록으로 돌아가기"}).click();
+  await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toHaveAttribute("aria-pressed","true");
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
