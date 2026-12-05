@@ -678,12 +678,11 @@ function CandidateDetail({
       <section className={`scanner-evidence-compact ${evidence?.status ? `evidence-${evidence.status.toLowerCase()}` : ""}`}>
         <div className="scanner-evidence-compact-head">
           <div>
-            <small>같은 전략의 최근 3년 과거 근거</small>
+            <small>동일 전략 · 최근 3년</small>
             <div className="scanner-evidence-status-line">
               <strong>{evidenceValidation}</strong>
               <span>{evidenceAssessment}</span>
             </div>
-            <p className="scanner-evidence-summary">{evidenceSummary}</p>
           </div>
           {evidence?.verified && (
             <div className="scanner-evidence-compact-metrics">
@@ -715,6 +714,8 @@ function CandidateDetail({
             <summary>과거 근거 자세히 보기</summary>
             {evidence.verified ? (
               <>
+                <p className="scanner-evidence-summary">{evidenceSummary}</p>
+                <p className="scanner-evidence-summary">검증 기간 · {formatDate(evidence.period.start)} ~ {formatDate(evidence.period.end)}</p>
                 <div className="scanner-evidence-detail-grid">
                   <div><small>기대수익</small><strong>{formatSignedPct(evidence.expectancy_pct)}</strong></div>
                   <div><small>Profit Factor</small><strong>{evidence.profit_factor == null ? "-" : evidence.profit_factor.toFixed(2)}</strong></div>

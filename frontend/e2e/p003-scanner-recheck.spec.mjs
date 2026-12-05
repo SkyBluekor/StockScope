@@ -62,11 +62,18 @@ function fulfill(route,data,status=200) {
   return route.fulfill({status,contentType:"application/json",
     headers:{"cache-control":"no-store"},body:JSON.stringify(data)});
 }
-async function setup(page,{matched=false,additional=false}={}) {
+async function setup(page,{matched=false,additional=false,verifiedHistory=false}={}) {
   const calls=[],violations=[],pageErrors=[];
   page.on("pageerror",error=>pageErrors.push(String(error)));
   page.on("console",msg=>{if(msg.type()==="error")pageErrors.push("console: "+msg.text());});
-  const oldResult=scanner(previousDate,[priorStock]);
+  const oldResult=scanner(previousDate,[verifiedHistory ? {...priorStock,historical_evidence:{
+    status:"WEAK",label:"과거 성과 근거 약함",summary:"검증용 긴 설명: 표본은 확보됐지만 평균 결과나 손실 위험이 좋지 않습니다. 과거 성과가 미래 수익을 보장하지 않습니다.",
+    verified:true,sample_sufficient:true,minimum_sample:10,validation_years:3,
+    period:{start:"2023-10-20",end:previousDate},sample_count:35,wins:15,losses:20,
+    win_rate_pct:42.86,average_net_return_pct:-0.57,median_net_return_pct:-0.2,expectancy_pct:-0.57,
+    profit_factor:0.8,max_drawdown_pct:-21.18,average_win_pct:2,average_loss_pct:-2,
+    exit_counts:{stop:10,target1:15,time_exit:10,other:0},market_regime_summary:[],warnings:[],guardrail:"과거 결과는 미래 성과를 보장하지 않습니다."
+  }} : priorStock]);
   if(additional){oldResult.more_candidates=[candidate("KOSDAQ","012345",previousDate,"가상 추가 후보")];oldResult.summary.shown_count=2;}
   const newResult=scanner(nextDate,matched?[candidate("KOSPI","145720",nextDate,"가상 이전 후보"),otherStock]:[otherStock],recheck(matched));
   await page.route("**/*",route=>{
@@ -844,6 +851,43 @@ test("UX-07 theme persistence, viewport and keyboard acceptance on actual app",a
     await expect(active).toHaveText("종목 후보 찾기");
   }
   expect(colors.light).not.toBe(colors.dark);
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+
+test("verified Scanner history: narrow detail column keeps verdict readable and metrics below",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page,{verifiedHistory:true});
+  const detail=page.locator(".scanner-selected-detail");
+  await detail.getByRole("tab",{name:"과거 검증",exact:true}).click();
+  const evidence=detail.locator(".scanner-evidence-compact");
+  const head=evidence.locator(".scanner-evidence-compact-head");
+  const verdict=head.locator(":scope > div:first-child");
+  const metrics=head.locator(".scanner-evidence-compact-metrics");
+  const summary=evidence.locator(".scanner-evidence-summary").first();
+  await expect(verdict).toContainText("최근 3년 검증 완료");
+  await expect(verdict).toContainText("과거 성과 근거 약함");
+  for(const value of ["35회","42.86%","-0.57%","-21.18%"])await expect(metrics).toContainText(value);
+  await expect(summary).not.toBeVisible();
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1920,1440,1280,390]){
+      await page.setViewportSize({width,height:900});
+      const [h,v,m]=await Promise.all([head.boundingBox(),verdict.boundingBox(),metrics.boundingBox()]);
+      expect(v.width,"verdict width "+width).toBeGreaterThan(h.width*.9);
+      expect(v.height,"verdict height "+width).toBeLessThan(160);
+      expect(m.y,"metrics below verdict "+width).toBeGreaterThanOrEqual(v.y+v.height-1);
+      expect(await metrics.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+      expect(await verdict.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+      await evidence.scrollIntoViewIfNeeded();
+      await page.screenshot({path:test.info().outputPath("scanner-verified-history-"+theme+"-"+width+".png"),animations:"disabled"});
+    }
+  }
+  await evidence.getByText("과거 근거 자세히 보기",{exact:true}).click();
+  await expect(summary).toBeVisible();
+  await expect(summary).toContainText("검증용 긴 설명");
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
   expect(pageErrors).toEqual([]);

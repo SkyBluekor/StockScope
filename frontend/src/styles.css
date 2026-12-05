@@ -19173,3 +19173,52 @@ html[data-theme="dark"] .backtest-workspace.multi-strategy-workspace > .backtest
   .jev-mode-label{font-size:0}
   .jev-mode-label::after{content:"AI";font-size:12px}
 }
+
+
+/* Scanner history: use the actual detail panel width, not viewport width.
+   Fixed-width metric siblings used to compress the Korean verdict into a single-character column. */
+.scanner-selected-detail .scanner-evidence-compact-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.scanner-selected-detail .scanner-evidence-compact-head > div:first-child {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.scanner-selected-detail .scanner-evidence-status-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  word-break: keep-all;
+}
+.scanner-selected-detail .scanner-evidence-status-line > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.scanner-selected-detail .scanner-evidence-compact-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  min-width: 0;
+  gap: 0;
+  border-top: 1px solid var(--line-soft);
+}
+.scanner-selected-detail .scanner-evidence-compact-metrics > span,
+.scanner-selected-detail .scanner-evidence-compact-metrics > span.sample {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  overflow-wrap: anywhere;
+}
+.scanner-selected-detail .scanner-evidence-compact-metrics > span:nth-child(odd) { padding-left: 0; }
+.scanner-selected-detail .scanner-evidence-compact-metrics > span:nth-child(even) { border-left: 1px solid var(--line-soft); }
+.scanner-selected-detail .scanner-evidence-compact-metrics > span small,
+.scanner-selected-detail .scanner-evidence-compact-metrics > span em { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+.scanner-selected-detail .scanner-evidence-compact-metrics b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.scanner-selected-detail .scanner-evidence-details .scanner-evidence-summary { overflow-wrap: anywhere; }
