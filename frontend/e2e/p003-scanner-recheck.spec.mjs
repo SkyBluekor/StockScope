@@ -1074,6 +1074,7 @@ test("UX-R04 historical result is separate from current judgment and old inputs"
 test("UX-R04 actual analysis preserves independent chart, risk, scenario and source return",async({page})=>{
   const {calls,violations}=await setup(page);
   let analysisReads=0, rejectRerun=false;
+  const analysisQueries=[];
   const context={code:"145720",market:"KOSPI",data_date:nextDate,real_trading:false,stock:{code:"145720",name:"가상 이전 후보",close:12000,change_rate:1.25},
     company:{corp_name:"가상 이전 후보"},disclosures:{count:0,rows:[]},sources:{}};
   const signal=(key,label,status)=>({key,label,status,value:"확인",action_hint:"합성 설명 "+label,detail:"합성 상세 "+label});
@@ -1093,7 +1094,15 @@ test("UX-R04 actual analysis preserves independent chart, risk, scenario and sou
     if(path==="/api/stocks/145720/context")return fulfill(route,context);
     if(path==="/api/stocks/145720/strategy-analysis"){
       analysisReads++;
-      return rejectRerun?fulfill(route,{detail:"합성 재분석 실패"},503):fulfill(route,analysis);
+      const query=new URL(route.request().url()).searchParams;
+      analysisQueries.push({price:query.get("reference_price"),position:query.get("position_mode")});
+      if(rejectRerun)return fulfill(route,{detail:"합성 재분석 실패"},503);
+      if(query.get("reference_price")==="12300")return fulfill(route,{
+        ...analysis,
+        data_freshness:{...analysis.data_freshness,analysis_basis:"MANUAL_REFERENCE",price_source:"USER_INPUT"},
+        risk_analysis:{...analysis.risk_analysis,basis:"MANUAL_REFERENCE",selected_plan:{basis:"MANUAL_REFERENCE",reference_only:true,entry_price:12300,invalidation_price:11700,target1_price:12900,target2_price:13500}},
+      });
+      return fulfill(route,analysis);
     }
     if(new URL(page.url()).pathname==="/analysis" && route.request().method()==="GET" &&
       !["/api/health","/api/providers/status","/api/holdings/stocks"].includes(path))
@@ -1142,6 +1151,14 @@ test("UX-R04 actual analysis preserves independent chart, risk, scenario and sou
   await expect(page.locator(".stock-analysis-evidence-more")).toContainText("긍정 조건 3");
   await scenario.locator(".stock-reference-scenario > summary").click();
   await expect(page.locator(".stock-analysis-expert-details")).not.toHaveAttribute("open","");
+  const quick=scenario.locator(".primary-stepper-field .numeric-stepper-quick");
+  await expect(quick.getByRole("button",{name:"KRX 종가",exact:true})).toBeVisible();
+  for(const b of await quick.getByRole("button").all()){
+    expect(await b.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+    expect(await b.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeLessThanOrEqual(2);
+  }
+  await quick.getByRole("button",{name:"KRX 종가",exact:true}).click();
+  await expect(scenario.getByLabel("현재 참고가격",{exact:true})).toHaveValue("12,000");
   await scenario.getByLabel("현재 참고가격",{exact:true}).fill("12300");
   await expect(verdict).toContainText("변경 입력 미반영");
   expect(analysisReads).toBe(1);
@@ -1152,6 +1169,22 @@ test("UX-R04 actual analysis preserves independent chart, risk, scenario and sou
   expect(analysisReads).toBe(2);
   await scenario.scrollIntoViewIfNeeded();
   await page.screenshot({path:test.info().outputPath("ux-r04-scenario-mobile-open.png"),animations:"disabled"});
+  rejectRerun=false;
+  await page.getByRole("button",{name:"변경값으로 다시 분석",exact:true}).click();
+  await expect(verdict).toContainText("가상 시나리오 진입 판단");
+  await expect(verdict).not.toContainText("변경 입력 미반영");
+  await expect(verdict).toContainText("2026.10.21");
+  const plan=page.locator(".stock-analysis-plan-section");
+  await expect(plan).toContainText("사용자 참고가격 기준");
+  await expect(plan).toContainText("공식 확정 EOD 가격 계획이 아닙니다.");
+  for(const value of ["12,300원","11,700원","12,900원","13,500원"])await expect(plan).toContainText(value);
+  await expect(origin).toContainText("2026.10.20");
+  expect(analysisReads).toBe(3);
+  expect(analysisQueries).toEqual([{price:null,position:"NOT_HELD"},{price:"12300",position:"NOT_HELD"},{price:"12300",position:"NOT_HELD"}]);
+  await scenario.locator(".stock-reference-scenario > summary").click();
+  await page.setViewportSize({width:1280,height:900});
+  await verdict.scrollIntoViewIfNeeded();
+  await page.screenshot({path:test.info().outputPath("ux-r04-manual-success-1280.png"),animations:"disabled"});
   await page.getByRole("button",{name:"후보 목록으로 돌아가기"}).click();
   await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toHaveAttribute("aria-pressed","true");
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
