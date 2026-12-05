@@ -1000,12 +1000,16 @@ def test_ux_redesign1j6_separates_stock_reads_from_explicit_strategy_execution()
     assert "runStrategyAnalysis" not in quick
     assert "fetchStrategyAnalysis" not in quick
 
-    # Confirmed-EOD chart renders as soon as stock context exists, before any Strategy result.
+    # UX-R04: decision first; the confirmed-EOD chart still renders without a Strategy result.
     assert workspace.count("<StockAnalysisPriceChart") == 1
     chart_index = workspace.index("<StockAnalysisPriceChart")
     execution_index = workspace.index("stock-analysis-execution")
     verdict_index = workspace.index("stock-analysis-verdict")
-    assert chart_index < execution_index < verdict_index
+    assert execution_index < verdict_index < chart_index
+    result_start = workspace.index('strategyAnalysis && summary')
+    chart_block = workspace[workspace.index('<MacroEventReferenceInline', result_start):]
+    assert workspace.index('          )}', result_start) < workspace.index('<MacroEventReferenceInline', result_start)
+    assert '<StockAnalysisPriceChart' in chart_block
     assert 'analysis={strategyAnalysis}' in workspace
     assert "analysis: StrategyAnalysis | null" in chart
 
