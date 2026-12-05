@@ -2062,12 +2062,12 @@
   .stock-analysis-verdict > .stock-analysis-risk-summary {
     border-left: 1px solid var(--border-subtle);
   }
-  .stock-analysis-data-state {
+  .stock-analysis-data-state[aria-live] {
     display: grid;
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     gap: 10px;
   }
-  .stock-analysis-data-state > .stock-analysis-contract-retry {
+  .stock-analysis-data-state[aria-live] > .stock-analysis-contract-retry {
     grid-column: 1 / -1;
     justify-self: start;
     margin-left: 0;
@@ -2082,7 +2082,7 @@
     padding-left: 0;
     border-left: 0;
   }
-  .stock-analysis-data-state {
+  .stock-analysis-data-state[aria-live] {
     grid-template-columns: minmax(0, 1fr);
   }
 }
