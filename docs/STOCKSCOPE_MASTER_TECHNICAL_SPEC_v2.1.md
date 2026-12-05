@@ -508,6 +508,13 @@ LG생활건강      6/6     [원 상태] │ 조건 6/6        종가 244,000원
 - [1f333c8a](https://github.com/SkyBluekor/StockScope/commit/1f333c8a4f6acc4919f0269091a888e9c2b04a0c): 기존 등록 독립성 소스 계약을 새 표시 순서에 맞춰 갱신, 위험/시점/전체 근거·과거 지표와 현재 판단 분리 소스 검사 추가. 계산/정책/API/DB 미변경, PR #170 Draft 유지.
 - 상태: R04 1차 구현, 완료 아님. 신규 통합 CI·풍부한 완료형 실제 앱 브라우저/캡처 검증 및 좁은 폭·테마·입력 변경·오류 상태 검증 미수행. 다음 작업은 R04의 신규 CI 확인, 소스 계약 실패 시 기존 안전 의미 보존하며 수정, 완료형 합성 데이터 브라우저 회귀와 캡처 추가, 남은 정보 계층/가상 설정 접근성 검토. R04 검증 완료 전 R05로 전이 금지.
 
+##### UX-R04 후속 검증·수정
+
+- 직전 [CI 47529950736](https://github.com/SkyBluekor/StockScope/actions/runs/47529950736): Frontend/Windows 성공, Python 3.11/3.14 실패. Python 3.14 로그는 3,016 PASS / 2 SKIP / 1 FAIL; 실패는 기존 차트 선행 DOM 순서 검사. [3a318845](https://github.com/SkyBluekor/StockScope/commit/3a31884521171fdabffce18ebff57f8f0dea7898)에서 새로운 판단 우선 순서에 맞게 갱신하되 차트의 분석 결과 독립성·명시 실행·오류 복구·종목 변경 계약 유지.
+- [2a462d80](https://github.com/SkyBluekor/StockScope/commit/2a462d80132844acee866eef4b4593ac673c9541): 과거 평균 순수익은 실제 average_net_return_pct를 표시(기대값과 구분), 거래 0건의 MDD는 미표시, 설정 변경 후 이전 완료 결과임을 명시. 소스 검사 갱신. [fc3db2a6](https://github.com/SkyBluekor/StockScope/commit/fc3db2a609c21aa67de2570fce8e36aa4092fd38): 실제 성과 패널 폭에 맞춘 4/2/1열 지표, 접힘 영역의 제목 배치.
+- 실제 앱 Chromium 격리 회귀 2건 추가: 과거 비교 1위와 현재 우선 전략을 서로 다른 합성 행으로 구성, 평균 순수익과 기대값 구분·경고·상세 펼치기·설정 변경 및 무 POST 검증; Scanner에서 종목 분석 이동, 확정 차트의 독립 표시·명시 분석·위험/긍정 근거·가상 입력 변경·재분석 실패 보존·원 후보 복귀를 검증. 각 6폭×2테마 캡처 및 지표 실제 패널 폭별 열 수 검사 추가 [0abba7ec](https://github.com/SkyBluekor/StockScope/commit/0abba7ec0b0c5d026242748da45c3a2bc6d5ca6d). 합성 자료/읽기 전용 요청 경계 유지.
+- 상태: 소스 변경과 회귀 추가 완료, 신규 CI/브라우저 결과 및 실제 캡처 육안 확인 미확정. 다음 작업은 최신 HEAD CI 확인→실패 및 캡처 문제 수정→가상 분석 설정 접근성 및 실제 완료형/가상 기준/자료 부족 검증 보강. 사용자 Windows 실자료 인수는 별도. 계산·DB·API·전략 변경 없음. PR #170 Draft 유지. R04 완료 기준 충족 전 R05 전이 금지.
+
 ##### E. 구현 전·후 판단 기준 및 단계 전이
 
 - 현행 정보 인벤토리 기준은 실제 컴포넌트의 상태/정보 영역 단위다. 모든 조건 분기의 실제 렌더링까지 점검했다는 뜻은 아니다. 구현 단계에서는 해당 파일의 동작 계약과 기존 테스트를 다시 확인한다.
