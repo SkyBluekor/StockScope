@@ -522,6 +522,13 @@ LG생활건강      6/6     [원 상태] │ 조건 6/6        종가 244,000원
 - [2a9c4819](https://github.com/SkyBluekor/StockScope/commit/2a9c4819b4e43a261188ae869fcaa7a5b65577df) 기존 가상 설정 JSX/입력/시나리오 상태 및 안전 계약을 별도 scenarioSettings로 이동, 기본 전략 실행 바로 위에서 한 번만 펼침. 전문 분석은 결과가 있을 때만 표시하며 기존 상세 탐색과 명시 분석 핸들러 유지. [2046e865](https://github.com/SkyBluekor/StockScope/commit/2046e865b80d7cfc87c01a8a808054eb996fe608) 격리 회귀에 초기 독립 설정 접근·전문 분석 미표시·가격 계획 미확인·실제 너비별 열 수·변경 입력과 실패 보존·모바일 펼침 캡처 추가. 기존 소스 계약 갱신.
 - 상태: 기존 R04 CI 통과 및 24장 검토 완료. 이번 후속 변경의 CI/새 캡처 미확정. 다음: 최신 HEAD 통합 CI 확인, 신규 가격/판단 배치와 모바일 가상 설정 검토, 성공한 가상 분석 기준 및 자료 충분/부족 결과의 회귀를 추가하거나 기존 검사 근거 확인. 확대 및 실자료 Windows 인수는 별도 남음. R04 완료 전 R05 전이 금지. 계산·정책·API·DB 변경 없음, PR #170 Draft 유지.
 
+##### UX-R04 2차 화면 검토 및 남은 기준 검증 — 2026-12-06 KST
+
+- [3d0073c0](https://github.com/SkyBluekor/StockScope/commit/3d0073c0f26bd67a555811a6c617934eb284f8e6) [CI 47535173626](https://github.com/SkyBluekor/StockScope/actions/runs/47535173626) Windows/Frontend/Python 3.11/3.14 모두 성공. [artifact 15939018026](https://github.com/SkyBluekor/StockScope/actions/runs/47535173626/artifacts/15939018026) ZIP에서 종목 분석 12장·과거 성과 12장·모바일 가상 입력 1장 총 25장을 추출해 시각 검토. 넓은 화면의 가격 4열, 390px 2열, 768px 판단/상태 재배치, 가상 조건의 실행 위 위치와 과거/현재 분리 확인. 캡처는 스크롤 위치 중심이며 전체 초기 viewport나 실제 Windows 인수는 아님.
+- 모바일 가상 입력의 KRX 종가 버튼 글자 잘림 발견. [40194e15](https://github.com/SkyBluekor/StockScope/commit/40194e1512cddf09f1e8e7001fd68d00286ec84e)에서 해당 필드에만 가운데 버튼 최소 폭 및 줄바꿈 지정, 5개 버튼 순서/핸들러 유지. [6a3dddfc](https://github.com/SkyBluekor/StockScope/commit/6a3dddfc81a81568f673c078653186f975786c4a) 브라우저 검사에 실제 버튼 overflow 검사, 종가 리셋, 입력 12,300원 재분석 실패 후 성공, 사용자 참고가격 기준 및 손절/목표 가격 표기, 원본 Scanner 기준일 불변, 정확한 GET 입력/무 POST를 추가. 합성 응답이며 투자 성과 입증 아님.
+- [ea1ff860](https://github.com/SkyBluekor/StockScope/commit/ea1ff860cb6f8f78df1ad1938e01162ceb04602c) 과거 비교 1위 미지정 완료 결과 복원 시 현재 전략으로 대체하지 않고 지표를 미표시하는 회귀 추가. 신규 2개 캡처 추가 예정(가상 성공·과거 1위 미확인).
+- 다음 단계: 최신 HEAD 통합 CI 및 새 27장 캡처 확인, 발견 결함이 있으면 수정. 125/150% 실제 확대와 사용자 Windows 실자료 인수는 미검증으로 남겨 R07에서 수행하되 개발 단계 전이 전 남은 핵심 의미 검사를 확인. R04의 기존 검증은 통과했지만 이번 변경 검증 전 완료 선언 및 R05 전이 금지. API/DB/계산/정책 미변경, PR #170 Draft 유지.
+
 ##### E. 구현 전·후 판단 기준 및 단계 전이
 
 - 현행 정보 인벤토리 기준은 실제 컴포넌트의 상태/정보 영역 단위다. 모든 조건 분기의 실제 렌더링까지 점검했다는 뜻은 아니다. 구현 단계에서는 해당 파일의 동작 계약과 기존 테스트를 다시 확인한다.
