@@ -147,6 +147,12 @@ try {
     }
 
     Write-Host ""
+    Write-Host "P4 research readiness (read-only)"
+    & $Python (Join-Path $Root "tools\data\doctor.py") --research-only
+    if ($LASTEXITCODE -ne 0) {
+        Fail "Research manifest integrity check failed. Check an isolated backup; no automatic repair."
+    }
+    Write-Host ""
     $MacroArguments = @((Join-Path $Root "tools\dev\sync_macro_artifacts.py"))
     if ($CheckOnly) {
         $MacroArguments += "--check-only"

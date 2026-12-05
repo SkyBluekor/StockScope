@@ -12,6 +12,8 @@ import {
   type FeedbackSourceType,
 } from "../services/feedbackApi";
 import { SimulationApiError } from "../services/simulationApi";
+import { listProspectiveRuns, type ProspectiveRun } from "../services/prospectiveApi";
+import FrozenEvaluationReference from "./FrozenEvaluationReference";
 
 type Props = {
   selectedValidationId?: string | null;
@@ -23,7 +25,7 @@ function feedbackError(error: unknown) {
 }
 
 function count(value: number | null | undefined) {
-  return Number(value ?? 0).toLocaleString("ko-KR");
+  return value == null || !Number.isFinite(value) ? "—" : value.toLocaleString("ko-KR");
 }
 
 function pct(value: number | null | undefined) {
@@ -35,6 +37,7 @@ function sourceLabel(value: FeedbackSourceType) {
   if (value === "TRACKING") return "Tracking 관찰";
   if (value === "VALIDATION") return "VAL.1 관찰";
   if (value === "EXECUTION") return "VAL.2 가상 실행";
+  if (value === "PROSPECTIVE") return "실제 탐색 고정 평가";
   return "Backtest";
 }
 
@@ -51,10 +54,23 @@ function dimensionText(value: unknown) {
 
 export default function FeedbackPanel({ selectedValidationId }: Props) {
   const [cohorts, setCohorts] = useState<FeedbackCohortListItem[]>([]);
+  const [listState, setListState] = useState<"loading"|"ready"|"error">("loading");
+  const [listError, setListError] = useState<string|null>(null);
+  const [reportError, setReportError] = useState<string|null>(null);
   const [selected, setSelected] = useState<FeedbackCohort | null>(null);
   const [report, setReport] = useState<FeedbackReport | null>(null);
   const [selectors, setSelectors] = useState<FeedbackSelector[]>([]);
   const [sourceType, setSourceType] = useState<FeedbackSourceType>("VALIDATION");
+  const [prospectiveRuns,setProspectiveRuns] = useState<ProspectiveRun[]>([]);
+  const [prospectiveError,setProspectiveError] = useState<string|null>(null);
+  useEffect(()=>{
+    if(sourceType!=="PROSPECTIVE")return;
+    let alive=true;
+    setProspectiveError(null);
+    listProspectiveRuns().then(rows=>{if(alive)setProspectiveRuns(rows.filter(r=>r.status==="COMPLETED"))})
+      .catch(error=>{if(alive){setProspectiveRuns([]);setProspectiveError(feedbackError(error));}});
+    return()=>{alive=false};
+  },[sourceType]);
   const [sourceId, setSourceId] = useState(selectedValidationId ?? "");
   const [name, setName] = useState("검증 근거 비교");
   const [busy, setBusy] = useState(false);
@@ -69,9 +85,13 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
   }, [selectedValidationId]);
 
   async function loadCohorts() {
+    setListState("loading");
+    setListError(null);
     try {
       const rows = await listFeedbackCohorts();
+      if (!Array.isArray(rows)) throw new Error("비교 묶음 목록 응답 형식이 올바르지 않습니다.");
       setCohorts(rows);
+      setListState("ready");
       setMigrationRequired(false);
     } catch (error) {
       if (error instanceof SimulationApiError && error.code === "FEEDBACK_MIGRATION_REQUIRED") {
@@ -79,7 +99,8 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
         setCohorts([]);
         return;
       }
-      setMessage(feedbackError(error));
+      setListState("error");
+      setListError(feedbackError(error));
     }
   }
 
@@ -104,13 +125,27 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
   }
 
   async function chooseCohort(cohortId: string) {
+    if (busy) return;
     setBusy(true);
     setMessage(null);
+    setReportError(null);
+    setSelected(null);
+    setReport(null);
     try {
       const detail = await getFeedbackCohort(cohortId);
+      if (detail.id !== cohortId) throw new Error("선택한 비교 묶음과 응답 ID가 다릅니다.");
       setSelected(detail);
       const latest = detail.reports?.[0];
-      setReport(latest ? await getFeedbackReport(latest.id) : null);
+      if (latest) {
+        try {
+          const next = await getFeedbackReport(latest.id);
+          if (next.id !== latest.id || next.cohort_id !== detail.id || next.summary.cohort_id !== detail.id)
+            throw new Error("선택한 비교 묶음과 보고서 원본이 일치하지 않습니다.");
+          setReport(next);
+        } catch (error) {
+          setReportError(feedbackError(error));
+        }
+      }
     } catch (error) {
       setMessage(feedbackError(error));
     } finally {
@@ -134,6 +169,7 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
       });
       setSelected(created);
       setReport(null);
+      setReportError(null);
       setSelectors([]);
       await loadCohorts();
     } catch (error) {
@@ -144,13 +180,18 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
   }
 
   async function makeReport() {
-    if (!selected) return;
+    if (!selected || busy) return;
     setBusy(true);
     setMessage(null);
+    setReportError(null);
     try {
       const created = await createFeedbackReport(selected.id);
+      if (created.cohort_id !== selected.id || created.summary.cohort_id !== selected.id)
+        throw new Error("생성된 보고서와 선택한 비교 묶음이 일치하지 않습니다.");
       setReport(created);
-      setSelected(await getFeedbackCohort(selected.id));
+      const detail = await getFeedbackCohort(selected.id);
+      if (detail.id !== selected.id) throw new Error("비교 묶음 응답 ID가 다릅니다.");
+      setSelected(detail);
     } catch (error) {
       setMessage(feedbackError(error));
     } finally {
@@ -177,14 +218,14 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
   }
 
   return (
-    <section className="sim-feedback">
+    <section className="sim-feedback" aria-label="성과 근거 비교">
       <div className="sim-feedback-head">
         <div>
           <span className="sim-section-kicker">Feedback / Validation</span>
           <h4>기존 근거를 같은 기준끼리 비교</h4>
-          <p>Tracking 관찰, VAL.1 가격 관찰, VAL.2 가상 실행, Backtest를 원본 의미를 유지한 채 연결합니다.</p>
+          <p>Tracking 관찰, VAL.1 가격 관찰, VAL.2 가상 실행, Backtest와 실제 탐색의 고정 평가를 원본 의미를 유지한 채 연결합니다.</p>
         </div>
-        <button className="sim-secondary" disabled={busy} onClick={() => void loadCohorts()}>
+        <button className="sim-secondary" disabled={busy || listState === "loading"} onClick={() => void loadCohorts()}>
           목록 새로고침
         </button>
       </div>
@@ -210,18 +251,23 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
         </div>
 
         <div className="sim-feedback-source-form">
-          <select value={sourceType} onChange={(event) => setSourceType(event.target.value as FeedbackSourceType)}>
+          <select aria-label="평가 근거 종류" value={sourceType} onChange={(event) => {setSourceType(event.target.value as FeedbackSourceType);setSourceId("");}}>
             <option value="VALIDATION">VAL.1</option>
             <option value="EXECUTION">VAL.2</option>
             <option value="TRACKING">Tracking</option>
             <option value="BACKTEST">Backtest</option>
+            <option value="PROSPECTIVE">실제 탐색 고정 평가</option>
           </select>
-          <input
+          {sourceType==="PROSPECTIVE" ? <select aria-label="완료된 평가 run" value={sourceId} onChange={e=>setSourceId(e.currentTarget.value)}>
+            <option value="">완료된 평가 선택</option>
+            {prospectiveRuns.map(r=><option key={r.id} value={r.id}>{r.completed_at??r.created_at} · {r.source_sample_count}건 · {r.id.slice(0,8)}</option>)}
+          </select> : <input
             value={sourceId}
             onChange={(event) => setSourceId(event.target.value)}
             placeholder={sourceType === "TRACKING" ? "ALL 또는 Tracking ID" : "원본 ID"}
-          />
-          <button className="sim-secondary" onClick={() => addSelector({ source_type: sourceType, source_id: sourceId })}>
+          />}
+          {sourceType==="PROSPECTIVE"&&prospectiveError&&<small role="alert">{prospectiveError}</small>}
+          <button className="sim-secondary" disabled={!sourceId.trim() || (sourceType==="PROSPECTIVE" && !prospectiveRuns.some(r=>r.id===sourceId))} onClick={() => addSelector({ source_type: sourceType, source_id: sourceId })}>
             원본 추가
           </button>
         </div>
@@ -255,13 +301,16 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
 
       <div className="sim-feedback-layout">
         <aside className="sim-feedback-cohorts">
-          <strong>저장된 cohort</strong>
-          {cohorts.length === 0 ? (
-            <p>아직 저장된 cohort가 없습니다.</p>
-          ) : cohorts.map((item) => (
+          <strong>저장된 비교 묶음</strong>
+          {listState === "loading" && <p role="status">비교 묶음 조회 중…</p>}
+          {listState === "error" && <p role="alert">목록 조회 실패 · {listError}{cohorts.length > 0 ? " · 이전 조회 목록" : ""}</p>}
+          {listState === "ready" && cohorts.length === 0 && <p>아직 저장된 cohort가 없습니다.</p>}
+          {cohorts.map((item) => (
             <button
               key={item.id}
               className={selected?.id === item.id ? "selected" : undefined}
+              disabled={busy}
+              aria-pressed={selected?.id === item.id}
               onClick={() => void chooseCohort(item.id)}
             >
               <span>{item.name}</span>
@@ -288,7 +337,8 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
 
               <dl className="sim-feedback-facts">
                 <div><dt>원본</dt><dd>{count(selected.sources.length)}개</dd></div>
-                <div><dt>근거 행</dt><dd>{count(selected.members.length)}건</dd></div>
+                <div><dt>전체 근거 행</dt><dd>{count(selected.members.length)}건</dd></div>
+                <div><dt>포함</dt><dd>{count(selected.members.filter((item) => item.inclusion_status === "INCLUDED").length)}건</dd></div>
                 <div><dt>제외</dt><dd>{count(selected.members.filter((item) => item.inclusion_status !== "INCLUDED").length)}건</dd></div>
                 <div><dt>원본 상태</dt><dd>{selected.source_verification?.status ?? "-"}</dd></div>
               </dl>
@@ -314,8 +364,9 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
                 </button>
               </div>
 
-              {report && (
-                <div className="sim-feedback-report">
+              {reportError && <div className="sim-feedback-message" role="alert">보고서 조회 실패 · {reportError} <button type="button" className="sim-secondary" disabled={busy} onClick={() => void chooseCohort(selected.id)}>저장 보고서 다시 조회</button></div>}
+              {report && report.cohort_id === selected.id && report.summary.cohort_id === selected.id && (
+                <div className="sim-feedback-report" aria-label="선택한 비교 묶음 보고서">
                   <div className="sim-feedback-report-summary">
                     <div>
                       <span>근거 상태</span>
@@ -326,7 +377,7 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
                       <strong>{count(report.summary.counts.comparison_group_count)}</strong>
                     </div>
                     <div>
-                      <span>성과 표본</span>
+                      <span>성과 집계 표본 수</span>
                       <strong>{count(report.summary.counts.metric_sample_count)}</strong>
                     </div>
                     <div>
@@ -337,10 +388,21 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
 
                   <p className="sim-feedback-guardrail">
                     최소 표본 기준은 아직 정해지지 않았으므로 이 화면은 전략 우수·승격 결론을 내리지 않습니다.
-                    CENSORED는 실현수익 0%로 계산하지 않습니다.
+                    미종료 가상 평가(CENSORED)는 실현수익 0%로 계산하지 않습니다. 성과 집계 표본은 지표별로 다르며, 독립 거래 횟수나 실제 보유 손익이 아닙니다.
                   </p>
 
-                  <div className="sim-breakdown-scroll">
+                  {(report.summary.prospective_references?.length??0)>0&&<section aria-label="전향 평가 고정 근거">
+                    <h4>실제 탐색 평가 근거 {report.summary.prospective_reference_count}개</h4>
+                    <p>평가 run은 독립 표본이나 거래 한 건이 아닙니다. 다른 평가·백테스트·Tracking 성과와 합산하지 않습니다.</p>
+                    {report.effective_status==="SOURCE_INVALID"&&<p role="alert">원본 확인 불가 · 저장 당시 참고만 표시합니다.</p>}
+                    {report.summary.prospective_references?.map(r=><details key={r.run_id}>
+                      <summary>{r.run_id} · 고정 평가 보고서</summary>
+                      <FrozenEvaluationReference data={r.frozen_reference}/>
+                    </details>)}
+                  </section>}
+                  <p className="sim-feedback-note">포함 근거 {count(report.summary.counts.included_count)} / 전체 {count(report.summary.counts.member_count)}건 · 제외 {count(report.summary.counts.excluded_count)}건</p>
+                  {report.summary.comparison.groups.length === 0 && <p role="status">비교 가능한 성과 그룹이 없습니다.</p>}
+                  <div className="sim-breakdown-scroll" role="region" aria-label="그룹별 성과 비교 표" tabIndex={0}>
                     <table className="sim-breakdown-table">
                       <thead>
                         <tr>
@@ -350,9 +412,9 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
                           <th>Horizon</th>
                           <th>정책</th>
                           <th>행</th>
-                          <th>20D 관찰</th>
-                          <th>실현 가상수익</th>
-                          <th>CENSORED</th>
+                          <th>20거래일 가격 관찰</th>
+                          <th>가상 실행 종료 수익</th>
+                          <th>미종료 가상 평가</th>
                         </tr>
                       </thead>
                       <tbody>
@@ -368,11 +430,11 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
                               <td>{count(group.member_count)}</td>
                               <td>
                                 {pct(group.metrics.return_20d.average_pct)}
-                                <small> · {count(group.metrics.return_20d.sample_count)}건</small>
+                                <small> · {count(group.metrics.return_20d.sample_count)} / {count(group.member_count)}건</small>
                               </td>
                               <td>
                                 {pct(group.metrics.realized_net_return.average_pct)}
-                                <small> · {count(group.metrics.realized_net_return.sample_count)}건</small>
+                                <small> · {count(group.metrics.realized_net_return.sample_count)} / {count(group.member_count)}건</small>
                               </td>
                               <td>{count(group.maturity.CENSORED ?? 0)}</td>
                             </tr>

@@ -31,6 +31,27 @@ function Assert-LastExitCode {
     }
 }
 
+function Find-SupportedPython {
+    $candidates = Get-Command python, python3, py -CommandType Application -All -ErrorAction SilentlyContinue
+    foreach ($candidate in $candidates) {
+        $launcherArgs = @()
+        if ($candidate.Name -eq 'py.exe') {
+            $launcherArgs += '-3'
+        }
+        try {
+            $executable = & $candidate.Path @launcherArgs -c 'import sys; print(sys.executable) if sys.version_info >= (3, 11) else sys.exit(1)' 2>$null
+            if ($LASTEXITCODE -eq 0 -and $executable -is [string] -and (Test-Path -LiteralPath $executable -PathType Leaf)) {
+                return $executable
+            }
+        }
+        catch {
+            # A Windows app execution alias can exist without a usable Python.
+            continue
+        }
+    }
+    throw "[StockScope] A working installation of Python 3.11 or newer is required. Install Python and reopen PowerShell."
+}
+
 function Remove-StockScopeVenv {
     if (Test-Path ".venv") {
         Write-Host "[StockScope] Removing existing .venv..." -ForegroundColor Yellow
@@ -39,24 +60,19 @@ function Remove-StockScopeVenv {
 }
 
 Write-Host "[StockScope] Checking prerequisites..." -ForegroundColor Cyan
-Require-Command "python" "Install Python 3.11+ and open a new PowerShell window."
+$systemPython = Find-SupportedPython
 Require-Command "node" "Install Node.js LTS: winget install OpenJS.NodeJS.LTS"
 Require-Command "npm" "Install Node.js LTS, then fully restart PowerShell."
 
-$pythonVersion = (& python --version 2>&1)
+$pythonVersion = (& $systemPython --version 2>&1)
 Assert-LastExitCode "Python version check"
 $nodeVersion = (& node --version 2>&1)
 Assert-LastExitCode "Node.js version check"
 $npmVersion = (& npm --version 2>&1)
 Assert-LastExitCode "npm version check"
 
-$systemPythonMajorMinor = (& python -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')" 2>&1)
+$systemPythonMajorMinor = (& $systemPython -c "import sys; print(f'{sys.version_info.major}.{sys.version_info.minor}')" 2>&1)
 Assert-LastExitCode "Python major/minor version check"
-$pythonSupported = (& python -c "import sys; print('YES' if sys.version_info >= (3, 11) else 'NO')" 2>&1)
-Assert-LastExitCode "Python minimum version check"
-if ($pythonSupported -ne "YES") {
-    throw "[StockScope] Python 3.11 or newer is required. Detected: $pythonVersion"
-}
 
 Write-Host "  Python: $pythonVersion"
 Write-Host "  Node  : $nodeVersion"
@@ -84,7 +100,7 @@ elseif (Test-Path ".venv") {
 Write-Host "[StockScope] Setting up backend..." -ForegroundColor Cyan
 if (-not (Test-Path $venvPython)) {
     Write-Host "[StockScope] Creating .venv with Python $systemPythonMajorMinor..." -ForegroundColor DarkCyan
-    & python -m venv .venv
+    & $systemPython -m venv .venv
     Assert-LastExitCode "virtual environment creation"
 }
 
@@ -148,3 +164,6 @@ Write-Host "Google Drive is not required for a new project."
 Write-Host "If API settings are still blank, edit .env before using provider-dependent features."
 Write-Host "Run .\run-dev.ps1 and open http://127.0.0.1:5173"
 Write-Host "Manual .venv activation is optional; run-dev.ps1 uses .venv directly."
+Write-Host "P4 research: optional Shadow journal is not created automatically."
+Write-Host 'Read-only research check: .\.venv\Scripts\python.exe .\tools\data\doctor.py --research-only'
+Write-Host "Include any existing Shadow journal and research reports explicitly in backups."

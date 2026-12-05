@@ -5,8 +5,9 @@ def test_ux_flow1_scanner_routes_to_stock_analysis() -> None:
     app = Path("frontend/src/App.tsx").read_text(encoding="utf-8")
 
     scanner_anchor = app.index("<ScannerPanel")
-    scanner_block = app[scanner_anchor : scanner_anchor + 800]
-    assert 'chooseStock(item, { loadContext: true, origin: "scanner" })' in scanner_block
+    scanner_block = app[scanner_anchor : app.index("/>", scanner_anchor)]
+    assert 'onAnalyzeStock={(item, evidence) =>' in scanner_block
+    assert 'chooseStock(item, { loadContext: true, origin: "scanner", evidence })' in scanner_block
     assert 'navigateApp("analysis")' in scanner_block
     assert 'navigateApp("backtest")' not in scanner_block
 
@@ -107,3 +108,21 @@ def test_checkpoint2_market_overview_reuses_existing_market_contract() -> None:
     assert "dashboard.top_turnover" in overview
     assert 'fetch("/api/market/dashboard")' in api
     assert 'fetch("/api/market/history?points=7")' in api
+
+
+def test_p2_navigation_preserves_explicit_scan_and_holdings_boundary():
+    scanner = Path("frontend/src/components/ScannerPanel.tsx").read_text(encoding="utf-8")
+    overview = Path("frontend/src/components/MarketOverviewWorkspace.tsx").read_text(encoding="utf-8")
+    workspace = Path("frontend/src/components/StockAnalysisWorkspace.tsx").read_text(encoding="utf-8")
+    app = Path("frontend/src/App.tsx").read_text(encoding="utf-8")
+    selection = scanner.split('aria-label="시장 현황에서 선택한 탐색 범위"')[1].split("</section>",1)[0]
+    assert "changeScope(marketScanRequest.scope)" in selection
+    assert "marketScopeSwitchAllowed(busy,dataTaskIsRunning(readActiveDataTask()))" in selection
+    assert "runScanner(" not in selection
+    assert 'scope:"KOSPI"' in overview and 'scope:"KOSDAQ"' in overview
+    review = workspace.split('aria-label="내 종목 재판단 비교"')[1].split("</section>",1)[0]
+    assert "holdingReference.plans.map" in review
+    assert "!analysisOutdated" in review
+    assert "onOpenHoldings(" in review
+    assert "실제 보유 수량, 체결 기록, 적용 계획을 변경하지 않습니다" in review
+    assert "setStrategyAnalysis(null)" in app.split("function openAnalysisFromHoldings")[1].split("function openMarketScan")[0]

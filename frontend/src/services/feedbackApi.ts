@@ -27,7 +27,9 @@ function post(body: unknown): RequestInit {
   };
 }
 
-export type FeedbackSourceType = "TRACKING" | "VALIDATION" | "EXECUTION" | "BACKTEST";
+import type { P3FrozenReference } from "./prospectiveApi";
+
+export type FeedbackSourceType = "TRACKING" | "VALIDATION" | "EXECUTION" | "BACKTEST" | "PROSPECTIVE";
 
 export type FeedbackSelector = {
   source_type: FeedbackSourceType;
@@ -178,6 +180,10 @@ export type FeedbackReport = {
       different_comparison_keys_are_not_merged: true;
     };
     evidence_state: "INSUFFICIENT_EVIDENCE" | "SAMPLE_SIZE_POLICY_UNDEFINED" | string;
+    prospective_reference_count?: number;
+    prospective_references?: Array<{run_id:string;report_id:string;source_hash:string;frozen_reference:P3FrozenReference}>;
+    prospective_cross_run_aggregation_allowed?: false;
+    prospective_learning_eligible?: false;
     minimum_sample_policy_defined: false;
     performance_conclusion_allowed: false;
     notes: string[];

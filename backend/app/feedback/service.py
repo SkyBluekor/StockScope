@@ -205,8 +205,17 @@ class FeedbackService:
         ]
 
         groups: dict[str, list[dict[str, Any]]] = defaultdict(list)
+        # Whole-run prospective references have a different denominator:
+        # never enter the generic per-trade or per-stock averages.
+        prospective = [
+            {"run_id": item["source_id"], "report_id": item["source_item_id"],
+             "source_hash": item["source_hash"],
+             "frozen_reference": item["evidence"]["metadata"]["frozen_reference"]}
+            for item in included if item["source_type"] == "PROSPECTIVE"
+        ]
         for item in included:
-            groups[str(item["comparison_key"])].append(item)
+            if item["source_type"] != "PROSPECTIVE":
+                groups[str(item["comparison_key"])].append(item)
         group_summaries = [
             self._group_summary(group_rows)
             for _, group_rows in sorted(groups.items(), key=lambda pair: pair[0])
@@ -261,6 +270,10 @@ class FeedbackService:
                 "different_comparison_keys_are_not_merged": True,
             },
             "evidence_state": evidence_state,
+            "prospective_references": prospective,
+            "prospective_reference_count": len(prospective),
+            "prospective_cross_run_aggregation_allowed": False,
+            "prospective_learning_eligible": False,
             "minimum_sample_policy_defined": False,
             "performance_conclusion_allowed": False,
             "notes": [
@@ -300,8 +313,13 @@ class FeedbackService:
                 }
             )
         counts = Counter(item["state"] for item in states)
+        # A failed prospective selector is not a verified empty evaluation.
+        unavailable = [s for s in cohort["sources"]
+                       if s["source_type"] == "PROSPECTIVE" and s["status"] != "READY"]
+        if unavailable:
+            counts["PROSPECTIVE_SELECTOR_UNAVAILABLE"] = len(unavailable)
         return {
-            "status": "MATCH" if not counts.get("SOURCE_MISSING") and not counts.get("SOURCE_CHANGED") else "SOURCE_INVALID",
+            "status": "MATCH" if not counts.get("SOURCE_MISSING") and not counts.get("SOURCE_CHANGED") and not unavailable else "SOURCE_INVALID",
             "counts": dict(counts),
             "sources": states,
         }

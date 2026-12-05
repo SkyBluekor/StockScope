@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { searchStocks, type StockSearchItem } from "../services/api";
+import { holdingReviewReference, type HoldingReviewReference } from "../services/investmentNavigation";
 import { readHoldingsViewContext, writeHoldingsViewContext } from "../services/uiSession";
 import useStockQuote from "../hooks/useStockQuote";
 import { analysisContractMessage, contractAction, dataContractStatusLabel, dataContractTone } from "../services/dataContract";
@@ -7,6 +8,7 @@ import { quoteReceivedTime } from "../services/quote";
 import { marketSessionIsPaused } from "../services/marketSession";
 import HoldingsPriceChart from "./HoldingsPriceChart";
 import HoldingDecisionPanel from "./HoldingDecisionPanel";
+import HoldingProtectionOverview from "./HoldingProtectionOverview";
 import HoldingRecoveryPanel from "./HoldingRecoveryPanel";
 import HoldingWatchStatus from "./HoldingWatchStatus";
 import StockNewsPanel from "./StockNewsPanel";
@@ -46,7 +48,7 @@ import {
 import "../holdings.css";
 
 type Props = {
-  onAnalyzeStock?: (item: StockSearchItem) => void;
+  onAnalyzeStock?: (item: StockSearchItem, reference?: HoldingReviewReference | null) => void;
 };
 
 type HoldingsNavigationTarget = {
@@ -489,6 +491,8 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
   );
   const [query, setQuery] = useState(navigationTarget ? "" : initialViewContext?.query ?? "");
   const [loadingStocks, setLoadingStocks] = useState(true);
+  const [stockListError, setStockListError] = useState<string | null>(null);
+  const [stockListLoaded, setStockListLoaded] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [refreshingAnalysis, setRefreshingAnalysis] = useState(false);
   const [verifyingAnalysisInput, setVerifyingAnalysisInput] = useState(false);
@@ -723,9 +727,12 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
     selectionMode: "prefer-target" | "preserve-current" = "prefer-target",
   ) {
     setLoadingStocks(true);
+    setStockListError(null);
     try {
       const rows = await listHoldingStocks();
+      if (!Array.isArray(rows)) throw new Error("내 종목 목록 응답 형식이 올바르지 않습니다.");
       setStocks(rows);
+      setStockListLoaded(true);
       const navigationTargetId = !navigationTargetConsumedRef.current && navigationTarget
         ? rows.find(
             (row) => row.market === navigationTarget.market
@@ -759,7 +766,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
         setLiveManagementError(null);
       }
     } catch (loadError) {
-      setError(readableError(loadError, "내 종목 목록을 불러오지 못했습니다."));
+      setStockListError(readableError(loadError, "내 종목 목록을 불러오지 못했습니다."));
     } finally {
       setLoadingStocks(false);
     }
@@ -1654,8 +1661,9 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
   }
 
   function openSelectedStockAnalysis() {
-    if (!detail || !onAnalyzeStock) return;
-    const market: "KOSPI" | "KOSDAQ" = detail.market === "KOSDAQ" ? "KOSDAQ" : "KOSPI";
+    if (!detail || !onAnalyzeStock || detail.stock_id !== selectedStockIdRef.current
+      || (detail.market !== "KOSPI" && detail.market !== "KOSDAQ")) return;
+    const market = detail.market;
     onAnalyzeStock({
       code: detail.ticker,
       standard_code: detail.ticker,
@@ -1670,7 +1678,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
       listed_date: "",
       listed_shares: null,
       analysis_as_of_date: detail.current_analysis?.market_date ?? null,
-    });
+    }, holdingReviewReference(detail, management));
   }
 
   return (
@@ -1687,10 +1695,10 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
       </section>
 
       <section className="holdings-summary" aria-label="내 종목 요약">
-        <div><span>관심 종목</span><strong>{summary.watched}</strong></div>
-        <div><span>보유 종목</span><strong>{summary.held}</strong></div>
-        <div><span>분석 완료</span><strong>{summary.analyzed}</strong></div>
-        <div><span>분석 필요</span><strong>{summary.pending}</strong></div>
+        <div><span>관심 종목</span><strong>{stockListLoaded ? summary.watched : "—"}</strong></div>
+        <div><span>보유 종목</span><strong>{stockListLoaded ? summary.held : "—"}</strong></div>
+        <div><span>분석 완료</span><strong>{stockListLoaded ? summary.analyzed : "—"}</strong></div>
+        <div><span>분석 필요</span><strong>{stockListLoaded ? summary.pending : "—"}</strong></div>
         <div><span>최근 분석일</span><strong className="date">{compactDate(summary.latest)}</strong></div>
       </section>
 
@@ -1706,20 +1714,20 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
           <div className="holdings-section-head">
             <div>
               <h2>내 종목 목록</h2>
-              <span>{stocks.length}개 종목</span>
+              <span>{stockListLoaded ? `${stocks.length}개 종목${stockListError ? " · 이전 조회" : ""}` : "목록 미확인"}</span>
             </div>
           </div>
 
           <div className="holdings-filter-row">
             <div className="holdings-tabs" role="tablist" aria-label="종목 구분">
               <button className={stockFilter === "all" ? "active" : ""} onClick={() => setStockFilter("all")}>
-                전체 {stocks.length}
+                전체 {stockListLoaded ? stocks.length : "—"}
               </button>
               <button className={stockFilter === "watch" ? "active" : ""} onClick={() => setStockFilter("watch")}>
-                관심 {summary.watched}
+                관심 {stockListLoaded ? summary.watched : "—"}
               </button>
               <button className={stockFilter === "held" ? "active" : ""} onClick={() => setStockFilter("held")}>
-                보유 {summary.held}
+                보유 {stockListLoaded ? summary.held : "—"}
               </button>
             </div>
             <input
@@ -1731,8 +1739,15 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
             />
           </div>
 
+          {stockListError && <div className="holdings-notice error" role="alert">
+            <strong>{stockListLoaded ? "목록 재조회 실패 · 이전 조회 결과" : "내 종목 목록 조회 실패"}</strong>
+            <p>{stockListError}</p>
+            <button type="button" className="holdings-secondary" onClick={() => void reloadStocks()} disabled={loadingStocks}>목록 다시 조회</button>
+          </div>}
           {loadingStocks ? (
-            <div className="holdings-empty">목록을 불러오는 중입니다.</div>
+            <div className="holdings-empty" role="status">목록을 불러오는 중입니다.</div>
+          ) : stockListError && !stockListLoaded ? (
+            <div className="holdings-empty">등록된 종목 수를 확인할 수 없습니다.</div>
           ) : stocks.length === 0 ? (
             <div className="holdings-empty">
               <strong>아직 등록한 종목이 없습니다.</strong>
@@ -1916,7 +1931,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
                 <div className="holdings-actions">
                   {onAnalyzeStock && (
                     <button className="holdings-text-button" type="button" onClick={openSelectedStockAnalysis}>
-                      종목 분석 보기
+                      종목 분석 보기 · 재판단 비교
                     </button>
                   )}
                   <button className="holdings-secondary" type="button" onClick={refreshSelected} disabled={refreshingAnalysis}>
@@ -1958,6 +1973,14 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
                 onRefresh={refreshSelectedQuote}
               />
 
+              {detail.is_held && (
+                <HoldingProtectionOverview
+                  stock={detail}
+                  context={workspaceContext}
+                  loading={loadingDetail}
+                />
+              )}
+
               <div className="holdings-data-state" aria-live="polite">
                 <div className="holdings-analysis-state">
                   <span>저장된 분석</span>
@@ -1987,9 +2010,9 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
                   </strong>
                   <small>
                     {selectedLedgerContract?.status === "VALID"
-                      ? `open position ${selectedLedgerContract.open_position_count}개 · 원장 확인됨`
+                      ? `현재 보유 기록 ${selectedLedgerContract.open_position_count}개 · 원장 확인됨`
                       : selectedLedgerContract?.status === "ABSENT"
-                        ? "현재 open position이 없습니다."
+                        ? "현재 보유 중인 기록이 없습니다."
                         : "원장 상태를 현재 화면 값과 별도로 확인합니다."}
                   </small>
                 </div>
@@ -2244,7 +2267,15 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
 
 
                 {workspaceContext && (
-                  <section className="holdings-context-overview" aria-label="현재 보유 상태">
+                  <details
+                    key={detail.stock_id + "-context"}
+                    className="holdings-secondary-details"
+                    open={!detail.is_held || workspaceContext.current_state.review_conditions.some(
+                      code => code === "ACTIVE_PLAN_STOP_BREACHED" || code === "WATCH_GAP_PRESENT"
+                    )}
+                  >
+                    <summary>분석·원장 근거와 추가 확인 항목 보기</summary>
+                    <section className="holdings-context-overview" aria-label="현재 보유 상태">
                     <div>
                       <span>현재 상태</span>
                       <strong>{workspaceContext.current_state.held ? "보유 중" : "관심 종목"}</strong>
@@ -2277,12 +2308,14 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
                           : "즉시 확인할 조건 없음"}
                       </strong>
                     </div>
-                  </section>
+                    </section>
+                  </details>
                 )}
 
                 <HoldingDecisionPanel
                   positions={detail.positions}
                   data={workspaceDecisionData}
+                  management={management}
                   status={workspaceContext?.source_status.decision}
                   loading={loadingDetail}
                   onContextChanged={async () => {
@@ -2290,15 +2323,26 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
                   }}
                 />
 
-                <HoldingRecoveryPanel
-                  positions={detail.positions}
+                <details
+                  key={detail.stock_id + "-recovery"}
+                  className="holdings-secondary-details"
+                  open={Boolean(
+                    workspaceContext?.positions.some(row => row.recovery?.open_review != null)
+                    || (workspaceContext?.source_status.recovery?.status != null
+                      && workspaceContext.source_status.recovery.status !== "AVAILABLE")
+                  )}
+                >
+                  <summary>손실·투자 이유 재검토 (필요하면 펼쳐보기)</summary>
+                  <HoldingRecoveryPanel
+                    positions={detail.positions}
                   contexts={workspaceRecoveryContexts}
                   status={workspaceContext?.source_status.recovery}
                   loading={loadingDetail}
-                  onContextChanged={async () => {
-                    await loadSelected(detail.stock_id);
-                  }}
-                />
+                    onContextChanged={async () => {
+                      await loadSelected(detail.stock_id);
+                    }}
+                  />
+                </details>
 
                 <HoldingWatchStatus
                   positions={detail.positions}
@@ -2308,7 +2352,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
                 />
 
                 {management && management.positions.length > 0 && (
-                  <div className="holdings-management-block" aria-label="보유분 관리 기준">
+                  <div id="holdings-management-block" className="holdings-management-block" aria-label="보유분 관리 기준">
                     <div className="holdings-management-head">
                       <div>
                         <strong>보유분 관리 기준</strong>

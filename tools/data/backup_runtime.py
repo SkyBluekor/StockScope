@@ -44,6 +44,7 @@ from app.strategy.production_selection_policy import (
 )
 
 from tools.data.event_evidence_runtime import inspect_event_evidence_store
+from tools.data.research_runtime import copy_research_extension
 from tools.data.macro_runtime import inspect_macro_store, validate_macro_db
 from tools.data.strategy_selection_runtime import (
     copy_strategy_selection_runtime,
@@ -552,6 +553,8 @@ def create_backup(
     include_tracking: bool = True,
     include_macro: bool = True,
     strategy_selection_runtime: Path | None = None,
+    shadow_journal: Path | None = None,
+    research_reports: tuple[Path, ...] = (),
 ) -> Path:
     source_holdings = Path(holdings_db or holdings_db_path())
     source_market = Path(market_db or market_db_path())
@@ -567,6 +570,8 @@ def create_backup(
         )
     )
 
+    from tools.data.restore_recovery import require_no_pending
+    require_no_pending(source_holdings, source_market, source_simulation, source_tracking, source_macro)
     validate_holdings_db(source_holdings)
     if include_market:
         validate_market_db(source_market)
@@ -682,6 +687,15 @@ def create_backup(
                     "schema가 없어 일관된 백업을 만들 수 없습니다."
                 )
 
+        if shadow_journal is not None and Path(shadow_journal).resolve() in {
+            p.resolve() for p in (source_holdings, source_market, source_simulation, source_tracking, source_macro)
+        }:
+            raise DataToolError("Shadow journal은 기존 운영 DB와 별도 파일이어야 합니다.")
+        research_extension, research_files = copy_research_extension(
+            temp_dir, simulation_copy, shadow_journal=shadow_journal, reports=research_reports,
+        )
+        files.update(research_files)
+
         manifest = {
             "format_version": BACKUP_FORMAT_VERSION,
             "created_at": iso_now(),
@@ -740,6 +754,7 @@ def create_backup(
                 ),
                 "strategy_governance_v1": strategy_governance_extension,
                 "strategy_selection_v1": strategy_selection_extension,
+                "master_p4_research_v1": research_extension,
                 "event_evidence_v1": inspect_event_evidence_store(
                     simulation_copy
                 ),
@@ -801,6 +816,9 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="macro.db가 존재해도 백업에서 제외합니다.",
     )
+    parser.add_argument("--shadow-journal", type=Path, help="명시적으로 보존할 별도 P4 Shadow journal")
+    parser.add_argument("--research-report", type=Path, action="append", default=[],
+                        help="명시적으로 보존할 P4 관측/포트폴리오/판정 JSON (반복 가능)")
     parser.add_argument(
         "--destination",
         type=Path,
@@ -818,6 +836,8 @@ def main() -> int:
             include_simulation=not args.exclude_simulation,
             include_tracking=not args.exclude_tracking,
             include_macro=not args.exclude_macro,
+            shadow_journal=args.shadow_journal,
+            research_reports=tuple(args.research_report),
         )
         manifest_path = path / "backup_manifest.json"
         print("=" * 78)
@@ -831,6 +851,7 @@ def main() -> int:
         print("Simulation DB    " + ("AUTO" if not args.exclude_simulation else "SKIPPED"))
         print("Tracking DB      " + ("AUTO" if not args.exclude_tracking else "SKIPPED"))
         print("Macro DB         " + ("AUTO" if not args.exclude_macro else "SKIPPED"))
+        print("P4 Shadow        " + ("INCLUDED" if args.shadow_journal else "NOT SELECTED"))
         print("Secrets          EXCLUDED")
         print("Manifest         PASS")
         print("")

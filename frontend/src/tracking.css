@@ -90,3 +90,19 @@
   .tracking-scanner-actions{flex-wrap:wrap}
 }
 
+
+
+/* P5 UX-01 / UX-04: existing records first; numeric comparisons use one alignment. */
+.tracking-unified > .tracking-list-always{margin-top:14px;padding-top:16px}
+.tracking-unified > .tracking-add-workflow{margin-top:26px}
+.tracking-add-shortcut{flex:none;min-height:38px;padding:8px 14px;border:1px solid var(--border-strong);background:transparent;color:var(--accent-primary);font:inherit;font-weight:700;cursor:pointer}
+.tracking-add-shortcut:focus-visible,.tracking-table-wrap:focus-visible{outline:2px solid var(--accent-primary);outline-offset:2px}
+#tracking-add-heading{scroll-margin-top:135px}
+.tracking-list-always .tracking-table-wrap{min-width:0;max-width:100%;overflow:auto;overscroll-behavior-x:contain}
+.tracking-list-always .tracking-table thead th:nth-child(n+4):nth-child(-n+9),
+.tracking-list-always .tracking-table tbody tr:not(.tracking-detail-row)>td:nth-child(n+4):nth-child(-n+9){text-align:right;font-variant-numeric:tabular-nums}
+.tracking-list-always .tracking-table tbody tr:not(.tracking-detail-row)>td:nth-child(6){font-weight:800}
+.tracking-list-always .tracking-table th{font-weight:700}
+.tracking-list-always .tracking-table td{vertical-align:middle}
+.tracking-list-always .tracking-detail dd{font-variant-numeric:tabular-nums}
+@media(max-width:860px){.tracking-list-always>.tracking-section-head{gap:10px}.tracking-add-shortcut{align-self:flex-start}}

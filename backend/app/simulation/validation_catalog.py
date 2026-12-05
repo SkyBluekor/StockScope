@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -160,7 +161,7 @@ class HistoricalValidationCatalog:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}")
 
     def initialize(self) -> None:
-        with self.connect() as conn:
+        with closing(self.connect()) as conn, conn:
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS historical_validation_run (

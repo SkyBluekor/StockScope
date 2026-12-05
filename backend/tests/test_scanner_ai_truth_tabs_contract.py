@@ -11,10 +11,13 @@ def test_scanner_tabs_keep_default_summary_small() -> None:
     assert 'role="tabpanel"' in scanner
     for tab in ('"summary"', '"strategy"', '"ai"', '"history"', '"news"'):
         assert 'activeTab === ' + tab in scanner
-    assert 'variant="summary"' in scanner
+    assert 'variant="summary"' not in scanner
+    summary_start = scanner.index('{activeTab === "summary"')
+    strategy_start = scanner.index('{activeTab === "strategy"', summary_start)
+    assert "<StockNewsPanel" not in scanner[summary_start:strategy_start]
     assert 'variant="compact"' in scanner
     assert 'className="scanner-ux3-summary"' in scanner
-    assert 'className="scanner-ux3-statuses"' in scanner
+    assert 'className="scanner-r03-reference-links"' in scanner
     assert 'historicalReviewStatus(candidate)' in scanner
     assert 'matchStoredJevReview(item, candidate, captureId, index)' in scanner
     assert 'requestJevReview(' not in scanner
