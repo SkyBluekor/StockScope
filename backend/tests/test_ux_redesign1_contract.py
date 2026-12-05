@@ -1027,13 +1027,18 @@ def test_ux_redesign1j6_separates_stock_reads_from_explicit_strategy_execution()
     assert "현재 세션의 분석 결과를 표시 중입니다." in workspace
     assert "최신 분석" not in workspace
 
-    # The expert child no longer contains a duplicate run button.
-    child_start = app.index('{stock && (', app.index("<StockAnalysisWorkspace"))
-    child_end = app.index("</StockAnalysisWorkspace>", child_start)
-    child = app[child_start:child_end]
-    assert "분석 세부 설정" in child
+    # UX-R04: optional scenario inputs are directly beside the single run stage.
+    child_start = app.index('scenarioSettings={stock && (', app.index("<StockAnalysisWorkspace"))
+    expert_start = app.index('{stock && strategyAnalysis && (', child_start)
+    child_end = app.index("</StockAnalysisWorkspace>", expert_start)
+    child = app[child_start:expert_start]
+    assert "가상 분석 조건" in child
     assert "runStrategyAnalysis()" not in child
+    assert "runStrategyAnalysis()" not in app[expert_start:child_end]
     assert "실행은 기본 분석 영역에서 한 번만 합니다." in child
+    assert workspace.index('{scenarioSettings &&') < workspace.index('stock-analysis-execution')
+    assert '<details className="stock-reference-scenario">' in child
+    assert 'stock-reference-scenario' not in app[expert_start:child_end]
 
     # A new stock clears the previous result; same-stock selection does not.
     choose_start = app.index("function chooseStock")
