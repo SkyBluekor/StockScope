@@ -997,3 +997,69 @@ test("UX-R03 rich Scanner keeps risk and action visible, details progressive",as
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
 });
+
+
+// UX-R04: restore the real result workspace with two different strategy identities.
+// Average net and expectancy deliberately differ, so a mislabeled field cannot pass.
+test("UX-R04 historical result is separate from current judgment and old inputs",async({page})=>{
+  const {calls,violations}=await setup(page);
+  const config={market:"KOSPI",code:"005930",startDate:"2023-10-20",endDate:"2026-10-20",initialCapital:10000000,maxHoldingDays:20,roundTripCostPct:0.2};
+  const row=(strategy,name,rank,history,current,trades)=>({
+    strategy,label:name,rank,selector_score:80-rank,
+    guide:{easy_name:name,professional_name:strategy,description:"합성 전략 설명",when_to_use:"합성 조건"},
+    historical_fit:{status:history,label:history==="WEAK"?"과거 근거 약함":"표본 부족",summary:"합성 과거 비교"},
+    historical_metrics:{trades,wins:15,losses:20,win_rate_pct:trades?42.86:null,average_net_return_pct:trades?-0.57:null,expectancy_pct:trades?-0.91:null,max_drawdown_pct:trades?-21.18:0},
+    signal_count:35,risk_blocked_signals:2,
+    current:{status:"WATCH",label:current,summary:"합성 현재 상태",score:60,passed:6,total:9,missing:3,risk_status:"REVIEW",unmet:[],reasons:[],
+      unmet_details:[{raw:"합성 부족 조건",label:"합성 부족 조건",detail:"조건 미충족",status:"FAIL",current_value:"6",required_value:"9"}]},
+    recent_trades:[]
+  });
+  const current=row("PULLBACK","현재 우선 눌림목",1,"INSUFFICIENT","조건 대기",0);
+  const best=row("BREAKOUT","과거 비교 돌파",2,"WEAK","관망",35);
+  const result={version:"fixture",code:config.code,market:config.market,period:{start:config.startDate,end:config.endDate},as_of_date:config.endDate,market_regime:"RANGE",
+    recommendation:{strategy:current.strategy,strategy_easy_name:current.guide.easy_name,strategy_label:current.label,
+      action:"WAIT",action_label:"관망",headline:"현재 조건 대기",reason:"현재 조건 부족",strategy_description:"긴 전략 설명은 기본 화면에 노출하지 않습니다.",
+      strategy_when_to_use:"조건 확인 후",historical_best_strategy:best.strategy,historical_best_easy_name:best.guide.easy_name,
+      change_conditions:[],change_condition_details:[],user_action:{user_task:"다음 확정 일봉 확인",title:"재확인",detail:"합성 사용자 조치"},recheck_label:"다음 분석",guardrail:"가상 검증 · 실제 주문 없음"},
+    strategies:[current,best],methodology:{entry:"다음 거래일 시가"},data_window:{requested_start:config.startDate,requested_end:config.endDate,first_stock_date:"2023-10-23",last_stock_date:config.endDate,stock_rows:700,index_rows:700},
+    warnings:["합성 자료 범위 주의"]};
+  const signature=[config.market,config.code,config.startDate,config.endDate,config.initialCapital,config.maxHoldingDays,config.roundTripCostPct].join("|");
+  await page.evaluate(({config,result,signature})=>{
+    sessionStorage.setItem("stockscope-multi-strategy-result:"+signature,JSON.stringify({version:1,signature,config,result,completedAt:Date.now()}));
+    sessionStorage.setItem("stockscope-multi-strategy-latest:"+config.market+":"+config.code,signature);
+  },{config,result,signature});
+  await page.getByRole("button",{name:"종목 과거 성과",exact:true}).click();
+  const history=page.getByRole("region",{name:"과거 비교 핵심 성과"});
+  const decision=page.locator(".strategy-selector-hero");
+  await expect(history).toContainText("과거 비교 돌파");
+  await expect(history).toContainText("35건");
+  await expect(history).toContainText("42.86%");
+  await expect(history).toContainText("-0.57%");
+  await expect(history).toContainText("-21.18%");
+  await expect(history).not.toContainText("-0.91%");
+  await expect(decision.locator(".strategy-selector-main")).toContainText("현재 우선 눌림목");
+  await expect(decision.locator(".strategy-selector-decision")).toContainText("관망");
+  await expect(page.locator(".backtest-warning")).toContainText("합성 자료 범위 주의");
+  await expect(decision.getByText("긴 전략 설명은 기본 화면에 노출하지 않습니다.",{exact:true})).not.toBeVisible();
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1920,1440,1280,1024,768,390]){
+      await page.setViewportSize({width,height:900});
+      for(const target of [history,decision])
+        expect(await target.evaluate(el=>el.scrollWidth-el.clientWidth),theme+" "+width).toBeLessThanOrEqual(2);
+      expect(await history.evaluate((el)=>el.getBoundingClientRect().bottom<=document.querySelector(".strategy-selector-hero").getBoundingClientRect().top+1)).toBe(true);
+      await history.scrollIntoViewIfNeeded();
+      await page.screenshot({path:test.info().outputPath("ux-r04-backtest-"+theme+"-"+width+".png"),animations:"disabled"});
+    }
+  }
+  await decision.getByText("전략 설명 보기",{exact:true}).click();
+  await expect(decision.getByText("긴 전략 설명은 기본 화면에 노출하지 않습니다.",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"설정",exact:true}).click();
+  await page.getByLabel("종료일",{exact:true}).fill("2026-10-21");
+  await page.getByRole("button",{name:"결과",exact:true}).click();
+  await expect(page.getByText("입력 조건이 변경되었습니다. 아래는 이전 조건으로 완료된 결과입니다.",{exact:true})).toBeVisible();
+  await expect(history).toContainText("-0.57%");
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
