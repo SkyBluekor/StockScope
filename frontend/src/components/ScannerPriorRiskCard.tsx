@@ -8,11 +8,12 @@ type Props = {
   candidate: ScannerCandidate;
   snapshot: ScannerQuoteSnapshot;
   onOpenPriceTab?: () => void;
+  compact?: boolean;
 };
 
 /** Display-only: never promotes an old Scanner READY or initiates network calls. */
 export default function ScannerPriorRiskCard({
-  candidate, snapshot, onOpenPriceTab,
+  candidate, snapshot, onOpenPriceTab, compact = false,
 }: Props) {
   // A one-shot KIS quote must not look current indefinitely in an open tab.
   // Refresh the display clock only; never poll KIS or alter Risk/Scanner.
@@ -37,6 +38,8 @@ export default function ScannerPriorRiskCard({
         <strong>분석일 Risk 참고선 · {check.label}</strong>
         <small>분석일 {check.analysisDate ?? "미확인"} · Risk {check.originalRiskStatus ?? "미확인"}</small>
       </div>
+      {compact && warning && <p>{check.explanation}</p>}
+      <details open={compact ? undefined : true} className="scanner-r03-disclosure"><summary>위험 참고선 근거</summary>
       <p>{check.explanation}</p>
       <div className="scanner-prior-risk-facts">
         <span>기존 무효화 참고선 · {wonText(check.originalInvalidationReference)}</span>
@@ -64,6 +67,7 @@ export default function ScannerPriorRiskCard({
         <button type="button" onClick={onOpenPriceTab}>전략·가격에서 시세 확인 →</button>
       )}
       <small>실시간 위험 경고·손절 체결·보유 상태를 확인한 결과가 아니며, 기존 후보 순위도 변경하지 않아요.</small>
+      </details>
     </section>
   );
 }

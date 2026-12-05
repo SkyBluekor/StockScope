@@ -62,7 +62,7 @@ function fulfill(route,data,status=200) {
   return route.fulfill({status,contentType:"application/json",
     headers:{"cache-control":"no-store"},body:JSON.stringify(data)});
 }
-async function setup(page,{matched=false,additional=false,verifiedHistory=false}={}) {
+async function setup(page,{matched=false,additional=false,verifiedHistory=false,richList=false}={}) {
   const calls=[],violations=[],pageErrors=[];
   page.on("pageerror",error=>pageErrors.push(String(error)));
   page.on("console",msg=>{if(msg.type()==="error")pageErrors.push("console: "+msg.text());});
@@ -75,6 +75,13 @@ async function setup(page,{matched=false,additional=false,verifiedHistory=false}
     exit_counts:{stop:10,target1:15,time_exit:10,other:0},market_regime_summary:[],warnings:[],guardrail:"과거 결과는 미래 성과를 보장하지 않습니다."
   }} : priorStock]);
   if(additional){oldResult.more_candidates=[candidate("KOSDAQ","012345",previousDate,"가상 추가 후보")];oldResult.summary.shown_count=2;}
+  if(richList){
+    oldResult.candidates.push(...Array.from({length:4},(_,i)=>candidate("KOSPI",String(200000+i),previousDate,"가상 상단 후보 "+(i+2))));
+    oldResult.more_candidates=Array.from({length:10},(_,i)=>candidate("KOSDAQ",String(300000+i),previousDate,"가상 추가 후보 "+(i+1)));
+    oldResult.summary.shown_count=15;
+    oldResult.candidates[0].risk={status:"REVIEW",warning:true,warnings:["합성 중요 위험 경고"]};
+    oldResult.candidates[0].priority.strengths=["합성 긍정 근거 1","합성 긍정 근거 2","합성 상세 근거 3"];
+  }
   const newResult=scanner(nextDate,matched?[candidate("KOSPI","145720",nextDate,"가상 이전 후보"),otherStock]:[otherStock],recheck(matched));
   await page.route("**/*",route=>{
     const url=route.request().url();
@@ -941,6 +948,42 @@ test("UX-R02 aligned fallback market uses one concise date, progressive detail a
   await expect(market.getByRole("heading",{name:"거래대금 상위 종목"})).toBeVisible();
   await market.getByRole("button",{name:"종목 후보 찾기 전체",exact:true}).click();
   await expect(page.getByRole("region",{name:"시장 현황에서 선택한 탐색 범위"})).toContainText("ALL 후보 탐색");
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
+
+test("UX-R03 rich Scanner keeps risk and action visible, details progressive",async({page})=>{
+  const {calls,violations}=await setup(page,{richList:true,verifiedHistory:true});
+  const detail=page.locator(".scanner-selected-detail");
+  const decision=detail.getByRole("region",{name:"선택한 종목의 쉬운 판단"});
+  await expect(page.getByRole("region",{name:"종목 찾기 결과 요약"})).toContainText("반환 후보 15개");
+  await expect(decision).toContainText("6/9 조건 충족");
+  await expect(decision.getByText(/합성 중요 위험 경고/)).toBeVisible();
+  await expect(decision.getByText("현재 가격 미확인 · 지금 진입 판단 불가",{exact:true})).toBeVisible();
+  await expect(detail.locator(".stock-news-panel")).toHaveCount(0);
+  await expect(decision.getByRole("region",{name:"해외 금리 참고자료"})).not.toBeVisible();
+  await expect(detail.getByRole("button",{name:"전문 분석 보기 →",exact:true})).toBeVisible();
+  await expect(detail.getByRole("button",{name:"이 후보 최신 확정 일봉으로 다시 판단"})).toBeVisible();
+  const more=page.getByRole("button",{name:/그 외 후보 10개 보기/});
+  await more.click();
+  await expect(page.locator(".scanner-compare-row")).toHaveCount(15);
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1920,1440,1280,1024,768,390]){
+      await page.setViewportSize({width,height:900});
+      for(const locator of [detail,decision,page.locator(".scanner-compare-panel")])
+        expect(await locator.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+      await detail.scrollIntoViewIfNeeded();
+      await page.screenshot({path:test.info().outputPath("ux-r03-scanner-"+theme+"-"+width+".png"),animations:"disabled"});
+    }
+  }
+  await decision.getByText("해외 참고 자료 · 계산 미반영",{exact:true}).click();
+  await expect(decision.getByRole("region",{name:"해외 금리 참고자료"})).toBeVisible();
+  await detail.getByRole("tab",{name:"과거 검증",exact:true}).click();
+  await expect(detail.locator(".scanner-evidence-compact-metrics")).toContainText("-21.18%");
+  await detail.getByRole("tab",{name:"요약",exact:true}).click();
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
 });

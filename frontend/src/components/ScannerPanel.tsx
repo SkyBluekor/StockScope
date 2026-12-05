@@ -49,7 +49,7 @@ import useScannerQuote from "./useScannerQuote";
 import { asOfPriorityLabel } from "./scannerQuoteTruth";
 import { marketScopeSwitchAllowed, type MarketScanRequest } from "../services/investmentNavigation";
 import { scannerOriginEvidence, type ScannerOriginEvidence } from "../services/scannerOrigin";
-import { beginnerCandidatePresentation, simpleConditionStatus } from "./scannerDecisionPresentation";
+import { beginnerCandidatePresentation, simpleConditionStatus, compactCandidateStatus } from "./scannerDecisionPresentation";
 import { scannerCandidateEvidence, scannerTieSummary } from "./scannerCandidateEvidence";
 import {
   scannerRecheckFilterDescription,
@@ -346,7 +346,6 @@ function CandidateCompareRow({
 }) {
   const tone = candidateTone(candidate);
   const key = candidateKey(candidate);
-  const view = beginnerCandidatePresentation(candidate);
   const evidenceView = scannerCandidateEvidence(candidate, rank - 1);
   const watchBusy = actionBusyKey === "watch:" + key;
   const heldBusy = actionBusyKey === "held:" + key;
@@ -369,11 +368,8 @@ function CandidateCompareRow({
         </span>
         <span className="scanner-compare-judgement">
           <strong>{candidate.conditions.passed}/{candidate.conditions.total} 충족</strong>
+          <span className="scanner-r03-row-state">{compactCandidateStatus(candidate)}</span>
           <small className="scanner-s29-metric">{evidenceView.riskLabel}</small>
-          <small className="scanner-s29-history">{evidenceView.historicalLabel}</small>
-          <span className="scanner-ux2-row-next">
-            <span>{view.nextActionLabel}</span>
-          </span>
           {aiStatusLabel && aiStatusLabel !== "AI 검토 미제공"
             && aiStatusLabel !== "AI 검토 미실행"
             && aiStatusLabel !== "AI 검토 꺼짐"
@@ -419,6 +415,9 @@ function CandidateDetail({
   storedReviewError,
   onRefreshReviews,
   onAnalyze,
+  onRecheck,
+  onAddWatch,
+  actionBusy,
   onPrepareEvidence,
   evidenceBusy,
   evidenceOpen,
@@ -439,6 +438,9 @@ function CandidateDetail({
   storedReviewError: string | null;
   onRefreshReviews: () => void;
   onAnalyze: () => void;
+  onRecheck: () => void;
+  onAddWatch: () => void;
+  actionBusy: boolean;
   onPrepareEvidence: () => void;
   evidenceBusy: boolean;
   evidenceOpen: boolean;
@@ -485,7 +487,6 @@ function CandidateDetail({
           </div>
           <div className="scanner-selected-tags">
             <span className={`scanner-state-badge ${tone}`}>분석일 · {simpleConditionStatus(candidate)}</span>
-            <span className="scanner-s30-current-unchecked">현재 진입 판단 별도 · 새 시세·전략 재검증 필요</span>
             <span>{candidate.strategy_easy_name}</span>
 
           </div>
@@ -520,6 +521,20 @@ function CandidateDetail({
         aria-labelledby={"scanner-tab-" + activeTab} tabIndex={0}>
         {activeTab === "summary" && (
           <div className="scanner-ux3-summary">
+            <div className="scanner-ux3-prices scanner-r03-metrics">
+              <div><small>분석 당시 종가</small><strong>{priceText(candidate.current_price)}</strong></div>
+              <div><small>{strategyPriceLabel(candidate)}</small><strong>{interestPriceText(candidate)}</strong></div>
+            </div>
+            <ScannerDecisionSummary
+              key={candidate.market + ":" + candidate.code + ":" + candidate.data_date}
+              candidate={candidate}
+              quoteSnapshot={quoteSnapshot}
+              onOpenPriceTab={() => setActiveTab("strategy")}
+            />
+            <div className="scanner-r03-reference-links">
+              <button type="button" onClick={() => setActiveTab("history")}><small>과거 검증</small><strong>{evidenceAssessmentLabel(candidate)} ›</strong></button>
+              <button type="button" onClick={() => setActiveTab("ai")}><small>AI 보조 검토</small><strong>{storedReviewLoading ? "AI 기록 확인 중" : storedReviewError ? "AI 기록 확인 실패" : aiTruth.label} ›</strong></button>
+            </div>
             <ScannerPositionBoundaryCard
               candidate={candidate}
               result={result}
@@ -528,22 +543,6 @@ function CandidateDetail({
               holdingsReady={holdingsReady}
               onOpenHoldings={onOpenHoldings}
             />
-            <ScannerDecisionSummary
-              key={candidate.market + ":" + candidate.code + ":" + candidate.data_date}
-              candidate={candidate}
-              quoteSnapshot={quoteSnapshot}
-              onOpenPriceTab={() => setActiveTab("strategy")}
-            />
-            <div className="scanner-ux3-statuses">
-              <div><small>AI 보조 검토</small><strong>{storedReviewLoading ? "AI 기록 확인 중" : storedReviewError ? "AI 기록 확인 실패" : aiTruth.label}</strong></div>
-              <div><small>과거 검증</small><strong>{historicalReviewStatus(candidate)}</strong></div>
-            </div>
-            <div className="scanner-ux3-prices">
-              <div><small>분석 당시 종가</small><strong>{priceText(candidate.current_price)}</strong></div>
-              <div><small>전략 참고 가격</small><strong>{interestPriceText(candidate)}</strong></div>
-            </div>
-            <StockNewsPanel key={candidateKey(candidate) + "-preview"} code={candidate.code}
-              market={candidate.market} companyLabel={candidate.name} variant="summary" />
           </div>
         )}
         {activeTab === "strategy" && (
@@ -784,11 +783,13 @@ function CandidateDetail({
           <button type="button" className="scanner-ux5-primary-action" onClick={onAnalyze}>
             전문 분석 보기 →
           </button>
-          {holdingsReady && (isWatched || isHeld) && onOpenHoldings && (
+          {holdingsReady && !isWatched && <button type="button" className="scanner-ux5-secondary-action" disabled={actionBusy} onClick={onAddWatch}>관심 등록</button>}
+          {holdingsReady && isWatched && onOpenHoldings && (
             <button type="button" className="scanner-ux5-secondary-action" onClick={onOpenHoldings}>
               내 종목 관리 →
             </button>
           )}
+          <button type="button" className="scanner-ux5-secondary-action scanner-r03-recheck" disabled={evidenceBusy} onClick={onRecheck}>이 후보 최신 확정 일봉으로 다시 판단</button>
         </div>
       </footer>
 
@@ -1724,7 +1725,7 @@ export default function ScannerPanel({
       <section className="scanner-hero ux13-scanner-header">
         <div>
           <h1>살펴볼 종목 찾기</h1>
-          <p>최근 거래일에 확인된 자료로 살펴볼 종목을 찾습니다.</p>
+          
         </div>
       </section>
 
@@ -1747,7 +1748,7 @@ export default function ScannerPanel({
       <section className="scanner-control-card">
         <div>
           <strong>시장 선택</strong>
-          <p>일반 주식을 중심으로 찾으며 일부 특수 상품은 기본 검색에서 제외합니다.</p>
+          
         </div>
         <div className="scanner-market-tabs" role="group" aria-label="검색 시장 선택">
           {(["ALL", "KOSPI", "KOSDAQ"] as MarketScope[]).map((value) => (
@@ -1761,7 +1762,7 @@ export default function ScannerPanel({
             {dataPlanBusy ? "시장 데이터 확인 중..." : evidenceJobStage ? "3년 검증 데이터 준비 중..." : jobBusy && String(job?.stage || "").startsWith("scanner_prepare") ? "최신 시세 확인 중..." : jobBusy ? "후보 찾는 중..." : result ? "후보 다시 찾기" : "후보 찾기"}
           </button>
           {result && !busy && (
-            <span className="scanner-recheck-note">기존 분석은 새 결과가 준비될 때까지 유지합니다. 같은 확정 일봉의 저장 결과를 재사용할 수 있어요.</span>
+            <span className="scanner-recheck-note">새 결과 완료까지 기존 결과 유지</span>
           )}
           {jobBusy && <button type="button" className="scanner-cancel-button" onClick={() => void cancel()}>중지</button>}
         </div>
@@ -1778,7 +1779,7 @@ export default function ScannerPanel({
             <option value="MEDIUM">중기</option>
             <option value="LONG">장기 · V4 미지원</option>
           </select>
-          <small>로컬 AI 입력 검토용 선택이며 기존 전략·순위·위험 판단은 그대로예요. 실제 기간별 수치 정책은 미승인 상태예요.</small>
+          <small>AI 입력용 · 기간별 수치 정책 미승인</small>
           {result?.horizon_context && (
             <small className="scanner-horizon-captured">
               저장된 분석의 선택 기간: {horizonChoiceLabel(result.horizon_context.intent)}
@@ -2084,19 +2085,7 @@ export default function ScannerPanel({
               <strong>반환 후보 <b>{allCandidates.length}개</b></strong>
               <span className="scanner-result-count-breakdown">상단 {result.candidates.length}개 · 추가 {result.more_candidates.length}개</span>
               {preparationItems.length > 0 && <small className="scanner-ux2-result-alert">일부 시장 자료 부족 · 제한된 탐색 결과</small>}
-              <small className="scanner-ux3-global-ai-state">
-                {jobBusy ? "이전 기본 분석 결과 · 새 스캔 진행 중" : "기본 분석 완료"}
-                {" · "}
-                {selectedCandidate
-                  ? storedReviewLoading ? "AI 기록 확인 중"
-                    : storedReviewError ? "AI 기록 확인 실패"
-                    : scannerAiReviewStatus({
-                        candidate: selectedCandidate, result, enabled: aiReviewEnabled,
-                        available: aiReviewAvailable, featureStatus: aiReviewFeatureStatus,
-                        review: reviewFor(selectedCandidate, selectedRank - 1),
-                      }).label
-                  : "AI 검토 대상 없음"}
-              </small>
+              <small className="scanner-ux3-global-ai-state">{jobBusy ? "이전 결과 · 새 분석 중" : "기본 분석 완료"}</small>
               <span>{analysisDataDate ? formatDate(analysisDataDate) + " 확정 일봉" : "분석 기준일 확인 필요"}</span>
               {analysisDateMismatch && <small className="scanner-ux2-result-alert">시장별 기준일이 달라요.</small>}
               {restoredFromSession && <small>이전 분석을 불러왔어요.</small>}
@@ -2106,27 +2095,6 @@ export default function ScannerPanel({
               <span>{marketText}</span>
             </div>
             <div className="scanner-ux2-result-actions">
-              {selectedCandidate && (
-                <button type="button"
-                  className="scanner-freshness-check-button"
-                  disabled={busy}
-                  onClick={() => void runScanner(true, false, null, {
-                    market: selectedCandidate.market,
-                    code: selectedCandidate.code,
-                    name: selectedCandidate.name,
-                    source_data_date: selectedCandidate.data_date,
-                    source_action: selectedCandidate.action,
-                    source_strategy: selectedCandidate.strategy,
-                    source_input_fingerprint_id: result.input_fingerprint?.id ?? null,
-                    source_policy_id: result.strategy_selection_policy?.policy_id ?? null,
-                    source_policy_hash: result.strategy_selection_policy?.policy_hash ?? null,
-                    source_capture_id: result.prospective_capture?.canonical_capture_id
-                      || result.prospective_capture?.capture_id || null,
-                  })}
-                >
-                  이 후보 최신 확정 일봉으로 다시 판단
-                </button>
-              )}
               {needsFreshnessCheck && (
                 <button type="button" className="scanner-freshness-check-button" onClick={() => void runScanner(false)} disabled={busy}>
                   최신 확정 시세 확인
@@ -2297,15 +2265,14 @@ export default function ScannerPanel({
               <section className="scanner-compare-panel">
                 <header className="scanner-compare-head">
                   <div>
-                    <span>후보 목록</span>
-                    <strong>분석일 기준 후보 {result.candidates.length}개</strong>
+                    <strong>검토 목록</strong>
                     <small className="scanner-ux5-count">
-                      전체 {result.candidates.length + result.more_candidates.length}개 후보 · 동률 포함 첫 화면 {displayLayout.visibleFeaturedCount}개
+                      상단 표시 {displayLayout.visibleFeaturedCount}개 · 동률 포함
                     </small>
                   </div>
-                  <small>분석일 기준 검토 순서 · 예상 수익률 순위 아님</small>
+                  <small>검토 순서 · 수익률 순위 아님</small>
                 </header>
-                <p className="scanner-s29-list-note" role="status">{scannerTieSummary(allCandidates)}</p>
+                {allCandidates[0]?.priority?.strict_rank === false && <p className="scanner-s29-list-note" role="status">{scannerTieSummary(allCandidates)}</p>}
                 {displayLayout.expandedToKeepTieTogether && (
                   <p className="scanner-s30-extension-note">
                     원래 우선 후보 {displayLayout.originalFeaturedCount}개에 속한 동률 후보를 함께 보여줘요.
@@ -2313,7 +2280,7 @@ export default function ScannerPanel({
                   </p>
                 )}
                 <div className="scanner-compare-labels" aria-hidden="true">
-                  <span>순서</span><span>종목</span><span>분석 당시 조건 · 참고 손익비</span><span>내 종목</span>
+                  <span>순서</span><span>종목</span><span>당시 조건 · 위험</span><span>내 종목</span>
                 </div>
                 <div className={"scanner-compare-list" + (revealJobId && job?.job_id === revealJobId ? " scanner-motion-reveal" : "")}>
                   {displayLayout.featured.map((group) => (
@@ -2444,6 +2411,20 @@ export default function ScannerPanel({
                   storedReviewError={storedReviewError}
                   onRefreshReviews={() => setReviewRefresh(value => value + 1)}
                   onAnalyze={() => analyzeCandidate(selectedCandidate)}
+                  onAddWatch={() => void addCandidateToWatch(selectedCandidate)}
+                  actionBusy={Boolean(holdingActionBusyKey)}
+                  onRecheck={() => void runScanner(true, false, null, {
+                    market: selectedCandidate.market,
+                    code: selectedCandidate.code,
+                    name: selectedCandidate.name,
+                    source_data_date: selectedCandidate.data_date,
+                    source_action: selectedCandidate.action,
+                    source_strategy: selectedCandidate.strategy,
+                    source_input_fingerprint_id: result.input_fingerprint?.id ?? null,
+                    source_policy_id: result.strategy_selection_policy?.policy_id ?? null,
+                    source_policy_hash: result.strategy_selection_policy?.policy_hash ?? null,
+                    source_capture_id: result.prospective_capture?.canonical_capture_id || result.prospective_capture?.capture_id || null,
+                  })}
                   onPrepareEvidence={() => void prepareCandidateEvidence(selectedCandidate)}
                   evidenceBusy={busy}
                   evidenceOpen={expandedEvidenceIds.includes(evidenceKey(selectedCandidate))}

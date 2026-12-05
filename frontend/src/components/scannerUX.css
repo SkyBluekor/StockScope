@@ -1072,3 +1072,72 @@
     gap: 8px;
   }
 }
+
+
+/* UX-R03 — decision-first layout, independent of the browser width. */
+.scanner-workspace .scanner-decision-workspace{container-type:inline-size;display:block}
+.scanner-workspace .scanner-decision-workspace>.scanner-compare-panel,
+.scanner-workspace .scanner-decision-workspace>.scanner-ux3-detail-shell{min-width:0}
+.scanner-workspace .scanner-ux3-detail-shell{margin-top:14px;position:static!important}
+.scanner-workspace .scanner-selected-detail{container-type:inline-size;gap:12px;padding:16px;min-width:0}
+.scanner-workspace .scanner-selected-head{display:flex;flex-wrap:wrap;gap:8px 12px}
+.scanner-workspace .scanner-selected-head>div:first-child{min-width:0;flex:1 1 180px}
+.scanner-workspace .scanner-ux2-detail-date{flex:0 1 auto;text-align:left}
+.scanner-workspace .scanner-stock-line h3{word-break:keep-all;overflow-wrap:anywhere}
+.scanner-workspace .scanner-selected-tags{flex-wrap:wrap}
+.scanner-workspace .scanner-ux3-summary{gap:10px}
+.scanner-workspace .scanner-r03-metrics{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.scanner-r03-metrics small{font-size:13px}
+.scanner-r03-metrics strong{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.scanner-r03-decision{display:grid;grid-template-columns:minmax(0,1fr);gap:10px;min-width:0}
+.scanner-r03-verdict{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;align-items:baseline;padding:8px 0;border-top:1px solid var(--line-soft)}
+.scanner-r03-verdict small{grid-column:1/-1;color:var(--text-subtle);font-size:13px}
+.scanner-r03-verdict>strong{font-size:20px;word-break:keep-all;overflow-wrap:anywhere}
+.scanner-r03-condition-count{font-size:14px;font-weight:700;font-variant-numeric:tabular-nums}
+.scanner-r03-decision .scanner-s30-quote-hold{display:grid;gap:5px;padding:9px 10px;word-break:keep-all;overflow-wrap:anywhere}
+.scanner-r03-decision .scanner-s30-quote-hold strong{font-size:14px}
+.scanner-r03-text-action{width:fit-content;border:0;background:transparent;color:var(--primary);font:inherit;font-weight:700;cursor:pointer;text-align:left;padding:5px 0}
+.scanner-r03-key-reasons{display:grid;gap:5px;min-width:0;padding:8px 0;border-bottom:1px solid var(--line-soft)}
+.scanner-r03-key-reasons>strong{font-size:14px}
+.scanner-r03-key-reasons p{margin:0;font-size:13px;line-height:1.5;word-break:keep-all;overflow-wrap:anywhere}
+.scanner-r03-risk{color:var(--text);border-left:2px solid var(--warning);padding-left:8px}
+.scanner-r03-disclosure{min-width:0;border-top:1px solid var(--line-soft);padding-top:7px;color:var(--text-subtle);font-size:13px;line-height:1.5}
+.scanner-r03-disclosure>summary{cursor:pointer;font-weight:650;padding:4px 0;word-break:keep-all}
+.scanner-r03-disclosure p{margin:6px 0;overflow-wrap:anywhere}
+.scanner-workspace .scanner-position-boundary,.scanner-workspace .scanner-prior-risk{min-width:0;box-shadow:none;border-radius:0;padding:9px 0;border:0;border-top:1px solid var(--line-soft);background:transparent}
+.scanner-workspace .scanner-prior-risk-breach{border-left:3px solid var(--danger);padding-left:9px}
+.scanner-r03-reference-links{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.scanner-r03-reference-links button{text-align:left;min-width:0;border:1px solid var(--line);background:transparent;color:var(--text);padding:9px;font:inherit;cursor:pointer;overflow-wrap:anywhere}
+.scanner-r03-reference-links small,.scanner-r03-reference-links strong{display:block;line-height:1.4}
+.scanner-r03-reference-links small{color:var(--text-subtle);font-size:12px}
+.scanner-r03-reference-links strong{font-size:13px;margin-top:3px}
+.scanner-workspace .scanner-r03-recheck{grid-column:1/-1}
+.scanner-workspace .scanner-compare-panel{container-type:inline-size}
+.scanner-workspace .scanner-compare-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(86px,108px);gap:0;min-width:0}
+.scanner-workspace .scanner-ux-row-select{display:grid;grid-template-columns:24px minmax(0,1fr) minmax(0,1.1fr) 10px;grid-template-areas:none;gap:8px;min-width:0;min-height:64px;padding:9px 8px 9px 11px}
+.scanner-workspace .scanner-ux-row-select>*{grid-area:auto;min-width:0}
+.scanner-workspace .scanner-compare-stock strong,.scanner-workspace .scanner-compare-judgement>strong{font-size:14px;word-break:keep-all;overflow-wrap:anywhere}
+.scanner-workspace .scanner-compare-judgement .scanner-s29-metric{font-size:12px;word-break:keep-all;overflow-wrap:anywhere}
+.scanner-r03-row-state{font-size:13px;font-weight:650;word-break:keep-all;overflow-wrap:anywhere}
+.scanner-workspace .scanner-compare-manage{width:auto;min-width:0;padding:7px 9px 7px 0;grid-area:auto}
+.scanner-workspace .scanner-compare-labels{grid-template-columns:24px minmax(0,1fr) minmax(0,1.1fr) 108px;gap:8px}
+.scanner-workspace .scanner-compare-panel .scanner-s30-group-heading{min-width:0;overflow-wrap:anywhere}
+.scanner-workspace :is(button,summary):focus-visible{outline:2px solid var(--accent-primary);outline-offset:2px}
+@media(min-width:1280px){
+  .scanner-workspace .scanner-decision-workspace{display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,.9fr);align-items:start}
+  .scanner-workspace .scanner-ux3-detail-shell{margin-top:0}
+}
+@container(max-width:480px){
+  .scanner-workspace .scanner-compare-row{grid-template-columns:minmax(0,1fr)}
+  .scanner-workspace .scanner-compare-labels{display:none}
+  .scanner-workspace .scanner-ux-row-select{grid-template-columns:22px minmax(0,1fr) 12px;grid-template-areas:"rank stock arrow" "rank judgement arrow";gap:5px 9px}
+  .scanner-workspace .scanner-ux-row-select .scanner-compare-rank{grid-area:rank}
+  .scanner-workspace .scanner-ux-row-select .scanner-compare-stock{grid-area:stock}
+  .scanner-workspace .scanner-ux-row-select .scanner-compare-judgement{grid-area:judgement}
+  .scanner-workspace .scanner-ux-row-select .scanner-compare-arrow{grid-area:arrow}
+  .scanner-workspace .scanner-compare-manage{display:flex;flex-wrap:wrap;justify-content:flex-start;padding:0 10px 9px 42px;gap:6px}
+}
+@container(max-width:340px){
+  .scanner-r03-verdict,.scanner-r03-reference-links,.scanner-workspace .scanner-r03-metrics{grid-template-columns:minmax(0,1fr)}
+  .scanner-ux3-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
