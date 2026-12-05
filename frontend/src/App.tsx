@@ -1113,25 +1113,17 @@ const strategyName: Record<string, string> = {
               holdingReference={matchingHoldingReference(holdingReference, stockMarket, stockCode)}
               onBackToScanner={() => navigateApp("scanner")}
               onOpenHoldings={openHoldingsForStock}
-            >
-            {stock && (
-              <div className="strategy-test">
-                <div className="strategy-test-head">
-                  <div>
-                    <h3>분석 세부 설정</h3>
-                    <p>가상 참고가격과 보유 시나리오를 조정합니다. 실행은 기본 분석 영역에서 한 번만 합니다.</p>
-                  </div>
-                </div>
-
+              scenarioSettings={stock && (
                 <details className="stock-reference-scenario">
                   <summary>
                     <span>
                       <strong>가상 분석 조건</strong>
-                      <small>선택 · 공식 확정 일봉 분석을 덮어쓰지 않습니다. 실제 보유 수량·평균단가와 원장을 변경하지 않습니다.</small>
+                      <small>선택 · 참고가격·보유 상태 가정</small>
                     </span>
                     <b>펼치기</b>
                   </summary>
                   <div className="stock-reference-scenario-body">
+                    <p className="stock-analysis-scenario-guardrail">공식 확정 일봉 분석을 덮어쓰지 않습니다. 실제 보유 수량·평균단가와 원장을 변경하지 않습니다. 실행은 기본 분석 영역에서 한 번만 합니다.</p>
                 <div className="reference-price-editor">
                   <div className="reference-copy">
                     <strong>현재 참고가격 입력 <span>선택</span></strong>
@@ -1311,7 +1303,10 @@ const strategyName: Record<string, string> = {
                 </div>
                   </div>
                 </details>
-
+              )}
+            >
+            {stock && strategyAnalysis && (
+              <div className="strategy-test">
                 {strategyAnalysis && (
                   <>
                     <AnalysisHub
