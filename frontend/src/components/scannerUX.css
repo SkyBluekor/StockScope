@@ -1081,7 +1081,7 @@
 .scanner-workspace .scanner-decision-workspace>.scanner-ux3-detail-shell{min-width:0}
 .scanner-workspace .scanner-ux3-detail-shell{margin-top:14px;position:static!important}
 .scanner-workspace .scanner-selected-detail{container-type:inline-size;gap:12px;padding:16px;min-width:0}
-.scanner-workspace .scanner-selected-head{display:flex;flex-wrap:wrap;gap:8px 12px}
+.scanner-workspace .scanner-selected-head{display:flex;flex-direction:row;flex-wrap:wrap;gap:8px 12px;align-items:flex-start}
 .scanner-workspace .scanner-selected-head>div:first-child{min-width:0;flex:1 1 180px}
 .scanner-workspace .scanner-ux2-detail-date{flex:0 1 auto;text-align:left}
 .scanner-workspace .scanner-stock-line h3{word-break:keep-all;overflow-wrap:anywhere}
@@ -1114,13 +1114,17 @@
 .scanner-r03-reference-links strong{font-size:13px;margin-top:3px}
 .scanner-workspace .scanner-r03-recheck{grid-column:1/-1}
 .scanner-workspace .scanner-compare-panel{container-type:inline-size}
-.scanner-workspace .scanner-compare-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(86px,108px);gap:0;min-width:0}
+.scanner-workspace .scanner-compare-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(86px,108px);grid-template-areas:none;gap:0;min-width:0;align-items:center}
 .scanner-workspace .scanner-ux-row-select{display:grid;grid-template-columns:24px minmax(0,1fr) minmax(0,1.1fr) 10px;grid-template-areas:none;gap:8px;min-width:0;min-height:64px;padding:9px 8px 9px 11px}
-.scanner-workspace .scanner-ux-row-select>*{grid-area:auto;min-width:0}
+.scanner-workspace .scanner-ux-row-select .scanner-compare-rank,
+.scanner-workspace .scanner-ux-row-select .scanner-compare-stock,
+.scanner-workspace .scanner-ux-row-select .scanner-compare-judgement,
+.scanner-workspace .scanner-ux-row-select .scanner-compare-arrow{grid-area:auto;min-width:0;align-self:center}
 .scanner-workspace .scanner-compare-stock strong,.scanner-workspace .scanner-compare-judgement>strong{font-size:14px;word-break:keep-all;overflow-wrap:anywhere}
 .scanner-workspace .scanner-compare-judgement .scanner-s29-metric{font-size:12px;word-break:keep-all;overflow-wrap:anywhere}
 .scanner-r03-row-state{font-size:13px;font-weight:650;word-break:keep-all;overflow-wrap:anywhere}
-.scanner-workspace .scanner-compare-manage{width:auto;min-width:0;padding:7px 9px 7px 0;grid-area:auto}
+.scanner-workspace .scanner-compare-manage{display:grid;grid-template-columns:minmax(0,1fr);width:auto;min-width:0;max-width:100%;padding:7px 9px 7px 0;grid-area:auto;align-self:center;margin:0}
+.scanner-workspace .scanner-compare-manage button{width:100%;min-width:0;white-space:normal;word-break:keep-all;overflow-wrap:anywhere}
 .scanner-workspace .scanner-compare-labels{grid-template-columns:24px minmax(0,1fr) minmax(0,1.1fr) 108px;gap:8px}
 .scanner-workspace .scanner-compare-panel .scanner-s30-group-heading{min-width:0;overflow-wrap:anywhere}
 .scanner-workspace :is(button,summary):focus-visible{outline:2px solid var(--accent-primary);outline-offset:2px}
@@ -1137,8 +1141,11 @@
   .scanner-workspace .scanner-ux-row-select .scanner-compare-judgement{grid-area:judgement}
   .scanner-workspace .scanner-ux-row-select .scanner-compare-arrow{grid-area:arrow}
   .scanner-workspace .scanner-compare-manage{display:flex;flex-wrap:wrap;justify-content:flex-start;padding:0 10px 9px 42px;gap:6px}
+  .scanner-workspace .scanner-compare-manage button{width:auto;flex:0 1 auto;min-height:32px}
 }
 @container(max-width:340px){
   .scanner-r03-verdict,.scanner-r03-reference-links,.scanner-workspace .scanner-r03-metrics{grid-template-columns:minmax(0,1fr)}
+  .scanner-workspace .scanner-selected-head{flex-direction:column}
+  .scanner-workspace .scanner-selected-head>div:first-child{flex:0 1 auto}
   .scanner-ux3-tabs{grid-template-columns:repeat(3,minmax(0,1fr))}
 }

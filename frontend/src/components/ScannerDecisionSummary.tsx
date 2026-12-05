@@ -115,14 +115,14 @@ export default function ScannerDecisionSummary({ candidate, quoteSnapshot, onOpe
         <p>{view.why}</p>
         {view.missingCount > 0 && <div className="scanner-ux4-missing" aria-label="미충족 전략 조건">
           <strong>미충족 조건 · {view.missingCount}개</strong>
-          {view.missingConditions.length ? <ul>{view.missingConditions.map((condition,index)=><li key={condition.label+index}>
+          {view.missingConditions.length ? <ul>{view.missingConditions.map((condition, index)=><li key={condition.label+index}>
             <b>{condition.label}</b><span>{condition.current && <small>현재: {condition.current}</small>}{condition.required && <small>필요: {condition.required}</small>}</span>{condition.detail && <p>{condition.detail}</p>}
           </li>)}</ul> : <p>부족한 조건 {view.missingCount}개는 확인됐지만 상세 항목이 제공되지 않았어요. 전략·가격 탭에서 근거를 확인하세요.</p>}
           {view.missingConditions.length > 0 && view.missingConditions.length < view.missingCount && <small>전체 미충족 조건 중 제공된 대표 항목만 표시했어요.</small>}
         </div>}
         {(candidate.priority?.strengths ?? []).length > 2 && <ul>{candidate.priority!.strengths.slice(2).map((item,index)=><li key={index}>{item}</li>)}</ul>}
         <p>{view.caution}</p>
-        <p>{keepAsOfNextStep ? view.next : quote.nextStep}</p>
+        <p className="scanner-ux5-next">{keepAsOfNextStep ? view.next : quote.nextStep}</p>
         <p>현재 전략·위험: 재검증 전 · 분석일 후보 순위는 변경되지 않았어요.</p>
       </details>
       <details className="scanner-r03-disclosure">

@@ -8,13 +8,13 @@ def test_candidate_rows_are_compact_without_losing_actions_or_detail() -> None:
     panel = (ROOT / "ScannerPanel.tsx").read_text(encoding="utf-8")
     css = (ROOT / "scannerUX.css").read_text(encoding="utf-8")
     assert '<strong>{candidate.conditions.passed}/{candidate.conditions.total} 충족</strong>' in panel
-    assert '<span>{view.nextActionLabel}</span>' in panel
+    assert '<span className="scanner-r03-row-state">{compactCandidateStatus(candidate)}</span>' in panel
     assert 'aiStatusLabel !== "AI 검토 미제공"' in panel
     assert 'aiStatusLabel !== "AI 검토 미실행"' in panel
     assert 'onAddWatch={() => void addCandidateToWatch(candidate)}' in panel
     assert 'onRegisterHeld={() => openHoldingRegistration(candidate)}' in panel
-    assert "전체 {result.candidates.length + result.more_candidates.length}개 후보" in panel
-    assert 'grid-template-columns: 24px minmax(74px, .9fr) minmax(125px, 1.8fr) 108px' in css
+    assert "반환 후보 <b>{allCandidates.length}개</b>" in panel
+    assert 'grid-template-columns:24px minmax(0,1fr) minmax(0,1.1fr) 108px' in css
 
 
 def test_collapsing_more_candidates_does_not_reset_selection() -> None:
@@ -48,13 +48,14 @@ def test_summary_prioritizes_main_decision_and_single_next_step() -> None:
     summary = (ROOT / "ScannerDecisionSummary.tsx").read_text(encoding="utf-8")
     panel = (ROOT / "ScannerPanel.tsx").read_text(encoding="utf-8")
     assert 'className="scanner-ux5-next"' in summary
-    assert 'className="scanner-ux5-caution"' in summary
+    assert 'className="scanner-r03-risk"' in summary
     assert 'view.missingConditions.map((condition, index)' in summary
-    assert 'candidate.risk.warning || view.asOfPrice.state === "OUT_OF_RANGE"' in summary
-    assert "조건 현황" in summary
-    assert 'variant="summary"' in panel
-    assert '<div className="scanner-ux3-statuses">' in panel
-    assert 'className="scanner-ux3-prices"' in panel
+    assert 'keepAsOfNextStep || view.asOfPrice.state !== "IN_RANGE"' in summary
+    assert "scanner-r03-condition-count" in summary
+    assert 'variant="summary"' not in panel
+    assert 'activeTab === "news"' in panel and 'variant="compact"' in panel
+    assert '<div className="scanner-r03-reference-links">' in panel
+    assert 'className="scanner-ux3-prices scanner-r03-metrics"' in panel
     assert "scanner-ux3-guide" not in panel
     assert 'className="scanner-ux-decision-facts scanner-ux2-facts"' not in summary
 

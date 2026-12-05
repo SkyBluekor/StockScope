@@ -304,7 +304,7 @@ test("G2-04 analysis/history tabs preserve current Scanner selection and rerun o
 test("P4 Horizon selector keeps the original Scanner control grid readable at desktop and mobile sizes",async({page})=>{
   const {calls,violations,pageErrors}=await setup(page,{matched:true});
   const card=page.locator(".scanner-control-card");
-  const intro=card.locator(":scope > div:first-child p");
+  const intro=card.locator(":scope > div:first-child");
   const market=card.locator(".scanner-market-tabs");
   const actions=card.locator(".scanner-control-actions");
   const horizon=card.locator(".scanner-horizon-control");
@@ -323,7 +323,7 @@ test("P4 Horizon selector keeps the original Scanner control grid readable at de
       actions.boundingBox(),horizon.boundingBox(),
     ]);
     expect(cardBox?.height, "Scanner control card must not become a towering grid at "+width).toBeLessThan(maxHeight);
-    expect(introBox?.width, "Market description must not collapse into one-character lines at "+width).toBeGreaterThan(minIntroWidth);
+    expect(introBox?.width, "Market control label area must not collapse at "+width).toBeGreaterThan(minIntroWidth);
     expect(horizonBox.y, "Horizon must sit below the first row at "+width).toBeGreaterThan(actionsBox.y);
     expect(horizonBox.y, "Horizon must sit below the market row at "+width).toBeGreaterThan(marketBox.y);
     expect(horizonBox.width, "Horizon must span the control card width at "+width).toBeGreaterThan(cardBox.width*0.75);
@@ -974,7 +974,17 @@ test("UX-R03 rich Scanner keeps risk and action visible, details progressive",as
     for(const width of [1920,1440,1280,1024,768,390]){
       await page.setViewportSize({width,height:900});
       for(const locator of [detail,decision,page.locator(".scanner-compare-panel")])
-        expect(await locator.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+        expect(await locator.evaluate(el=>el.scrollWidth-el.clientWidth),width+" "+await locator.evaluate(el=>el.className)).toBeLessThanOrEqual(2);
+      for(const row of await page.locator(".scanner-compare-row").all()){
+        const bounds=await row.boundingBox();
+        for(const button of await row.getByRole("button").all()){
+          const box=await button.boundingBox();
+          expect(box.x,"button left "+width).toBeGreaterThanOrEqual(bounds.x-1);
+          expect(box.x+box.width,"button right "+width).toBeLessThanOrEqual(bounds.x+bounds.width+1);
+          expect(box.y+box.height,"button bottom "+width).toBeLessThanOrEqual(bounds.y+bounds.height+1);
+        }
+      }
+      expect((await detail.locator(".scanner-selected-head").boundingBox()).height,"detail header height "+width).toBeLessThan(160);
       await detail.scrollIntoViewIfNeeded();
       await page.screenshot({path:test.info().outputPath("ux-r03-scanner-"+theme+"-"+width+".png"),animations:"disabled"});
     }

@@ -788,13 +788,14 @@ def test_ux_redesign1j5_scanner_defaults_to_reading_and_separates_explicit_work(
     assert "onClick={onAddWatch}" in row
     assert "onClick={onRegisterHeld}" in row
 
-    # Selected detail is now a reading surface, not a duplicate mutation toolbar.
+    # Selected detail retains a single explicit watch action; actual position registration stays in the list.
     detail_start = scanner.index("function CandidateDetail")
     detail_end = scanner.index("export default function ScannerPanel", detail_start)
     detail = scanner[detail_start:detail_end]
     assert "☆ 관심 추가" not in detail
     assert "+ 보유 등록" not in detail
-    assert "onAddWatch" not in detail
+    assert "holdingsReady && !isWatched && !isHeld" in detail
+    assert "disabled={actionBusy} onClick={onAddWatch}" in detail
     assert "onRegisterHeld" not in detail
     assert "전문 분석 보기 →" in detail
     assert "onClick={onAnalyze}" in detail

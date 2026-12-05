@@ -368,7 +368,7 @@ function CandidateCompareRow({
         </span>
         <span className="scanner-compare-judgement">
           <strong>{candidate.conditions.passed}/{candidate.conditions.total} 충족</strong>
-          <span className="scanner-r03-row-state">{compactCandidateStatus(candidate)}</span>
+          <span className="scanner-ux2-row-next"><span className="scanner-r03-row-state">{compactCandidateStatus(candidate)}</span></span>
           <small className="scanner-s29-metric">{evidenceView.riskLabel}</small>
           {aiStatusLabel && aiStatusLabel !== "AI 검토 미제공"
             && aiStatusLabel !== "AI 검토 미실행"
@@ -1748,7 +1748,6 @@ export default function ScannerPanel({
       <section className="scanner-control-card">
         <div>
           <strong>시장 선택</strong>
-          
         </div>
         <div className="scanner-market-tabs" role="group" aria-label="검색 시장 선택">
           {(["ALL", "KOSPI", "KOSDAQ"] as MarketScope[]).map((value) => (
