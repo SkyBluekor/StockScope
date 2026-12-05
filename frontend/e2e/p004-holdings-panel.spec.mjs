@@ -237,3 +237,45 @@ test("changed proposal invalidates previously confirmed prices before POST", asy
   await expect(page.getByRole("group", {name: "새 관리 계획 적용 확인"})).toContainText("90원 → 96원");
   assertNoUnexpectedCalls(state);
 });
+
+
+test("UX-03 holding status failure is not absence and real position values start blank",async({page})=>{
+  let fail=true;
+  const writes=[],unexpected=[];
+  await page.route("**/*",route=>{
+    const url=route.request().url();
+    if(!url.startsWith(host+"/")&&!url.startsWith("data:")){unexpected.push(url);return route.abort("blockedbyclient");}
+    return route.continue();
+  });
+  await page.route("**/api/**",route=>{
+    const req=route.request(), path=new URL(req.url()).pathname;
+    if(req.method()!=="GET")writes.push(path);
+    if(path==="/api/holdings/stocks"&&req.method()==="GET")
+      return route.fulfill({status:fail?503:200,contentType:"application/json",body:JSON.stringify(fail?{detail:"합성 조회 실패"}:[])});
+    unexpected.push(path);
+    return route.fulfill({status:503,contentType:"application/json",body:JSON.stringify({detail:"blocked"})});
+  });
+  await page.goto("/p004-test.html?ux03=1");
+  const panel=page.getByRole("region",{name:"내 종목 상태"});
+  await expect(panel.getByRole("alert")).toContainText("미등록으로 판단하지 않습니다");
+  await expect(panel.getByText("내 종목에 등록되지 않음",{exact:true})).toHaveCount(0);
+  await expect(panel.getByRole("button",{name:"기존 보유 등록"})).toHaveCount(0);
+  await expect(panel.getByRole("button",{name:"관심종목에 추가"})).toHaveCount(0);
+  fail=false;
+  await panel.getByRole("button",{name:"내 종목 상태 다시 확인"}).click();
+  await expect(panel.getByText("내 종목에 등록되지 않음",{exact:true})).toBeVisible();
+  await panel.getByRole("button",{name:"기존 보유 등록",exact:true}).click();
+  const dialog=page.getByRole("dialog",{name:"기존 보유 등록"});
+  await expect(dialog.getByRole("textbox",{name:"보유 수량",exact:true})).toHaveValue("");
+  await expect(dialog.getByRole("textbox",{name:"평균단가",exact:true})).toHaveValue("");
+  await expect(dialog.getByText("최근 확정 종가 52,500원은 참고값입니다.",{exact:false})).toBeVisible();
+  const submit=dialog.getByRole("button",{name:"기존 보유 등록",exact:true});
+  await expect(submit).toBeDisabled();
+  await dialog.getByRole("textbox",{name:"보유 수량",exact:true}).fill("10");
+  await expect(submit).toBeDisabled();
+  await dialog.getByRole("textbox",{name:"평균단가",exact:true}).fill("42000");
+  await expect(submit).toBeEnabled();
+  await dialog.getByRole("button",{name:"취소",exact:true}).click();
+  expect(writes).toEqual([]);
+  expect(unexpected).toEqual([]);
+});
