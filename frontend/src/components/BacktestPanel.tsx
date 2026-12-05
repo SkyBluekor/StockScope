@@ -874,6 +874,7 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
   const scannerContextMatchesDate = Boolean(scannerContext && result && scannerContext.data_date.replace(/-/g, "") === result.as_of_date.replace(/-/g, ""));
   const latestCachedDiffers = Boolean(latestCachedResult && latestCachedResult.signature !== currentSignature);
   const displayedConfig = resultConfig ?? currentConfig;
+  const displayedConditionsChanged = Boolean(resultConfig && backtestResultSignature(resultConfig) !== currentSignature);
   const resultRequestedStart = result?.data_window?.requested_start ?? displayedConfig.startDate;
   const resultRequestedEnd = result?.data_window?.requested_end ?? displayedConfig.endDate;
   const resultActualStart = result?.data_window?.first_stock_date ?? "";
@@ -1169,6 +1170,7 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                       : "완료 시각 확인 불가"}
                   </small>
                 </div>
+                {displayedConditionsChanged && <p role="status" className="backtest-preserved-result-note">입력 조건이 변경되었습니다. 아래는 이전 조건으로 완료된 결과입니다.</p>}
                 {resultRestoreMode === "auto-cache" && (
                   <p className="backtest-preserved-result-note">새 계산 없이 이번 세션의 저장된 완료 결과를 복원했습니다.</p>
                 )}
@@ -1204,8 +1206,8 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                     <div className="backtest-result-context-grid">
                       <div><span>거래 표본</span><strong>{historicalBestStrategy.historical_metrics.trades}건</strong></div>
                       <div><span>승률</span><strong>{formatPct(historicalBestStrategy.historical_metrics.win_rate_pct)}</strong></div>
-                      <div><span>거래당 평균 순수익</span><strong>{formatPct(historicalBestStrategy.historical_metrics.expectancy_pct)}</strong></div>
-                      <div><span>최대 낙폭(MDD)</span><strong>{formatPct(historicalBestStrategy.historical_metrics.max_drawdown_pct)}</strong></div>
+                      <div><span>거래당 평균 순수익</span><strong>{formatPct(historicalBestStrategy.historical_metrics.average_net_return_pct)}</strong></div>
+                      <div><span>최대 낙폭(MDD)</span><strong>{historicalBestStrategy.historical_metrics.trades > 0 ? formatPct(historicalBestStrategy.historical_metrics.max_drawdown_pct) : "—"}</strong></div>
                     </div>
                     <small>{historicalEvidenceHint(historicalBestStrategy)} 과거 순위는 현재 매수 판단과 별개입니다.</small>
                   </>
