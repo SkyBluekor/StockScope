@@ -2091,3 +2091,17 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+/* UX-R04: the baseline reset must fit its full label, even on mobile.
+   Preserve the five actions and their order; wrap only when the actual field is narrow. */
+.stock-analysis-scenario-stage .primary-stepper-field .numeric-stepper-quick {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(74px, 1.35fr) repeat(2, minmax(0, 1fr));
+  overflow: visible;
+}
+.stock-analysis-scenario-stage .primary-stepper-field .numeric-stepper-quick button {
+  min-width: 0;
+  white-space: normal;
+  padding: 4px 3px;
+  overflow-wrap: anywhere;
+}
