@@ -1107,12 +1107,20 @@ test("UX-R04 actual analysis preserves independent chart, risk, scenario and sou
   await expect(page.locator(".stock-analysis-chart-stage")).toBeVisible();
   const run=page.getByRole("button",{name:"전략 분석 실행",exact:true});
   await expect(run).toBeVisible();
+  const scenario=page.getByRole("region",{name:"가상 분석 설정"});
+  await expect(scenario).toBeVisible();
+  await expect(scenario.locator("details.stock-reference-scenario")).not.toHaveAttribute("open","");
+  await expect(scenario.getByLabel("현재 참고가격",{exact:true})).not.toBeVisible();
+  await expect(page.locator(".stock-analysis-expert-details")).toHaveCount(0);
+  expect(await scenario.evaluate(el=>el.getBoundingClientRect().bottom<=document.querySelector(".stock-analysis-execution").getBoundingClientRect().top+1)).toBe(true);
   expect(analysisReads).toBe(0);
   await run.click();
   const verdict=page.getByRole("region",{name:"전략 분석 요약"});
   await expect(verdict).toContainText("진입 보류");
   await expect(verdict).toContainText("위험 차단");
   await expect(verdict).toContainText("2026.10.21");
+  await expect(page.locator(".stock-analysis-plan-section")).toContainText("가격 계획 미확인");
+  await expect(page.locator(".stock-analysis-plan-section")).toContainText("확정 종가 참고");
   await expect(page.locator(".stock-analysis-evidence-columns")).toContainText("중요 위험 조건");
   await expect(page.locator(".stock-analysis-evidence-columns")).not.toContainText("긍정 조건 3");
   expect(analysisReads).toBe(1);
@@ -1124,15 +1132,17 @@ test("UX-R04 actual analysis preserves independent chart, risk, scenario and sou
       for(const target of [verdict,page.locator(".stock-analysis-plan-section"),page.locator(".stock-analysis-evidence-columns")])
         expect(await target.evaluate(el=>el.scrollWidth-el.clientWidth),theme+" "+width).toBeLessThanOrEqual(2);
       expect(await verdict.evaluate(el=>el.getBoundingClientRect().bottom<=document.querySelector(".stock-analysis-chart-stage").getBoundingClientRect().top+1)).toBe(true);
+      const planGrid=await page.locator(".stock-analysis-plan-section dl").evaluate(el=>{const w=el.closest(".stock-analysis-workspace"),cs=getComputedStyle(w);return {width:w.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),cols:getComputedStyle(el).gridTemplateColumns.split(" ").length};});
+      expect(planGrid.cols).toBe(planGrid.width>=680?4:planGrid.width<=245?1:2);
       await verdict.scrollIntoViewIfNeeded();
       await page.screenshot({path:test.info().outputPath("ux-r04-analysis-"+theme+"-"+width+".png"),animations:"disabled"});
     }
   }
   await page.getByText("전체 판단 근거와 변경 조건 보기",{exact:true}).click();
   await expect(page.locator(".stock-analysis-evidence-more")).toContainText("긍정 조건 3");
-  await page.locator(".stock-analysis-expert-details > summary").click();
-  await page.locator(".stock-reference-scenario > summary").click();
-  await page.getByLabel("현재 참고가격",{exact:true}).fill("12300");
+  await scenario.locator(".stock-reference-scenario > summary").click();
+  await expect(page.locator(".stock-analysis-expert-details")).not.toHaveAttribute("open","");
+  await scenario.getByLabel("현재 참고가격",{exact:true}).fill("12300");
   await expect(verdict).toContainText("변경 입력 미반영");
   expect(analysisReads).toBe(1);
   rejectRerun=true;
@@ -1140,6 +1150,8 @@ test("UX-R04 actual analysis preserves independent chart, risk, scenario and sou
   await expect(page.locator(".stock-analysis-execution")).toContainText("새 전략 분석을 완료하지 못했습니다.");
   await expect(verdict).toContainText("변경 입력 미반영");
   expect(analysisReads).toBe(2);
+  await scenario.scrollIntoViewIfNeeded();
+  await page.screenshot({path:test.info().outputPath("ux-r04-scenario-mobile-open.png"),animations:"disabled"});
   await page.getByRole("button",{name:"후보 목록으로 돌아가기"}).click();
   await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toHaveAttribute("aria-pressed","true");
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
