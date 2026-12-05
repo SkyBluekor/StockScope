@@ -139,12 +139,15 @@ def test_ux_r04_keeps_historical_result_separate_from_current_judgment() -> None
     current = source.index('className={`strategy-selector-hero')
     assert historical < current
     block = source[historical:current]
-    for field in ("trades", "win_rate_pct", "expectancy_pct", "max_drawdown_pct"):
+    for field in ("trades", "win_rate_pct", "average_net_return_pct", "max_drawdown_pct"):
         assert f"historicalBestStrategy.historical_metrics.{field}" in block
     assert "과거 비교 1위 미확인" in block
     assert "가상 체결" in block
     assert "과거 순위는 현재 매수 판단과 별개" in block
     assert "topStrategy.historical_metrics" not in block
+    assert "historical_metrics.trades > 0" in block
+    assert "displayedConditionsChanged" in source
+    assert "이전 조건으로 완료된 결과" in source
     assert source.index('className="backtest-warning"', source.index('className="multi-strategy-results"')) < historical
 
 
