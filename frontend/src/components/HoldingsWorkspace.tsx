@@ -491,6 +491,8 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
   );
   const [query, setQuery] = useState(navigationTarget ? "" : initialViewContext?.query ?? "");
   const [loadingStocks, setLoadingStocks] = useState(true);
+  const [stockListError, setStockListError] = useState<string | null>(null);
+  const [stockListLoaded, setStockListLoaded] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [refreshingAnalysis, setRefreshingAnalysis] = useState(false);
   const [verifyingAnalysisInput, setVerifyingAnalysisInput] = useState(false);
@@ -725,9 +727,12 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
     selectionMode: "prefer-target" | "preserve-current" = "prefer-target",
   ) {
     setLoadingStocks(true);
+    setStockListError(null);
     try {
       const rows = await listHoldingStocks();
+      if (!Array.isArray(rows)) throw new Error("내 종목 목록 응답 형식이 올바르지 않습니다.");
       setStocks(rows);
+      setStockListLoaded(true);
       const navigationTargetId = !navigationTargetConsumedRef.current && navigationTarget
         ? rows.find(
             (row) => row.market === navigationTarget.market
@@ -761,7 +766,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
         setLiveManagementError(null);
       }
     } catch (loadError) {
-      setError(readableError(loadError, "내 종목 목록을 불러오지 못했습니다."));
+      setStockListError(readableError(loadError, "내 종목 목록을 불러오지 못했습니다."));
     } finally {
       setLoadingStocks(false);
     }
@@ -1690,10 +1695,10 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
       </section>
 
       <section className="holdings-summary" aria-label="내 종목 요약">
-        <div><span>관심 종목</span><strong>{summary.watched}</strong></div>
-        <div><span>보유 종목</span><strong>{summary.held}</strong></div>
-        <div><span>분석 완료</span><strong>{summary.analyzed}</strong></div>
-        <div><span>분석 필요</span><strong>{summary.pending}</strong></div>
+        <div><span>관심 종목</span><strong>{stockListLoaded ? summary.watched : "—"}</strong></div>
+        <div><span>보유 종목</span><strong>{stockListLoaded ? summary.held : "—"}</strong></div>
+        <div><span>분석 완료</span><strong>{stockListLoaded ? summary.analyzed : "—"}</strong></div>
+        <div><span>분석 필요</span><strong>{stockListLoaded ? summary.pending : "—"}</strong></div>
         <div><span>최근 분석일</span><strong className="date">{compactDate(summary.latest)}</strong></div>
       </section>
 
@@ -1709,7 +1714,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
           <div className="holdings-section-head">
             <div>
               <h2>내 종목 목록</h2>
-              <span>{stocks.length}개 종목</span>
+              <span>{stockListLoaded ? `${stocks.length}개 종목${stockListError ? " · 이전 조회" : ""}` : "목록 미확인"}</span>
             </div>
           </div>
 
@@ -1734,8 +1739,15 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
             />
           </div>
 
+          {stockListError && <div className="holdings-notice error" role="alert">
+            <strong>{stockListLoaded ? "목록 재조회 실패 · 이전 조회 결과" : "내 종목 목록 조회 실패"}</strong>
+            <p>{stockListError}</p>
+            <button type="button" className="holdings-secondary" onClick={() => void reloadStocks()} disabled={loadingStocks}>목록 다시 조회</button>
+          </div>}
           {loadingStocks ? (
-            <div className="holdings-empty">목록을 불러오는 중입니다.</div>
+            <div className="holdings-empty" role="status">목록을 불러오는 중입니다.</div>
+          ) : stockListError && !stockListLoaded ? (
+            <div className="holdings-empty">등록된 종목 수를 확인할 수 없습니다.</div>
           ) : stocks.length === 0 ? (
             <div className="holdings-empty">
               <strong>아직 등록한 종목이 없습니다.</strong>
@@ -1998,9 +2010,9 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
                   </strong>
                   <small>
                     {selectedLedgerContract?.status === "VALID"
-                      ? `open position ${selectedLedgerContract.open_position_count}개 · 원장 확인됨`
+                      ? `현재 보유 기록 ${selectedLedgerContract.open_position_count}개 · 원장 확인됨`
                       : selectedLedgerContract?.status === "ABSENT"
-                        ? "현재 open position이 없습니다."
+                        ? "현재 보유 중인 기록이 없습니다."
                         : "원장 상태를 현재 화면 값과 별도로 확인합니다."}
                   </small>
                 </div>
