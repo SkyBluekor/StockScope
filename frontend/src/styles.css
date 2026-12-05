@@ -19291,3 +19291,63 @@ html[data-theme="dark"] .backtest-workspace.multi-strategy-workspace > .backtest
   .market-r02-actions nav{width:100%;display:grid;grid-template-columns:minmax(0,1fr)}
   .market-r02-details>summary small{display:block;margin:5px 0 0 14px}
 }
+
+
+/* UX-R04: four historical metrics form a complete responsive grid.
+   Scope to the historical summary rather than the existing six-field period grid. */
+.backtest-result-context[aria-label="과거 비교 핵심 성과"] {
+  container: ux-r04-history / inline-size;
+  min-width: 0;
+}
+.backtest-result-context[aria-label="과거 비교 핵심 성과"] .backtest-result-context-head > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.backtest-result-context[aria-label="과거 비교 핵심 성과"] .backtest-result-context-head > small {
+  flex-shrink: 1;
+}
+.backtest-result-context[aria-label="과거 비교 핵심 성과"] .backtest-result-context-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line-soft);
+  border: 1px solid var(--line-soft);
+  margin-bottom: 8px;
+}
+.backtest-result-context[aria-label="과거 비교 핵심 성과"] .backtest-result-context-grid > div {
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 0;
+  overflow-wrap: anywhere;
+}
+.backtest-result-context[aria-label="과거 비교 핵심 성과"] .backtest-result-context-grid strong {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+@container ux-r04-history (min-width: 680px) {
+  .backtest-result-context[aria-label="과거 비교 핵심 성과"] .backtest-result-context-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container ux-r04-history (max-width: 245px) {
+  .backtest-result-context[aria-label="과거 비교 핵심 성과"] .backtest-result-context-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.strategy-selector-hero details.strategy-beginner-explanation,
+.strategy-selector-hero details.strategy-next-check-card,
+.strategy-selector-hero details.strategy-recheck-note {
+  display: block;
+  min-width: 0;
+}
+.strategy-selector-hero details.strategy-beginner-explanation > summary,
+.strategy-selector-hero details.strategy-next-check-card > summary,
+.strategy-selector-hero details.strategy-recheck-note > summary {
+  cursor: pointer;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.strategy-selector-hero details[open].strategy-beginner-explanation > summary,
+.strategy-selector-hero details[open].strategy-next-check-card > summary,
+.strategy-selector-hero details[open].strategy-recheck-note > summary {
+  margin-bottom: 10px;
+}
