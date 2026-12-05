@@ -165,10 +165,10 @@ export default function StockAnalysisWorkspace({
   const plan = strategyAnalysis?.risk_analysis.selected_plan ?? null;
   const summary = strategyAnalysis?.analysis_summary ?? null;
   const positiveSignals = summary
-    ? [...summary.priority_signals, ...summary.other_signals].filter((item) => item.status === "POSITIVE").slice(0, 4)
+    ? [...summary.priority_signals, ...summary.other_signals].filter((item) => item.status === "POSITIVE")
     : [];
   const cautionSignals = summary
-    ? [...summary.priority_signals, ...summary.other_signals].filter((item) => item.status === "NEGATIVE" || item.status === "CAUTION").slice(0, 4)
+    ? [...summary.priority_signals, ...summary.other_signals].filter((item) => item.status === "NEGATIVE" || item.status === "CAUTION")
     : [];
   const styleContext = summary?.entry_timing.style_context ?? null;
   const strategyBasisDate = strategyAnalysis?.data_freshness.eod_date ?? strategyAnalysis?.data_date ?? null;
@@ -356,7 +356,7 @@ export default function StockAnalysisWorkspace({
             </div>
             <div className="stock-analysis-head-actions">
               <small>기본 정보와 차트는 조회 즉시 표시됩니다.</small>
-              <small>전략 계산은 아래에서 필요할 때 직접 실행합니다.</small>
+              <small>전략 계산은 필요할 때 직접 실행합니다.</small>
             </div>
           </section>
 
@@ -400,27 +400,6 @@ export default function StockAnalysisWorkspace({
               </button>
             )}
           </div>
-
-          <MacroEventReferenceInline
-            market={stock.market}
-            ticker={stock.code}
-            endDate={stock.data_date}
-          />
-
-          <CompanySourceReference stock={stock} />
-
-          <StockTrackingActions
-            key={stock.market+":"+stock.code}
-            code={stock.code}
-            market={stock.market}
-            name={stock.company.corp_name ?? stock.stock.name ?? selectedStockName}
-            referencePrice={stock.stock.close}
-            onOpenHoldings={onOpenHoldings}
-          />
-
-          <section className="stock-analysis-chart-stage">
-            <StockAnalysisPriceChart code={stock.code} market={stock.market} analysis={strategyAnalysis} />
-          </section>
 
           <section className={`stock-analysis-execution ${analysisOutdated ? "outdated" : strategyAnalysis ? "has-result" : "not-run"}`}>
             <div>
@@ -479,7 +458,7 @@ export default function StockAnalysisWorkspace({
                   <small>{strategyBasisDate ? `기초 확정 일봉 ${formatDate(strategyBasisDate)}` : "분석 기준일 미확인"}{analysisOutdated ? " · 변경 입력 미반영" : strategyBusy ? " · 새 계산 중" : ""}</small>
                   <strong>{summary.action_plan.label || summary.verdict_label}</strong>
                   <h3>{summary.action_plan.headline}</h3>
-                  <p>{summary.action_plan.summary || summary.summary}</p>
+                  <details><summary>판단 설명 보기</summary><p>{summary.action_plan.summary || summary.summary}</p></details>
                 </div>
                 <div className="stock-analysis-strategy">
                   <span>해당 분석의 전략</span>
@@ -489,6 +468,7 @@ export default function StockAnalysisWorkspace({
                 <div className="stock-analysis-risk-summary">
                   <span>위험 수준</span>
                   <strong>{summary.risk_level}</strong>
+                  {strategyAnalysis.risk_gate.active && <b>위험 차단</b>}
                   <small>{summary.perspective}</small>
                 </div>
               </section>
@@ -529,26 +509,27 @@ export default function StockAnalysisWorkspace({
                 <div className="stock-analysis-section-heading">
                   <span>판단 근거</span>
                   <h3>왜 이런 판단인가</h3>
-                  <p>현재 결론에 직접 영향을 주는 조건만 먼저 보여줍니다.</p>
+                  <p>긍정 조건과 주의 조건을 구분합니다.</p>
                 </div>
                 <div className="stock-analysis-evidence-columns">
                   <article className="positive">
                     <div><span>긍정적인 조건</span><strong>{positiveSignals.length}개</strong></div>
                     {positiveSignals.length > 0 ? (
-                      <ul>{positiveSignals.map((item) => <li key={item.key}><b>✓ {item.label}</b><span>{item.action_hint || item.detail}</span></li>)}</ul>
+                      <ul>{positiveSignals.slice(0, 2).map((item) => <li key={item.key}><b>✓ {item.label}</b><span>{item.action_hint || item.detail}</span></li>)}</ul>
                     ) : <p>현재 우선순위 신호 중 뚜렷한 긍정 조건이 없습니다.</p>}
                   </article>
                   <article className="caution">
                     <div><span>아직 부족하거나 주의할 조건</span><strong>{cautionSignals.length}개</strong></div>
                     {cautionSignals.length > 0 ? (
-                      <ul>{cautionSignals.map((item) => <li key={item.key}><b>△ {item.label}</b><span>{item.action_hint || item.detail}</span></li>)}</ul>
+                      <ul>{cautionSignals.map((item, index) => <li key={item.key}><b>△ {item.label}</b>{index === 0 && <span>{item.action_hint || item.detail}</span>}</li>)}</ul>
                     ) : <p>현재 우선순위 신호에서 큰 주의 조건이 확인되지 않았습니다.</p>}
                   </article>
                 </div>
-                {(summary.key_reasons.length > 0 || summary.change_conditions.length > 0) && (
+                {(positiveSignals.length > 0 || cautionSignals.length > 0 || summary.key_reasons.length > 0 || summary.change_conditions.length > 0) && (
                   <details className="stock-analysis-evidence-more">
                     <summary>전체 판단 근거와 변경 조건 보기</summary>
                     <div>
+                      <article><strong>전체 긍정·주의 조건</strong><ul>{[...positiveSignals, ...cautionSignals].map((item) => <li key={item.key}><b>{item.label}</b> · {item.action_hint || item.detail}</li>)}</ul></article>
                       <article><strong>핵심 근거</strong><ul>{summary.key_reasons.map((item) => <li key={item}>{item}</li>)}</ul></article>
                       <article><strong>판단이 바뀌는 조건</strong><ul>{summary.change_conditions.map((item) => <li key={item}>{item}</li>)}</ul></article>
                     </div>
@@ -606,6 +587,27 @@ export default function StockAnalysisWorkspace({
               </section>
             </>
           )}
+
+          <MacroEventReferenceInline
+            market={stock.market}
+            ticker={stock.code}
+            endDate={stock.data_date}
+          />
+
+          <CompanySourceReference stock={stock} />
+
+          <StockTrackingActions
+            key={stock.market+":"+stock.code}
+            code={stock.code}
+            market={stock.market}
+            name={stock.company.corp_name ?? stock.stock.name ?? selectedStockName}
+            referencePrice={stock.stock.close}
+            onOpenHoldings={onOpenHoldings}
+          />
+
+          <section className="stock-analysis-chart-stage">
+            <StockAnalysisPriceChart code={stock.code} market={stock.market} analysis={strategyAnalysis} />
+          </section>
 
           <StockNewsPanel
             code={stock.code}
