@@ -529,6 +529,14 @@ LG생활건강      6/6     [원 상태] │ 조건 6/6        종가 244,000원
 - [ea1ff860](https://github.com/SkyBluekor/StockScope/commit/ea1ff860cb6f8f78df1ad1938e01162ceb04602c) 과거 비교 1위 미지정 완료 결과 복원 시 현재 전략으로 대체하지 않고 지표를 미표시하는 회귀 추가. 신규 2개 캡처 추가 예정(가상 성공·과거 1위 미확인).
 - 다음 단계: 최신 HEAD 통합 CI 및 새 27장 캡처 확인, 발견 결함이 있으면 수정. 125/150% 실제 확대와 사용자 Windows 실자료 인수는 미검증으로 남겨 R07에서 수행하되 개발 단계 전이 전 남은 핵심 의미 검사를 확인. R04의 기존 검증은 통과했지만 이번 변경 검증 전 완료 선언 및 R05 전이 금지. API/DB/계산/정책 미변경, PR #170 Draft 유지.
 
+##### UX-R04 개발 단계 통과 / UX-R05 착수 — 2026-12-06 KST
+
+- [259bd442](https://github.com/SkyBluekor/StockScope/commit/259bd44237127c748ddee72600d889aa5cbbd258) [CI 47538688449](https://github.com/SkyBluekor/StockScope/actions/runs/47538688449) Windows/Frontend/Python 3.11/3.14 4/4 성공. [artifact 15940362820](https://github.com/SkyBluekor/StockScope/actions/runs/47538688449/artifacts/15940362820) ZIP의 R04 캡처 27장(6폭×2테마×2화면 및 모바일 가상 입력/가상 분석 성공/과거 1위 미확인)을 추출해 접촉 시트와 추가 3장 원본을 직접 확인. 모바일 KRX 종가 버튼 글자 읽힘, 가상 가격/공식 일봉 구분, 과거 1위 미지정과 현재 전략 분리 정상. 캡처 범위 내 추가 중대 결함 미발견. 스크롤 상태 캡처이므로 전체 첫 화면/3·10·30초 달성은 입증하지 않음. 개발 단계 R04 통과, 실제 125/150% 브라우저 확대와 운영 DB를 보존하는 사용자 Windows 인수는 R07 미확정 항목으로 유지.
+- R05 첫 작업: RecommendationTracking(종목 성과 추적)에서 초기 조회 중/조회 실패/성공 0건/이전 조회 결과를 명확히 구분. [b8157f88](https://github.com/SkyBluekor/StockScope/commit/b8157f88165c63b8c41d2bfb1a1b0d49954882a9) 읽기 재조회 버튼, 최신 요청 응답만 적용, 미확정 수량은 대시, 실패/재조회 중 중복 또는 이전 목록 기반 쓰기 방지. 기존 조회 성공 상태에서 추가·갱신·종료·삭제 핸들러 유지.
+- 최근 확정 종가와 실제 관측일 및 지연 상태 표시, 가상 관측 성과와 실제 계좌 손익 구분, 자료가 없을 때 미확인(미도달이나 0일 추정 금지), 종목 상세 aria-expanded. [12d5cbef](https://github.com/SkyBluekor/StockScope/commit/12d5cbefc56830547e1e3b837af558badc9bef32), [4245e3a6](https://github.com/SkyBluekor/StockScope/commit/4245e3a610d93a39895da98f3ef87a1d9cb8cb12). 표의 기존 열·키보드 가로 스크롤과 숫자 정렬 보존.
+- [3ca9aee7](https://github.com/SkyBluekor/StockScope/commit/3ca9aee76b8b74e1e664ead27a5131050eac17f1) 실제 앱 격리 브라우저 회귀 추가(실패→재조회 중→확정 빈 목록→관측 완료/미확인 기록, 최근 종가 일자/지연, 상세 및 무 POST/외부 요청, 6폭×2테마 캡처). 최신 R05 CI와 캡처는 미확정. 다음은 이를 확인하고 모바일 추적 표의 핵심 정보/상세·추가 흐름, 관심/실제 보유의 목록과 적용 계획·평가 손익 구분, Feedback의 성숙 분모/미체결·자료 부족·시간 분리 평가를 순차 검토/개선. R05 완료 전 R06 전이 금지.
+- PR #170 Draft 유지. 계산/DB/API/실제 계좌/운영 정책 변경 없음.
+
 ##### E. 구현 전·후 판단 기준 및 단계 전이
 
 - 현행 정보 인벤토리 기준은 실제 컴포넌트의 상태/정보 영역 단위다. 모든 조건 분기의 실제 렌더링까지 점검했다는 뜻은 아니다. 구현 단계에서는 해당 파일의 동작 계약과 기존 테스트를 다시 확인한다.
