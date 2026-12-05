@@ -576,6 +576,7 @@ test("P2 actual app: market date mismatch, explicit scope choice and no automati
   await expect(actions.getByRole("button",{name:"종목 후보 찾기",exact:true})).toBeVisible();
   expect(await actions.evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector(".dashboard-grid")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   await expect(page.getByRole("heading",{name:"거래대금 상위 종목"})).toHaveCount(0);
+  await page.screenshot({path:test.info().outputPath("ux07-market-mismatched-dates.png"),animations:"disabled"});
   await page.getByRole("button",{name:"KOSDAQ 후보 찾기",exact:true}).click();
   const choice=page.getByRole("region",{name:"시장 현황에서 선택한 탐색 범위"});
   await expect(choice).toContainText("2026.10.20");
@@ -612,6 +613,7 @@ test("P2 actual app: Scanner source survives detail reload and returns to origin
   await expect(origin).toContainText("2026.10.20");
   await expect(origin).toContainText("관망");
   await expect(origin).toContainText("6/9");
+  await page.screenshot({path:test.info().outputPath("ux07-analysis-original-judgment.png"),animations:"disabled"});
   await page.reload();
   await expect(origin).toContainText("2026.10.20");
   await page.getByRole("button",{name:"후보 목록으로 돌아가기"}).click();
@@ -716,6 +718,7 @@ test("UX-01 tracking shows existing records first and aligns numeric comparisons
   await expect(row).toContainText("가상 추적 종목");
   await expect(row).toContainText("52,500원");
   await expect(row).toContainText("+5.00%");
+  await page.screenshot({path:test.info().outputPath("ux07-tracking-saved-records.png"),animations:"disabled"});
   expect(await list.evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector(".tracking-add-workflow")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   await expect(table.getByRole("columnheader",{name:"현재 성과"})).toBeVisible();
   expect(await row.locator("td").nth(5).evaluate(el=>getComputedStyle(el).textAlign)).toBe("right");
@@ -789,4 +792,49 @@ test("UX-06 provider lookup failure is not missing configuration or live connect
   await expect(trigger).toBeFocused();
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
+});
+
+
+test("UX-07 theme persistence, viewport and keyboard acceptance on actual app",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  const root=page.locator("html"), nav=page.getByRole("navigation",{name:"주요 기능"});
+  const trigger=page.locator(".data-status-trigger"), active=nav.locator('[aria-current="page"]');
+  const dialog=page.getByRole("dialog",{name:"데이터 상태",exact:true});
+  const colors={};
+  for(const theme of ["light","dark"]){
+    await page.setViewportSize({width:1440,height:900});
+    if(await root.getAttribute("data-theme")!==theme){
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    }
+    await expect(root).toHaveAttribute("data-theme",theme);
+    await expect(active).toHaveText("종목 후보 찾기");
+    await expect(page.getByRole("region",{name:"종목 찾기 결과 요약"})).toBeVisible();
+    await page.screenshot({path:test.info().outputPath("ux07-scanner-"+theme+"-1440.png"),animations:"disabled"});
+    for(const width of [1440,390]){
+      await page.setViewportSize({width,height:900});
+      await trigger.click();
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole("button",{name:"데이터 상태 닫기"})).toBeFocused();
+      const bounds=await dialog.boundingBox();
+      expect(bounds.x).toBeGreaterThanOrEqual(-1);
+      expect(bounds.x+bounds.width).toBeLessThanOrEqual(width+1);
+      expect(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+      if(width===1440)colors[theme]=await dialog.evaluate(el=>getComputedStyle(el).backgroundColor);
+      await page.keyboard.press("Shift+Tab");
+      await expect(dialog.getByRole("button",{name:"닫기",exact:true})).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(dialog.getByRole("button",{name:"데이터 상태 닫기"})).toBeFocused();
+      await page.screenshot({path:test.info().outputPath("ux07-status-"+theme+"-"+width+".png"),animations:"disabled"});
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+    }
+    await page.reload();
+    await expect(root).toHaveAttribute("data-theme",theme);
+    await expect(active).toHaveText("종목 후보 찾기");
+  }
+  expect(colors.light).not.toBe(colors.dark);
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+  expect(pageErrors).toEqual([]);
 });

@@ -143,6 +143,15 @@ jobs:
         working-directory: frontend
         run: npx playwright test -c playwright.p003.config.mjs
 
+      - name: Retain UX-07 synthetic browser screenshots and failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ux07-browser-acceptance
+          path: frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
       - name: Test P0-04 Holdings browser confirmation (isolated synthetic HTTP)
         working-directory: frontend
         run: npx playwright test -c playwright.p004.config.mjs

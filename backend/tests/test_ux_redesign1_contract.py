@@ -394,7 +394,11 @@ def test_ux_redesign1i_data_status_does_not_claim_unverified_connectivity() -> N
     assert "연결 테스트" not in panel
 
     # The global header consumes the exact same summary.
-    assert "const dataSummary = dataStatusSummary(apiStatus, providers)" in app
+    assert "const dataSummary = dataStatusSummary(apiStatus, providers, providerRefreshing, providerStatusFailed)" in app
+    assert "const summary = dataStatusSummary(apiStatus, providers, refreshing, providerStatusFailed)" in panel
+    assert "providerStatusFailed={providerStatusFailed}" in app
+    assert "데이터 설정 조회 실패" in panel
+    assert "데이터 설정 미확인" in panel
     assert "dataSummary.label" in app
 
     # Existing resumable data-task status stays visible and accessible.
