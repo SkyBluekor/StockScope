@@ -501,7 +501,9 @@ export default function StockAnalysisWorkspace({
                   <p className="stock-analysis-plan-note">
                     {!plan && <strong>가격 계획 미확인 · </strong>}
                     {analysisOutdated ? "이전 입력 기준 가격 계획입니다. 변경 입력은 아직 반영되지 않았습니다. " : strategyBusy ? "이전 완료 결과입니다. 새 계산 결과는 아직 반영되지 않았습니다. " : ""}
-                    {manualReferenceBasis
+                    {!plan
+                      ? "확정 종가는 참고용이며 손절·목표 계획이 제공되지 않았습니다."
+                      : manualReferenceBasis
                       ? "사용자가 입력한 참고가격 시나리오를 기준으로 계산한 결과입니다. 공식 확정 EOD 가격 계획이 아닙니다."
                       : confirmedEodBasis
                         ? "확정 일봉을 기준으로 계산한 공식 가격 계획입니다."
