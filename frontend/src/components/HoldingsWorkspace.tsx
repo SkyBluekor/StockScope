@@ -1721,13 +1721,13 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
           <div className="holdings-filter-row">
             <div className="holdings-tabs" role="tablist" aria-label="종목 구분">
               <button className={stockFilter === "all" ? "active" : ""} onClick={() => setStockFilter("all")}>
-                전체 {stocks.length}
+                전체 {stockListLoaded ? stocks.length : "—"}
               </button>
               <button className={stockFilter === "watch" ? "active" : ""} onClick={() => setStockFilter("watch")}>
-                관심 {summary.watched}
+                관심 {stockListLoaded ? summary.watched : "—"}
               </button>
               <button className={stockFilter === "held" ? "active" : ""} onClick={() => setStockFilter("held")}>
-                보유 {summary.held}
+                보유 {stockListLoaded ? summary.held : "—"}
               </button>
             </div>
             <input
