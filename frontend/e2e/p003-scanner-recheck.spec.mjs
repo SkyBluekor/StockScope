@@ -1049,6 +1049,12 @@ test("UX-R04 historical result is separate from current judgment and old inputs"
       for(const target of [history,decision])
         expect(await target.evaluate(el=>el.scrollWidth-el.clientWidth),theme+" "+width).toBeLessThanOrEqual(2);
       expect(await history.evaluate((el)=>el.getBoundingClientRect().bottom<=document.querySelector(".strategy-selector-hero").getBoundingClientRect().top+1)).toBe(true);
+      const grid=await history.evaluate(el=>{
+        const cs=getComputedStyle(el),available=el.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
+        const grid=el.querySelector(".backtest-result-context-grid");
+        return {available,columns:getComputedStyle(grid).gridTemplateColumns.split(" ").length};
+      });
+      expect(grid.columns,theme+" "+width+" actual history width "+grid.available).toBe(grid.available>=680?4:grid.available<=245?1:2);
       await history.scrollIntoViewIfNeeded();
       await page.screenshot({path:test.info().outputPath("ux-r04-backtest-"+theme+"-"+width+".png"),animations:"disabled"});
     }
