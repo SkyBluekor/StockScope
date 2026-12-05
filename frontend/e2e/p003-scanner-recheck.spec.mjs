@@ -1066,6 +1066,21 @@ test("UX-R04 historical result is separate from current judgment and old inputs"
   await page.getByRole("button",{name:"결과",exact:true}).click();
   await expect(page.getByText("입력 조건이 변경되었습니다. 아래는 이전 조건으로 완료된 결과입니다.",{exact:true})).toBeVisible();
   await expect(history).toContainText("-0.57%");
+  // Restore a completed result with no server-selected historical winner.
+  // Current rank must never substitute for an absent historical winner.
+  await page.evaluate(({signature})=>{
+    const key="stockscope-multi-strategy-result:"+signature;
+    const entry=JSON.parse(sessionStorage.getItem(key));
+    entry.result.recommendation.historical_best_strategy=null;
+    entry.result.recommendation.historical_best_easy_name=null;
+    sessionStorage.setItem(key,JSON.stringify(entry));
+  },{signature});
+  await page.reload();
+  await expect(history).toContainText("과거 비교 1위 미확인");
+  await expect(history.locator(".backtest-result-context-grid")).toHaveCount(0);
+  await expect(decision.locator(".strategy-selector-main")).toContainText("현재 우선 눌림목");
+  await history.scrollIntoViewIfNeeded();
+  await page.screenshot({path:test.info().outputPath("ux-r04-history-no-winner-mobile.png"),animations:"disabled"});
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
 });
