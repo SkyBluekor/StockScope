@@ -1969,3 +1969,125 @@
     border-top: 0;
   }
 }
+
+
+/* UX-R04: compact decision and price plan, based on actual workspace width. */
+.stock-analysis-workspace {
+  container: stock-analysis / inline-size;
+}
+.stock-analysis-scenario-stage {
+  min-width: 0;
+}
+.stock-analysis-scenario-stage .stock-reference-scenario {
+  margin: 0;
+  border-top: 0;
+}
+.stock-analysis-scenario-stage .stock-reference-scenario > summary {
+  padding: 10px 0;
+}
+.stock-analysis-scenario-stage .stock-reference-scenario > summary > span {
+  min-width: 0;
+}
+.stock-analysis-scenario-stage .stock-reference-scenario > summary > b {
+  flex: 0 0 auto;
+}
+.stock-analysis-scenario-guardrail {
+  margin: 0 0 12px;
+  color: var(--text-secondary);
+  font-size: var(--font-body-small);
+  line-height: 1.5;
+}
+.stock-analysis-plan-section .stock-analysis-plan {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+.stock-analysis-plan-section .stock-analysis-section-title {
+  flex-direction: row;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.stock-analysis-plan-section .stock-analysis-plan dl {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  border-top: 1px solid var(--border-subtle);
+  border-left: 1px solid var(--border-subtle);
+}
+.stock-analysis-plan-section .stock-analysis-plan dl > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 4px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-right: 1px solid var(--border-subtle);
+  border-bottom: 1px solid var(--border-subtle);
+}
+.stock-analysis-plan-section .stock-analysis-plan dd {
+  font-size: 18px;
+  overflow-wrap: anywhere;
+}
+.stock-analysis-plan-section .stock-analysis-plan-note {
+  margin: 0;
+}
+.stock-analysis-verdict-main > details > summary {
+  cursor: pointer;
+  margin-top: 6px;
+  color: var(--text-secondary);
+}
+.stock-analysis-contract-retry {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+@container stock-analysis (min-width: 680px) {
+  .stock-analysis-plan-section .stock-analysis-plan dl {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container stock-analysis (max-width: 900px) {
+  .stock-analysis-verdict {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .stock-analysis-verdict > div {
+    padding: 12px;
+    border-left: 0;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .stock-analysis-verdict > div:first-child {
+    grid-column: 1 / -1;
+    padding-left: 0;
+    border-top: 0;
+  }
+  .stock-analysis-verdict > .stock-analysis-risk-summary {
+    border-left: 1px solid var(--border-subtle);
+  }
+  .stock-analysis-data-state {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 10px;
+  }
+  .stock-analysis-data-state > .stock-analysis-contract-retry {
+    grid-column: 1 / -1;
+    justify-self: start;
+    margin-left: 0;
+  }
+}
+@container stock-analysis (max-width: 430px) {
+  .stock-analysis-verdict {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .stock-analysis-verdict > div,
+  .stock-analysis-verdict > .stock-analysis-risk-summary {
+    padding-left: 0;
+    border-left: 0;
+  }
+  .stock-analysis-data-state {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@container stock-analysis (max-width: 245px) {
+  .stock-analysis-plan-section .stock-analysis-plan dl {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
