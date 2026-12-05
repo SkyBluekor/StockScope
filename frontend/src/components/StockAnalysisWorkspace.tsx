@@ -51,6 +51,7 @@ type Props = {
   holdingReference?: HoldingReviewReference | null;
   onBackToScanner: () => void;
   onOpenHoldings: (target: { market: "KOSPI" | "KOSDAQ"; ticker: string; name: string }) => void;
+  scenarioSettings?: ReactNode;
   children?: ReactNode;
 };
 
@@ -159,6 +160,7 @@ export default function StockAnalysisWorkspace({
   holdingReference,
   onBackToScanner,
   onOpenHoldings,
+  scenarioSettings,
   children,
 }: Props) {
   const selectedStrategy = strategyAnalysis?.top_strategy ?? strategyAnalysis?.best_regular_strategy ?? null;
@@ -401,6 +403,8 @@ export default function StockAnalysisWorkspace({
             )}
           </div>
 
+          {scenarioSettings && <section className="stock-analysis-scenario-stage" aria-label="가상 분석 설정">{scenarioSettings}</section>}
+
           <section className={`stock-analysis-execution ${analysisOutdated ? "outdated" : strategyAnalysis ? "has-result" : "not-run"}`}>
             <div>
               <span>STOCKSCOPE STRATEGY</span>
@@ -489,12 +493,13 @@ export default function StockAnalysisWorkspace({
                     </small>
                   </div>
                   <dl>
-                    <div><dt>기준가</dt><dd>{formatNumber(plan?.entry_price ?? strategyAnalysis.data_freshness.eod_close, "원")}</dd></div>
+                    <div><dt>{plan ? "기준가" : "확정 종가 참고"}</dt><dd>{formatNumber(plan?.entry_price ?? (plan ? null : strategyAnalysis.data_freshness.eod_close), "원")}</dd></div>
                     <div><dt>손절 기준</dt><dd>{formatNumber(plan?.invalidation_price, "원")}</dd></div>
                     <div><dt>1차 목표</dt><dd>{formatNumber(plan?.target1_price, "원")}</dd></div>
                     <div><dt>2차 목표</dt><dd>{formatNumber(plan?.target2_price, "원")}</dd></div>
                   </dl>
                   <p className="stock-analysis-plan-note">
+                    {!plan && <strong>가격 계획 미확인 · </strong>}
                     {analysisOutdated ? "이전 입력 기준 가격 계획입니다. 변경 입력은 아직 반영되지 않았습니다. " : strategyBusy ? "이전 완료 결과입니다. 새 계산 결과는 아직 반영되지 않았습니다. " : ""}
                     {manualReferenceBasis
                       ? "사용자가 입력한 참고가격 시나리오를 기준으로 계산한 결과입니다. 공식 확정 EOD 가격 계획이 아닙니다."
@@ -638,7 +643,7 @@ export default function StockAnalysisWorkspace({
                 <span>
                   <small>ADVANCED</small>
                   <strong>전문 분석·세부 설정</strong>
-                  <em>참고가격·보유 시나리오와 기존 전문 분석은 필요할 때만 펼쳐봅니다.</em>
+                  <em>전략 조건·재무·기술지표와 상세 근거를 확인합니다.</em>
                 </span>
                 <b>펼치기</b>
               </summary>
