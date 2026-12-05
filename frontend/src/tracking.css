@@ -106,3 +106,49 @@
 .tracking-list-always .tracking-table td{vertical-align:middle}
 .tracking-list-always .tracking-detail dd{font-variant-numeric:tabular-nums}
 @media(max-width:860px){.tracking-list-always>.tracking-section-head{gap:10px}.tracking-add-shortcut{align-self:flex-start}}
+
+
+/* UX-R05: keep saved observation states explicit and readable. */
+.tracking-price-date {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--font-meta, 12px);
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.tracking-list-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--warning);
+  background: var(--surface-muted);
+  overflow-wrap: anywhere;
+}
+.tracking-list-error > div { min-width: 0; }
+.tracking-list-error p { margin: 4px 0 0; color: var(--text-secondary); }
+.tracking-list-error button {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 6px 10px;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  cursor: pointer;
+}
+.tracking-list-always .tracking-row-button {
+  white-space: normal;
+  max-width: 220px;
+  overflow-wrap: anywhere;
+}
+.tracking-list-always .tracking-row-button:focus-visible,
+.tracking-list-error button:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+@media (max-width: 600px) {
+  .tracking-list-error { align-items: flex-start; flex-direction: column; }
+  .tracking-list-filters > div { flex-wrap: wrap; gap: 8px; }
+}
