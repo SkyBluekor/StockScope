@@ -22,7 +22,7 @@ export default function StrategyResearchPanel({policy}:{policy:ProductionSelecti
   if(!open)return;
   let live=true;
   setLoadState("loading");setLoadError("");setRows([]);
-  listResearchManifests().then(r=>{if(live){setRows(r);setLoadState("ready")}})
+  listResearchManifests().then(r=>{if(live){if(!Array.isArray(r))throw Error("연구 목록 응답 형식이 올바르지 않습니다.");setRows(r);setLoadState("ready")}})
    .catch(e=>{if(live){setLoadState("error");setLoadError(e instanceof Error?e.message:String(e))}});
   return()=>{live=false};
  },[open,policy.policy_hash,retry]);
@@ -71,10 +71,11 @@ export default function StrategyResearchPanel({policy}:{policy:ProductionSelecti
    {message&&<p role="status">{message}</p>}
    {ready&&<><h4>등록된 연구 ({rows.length}건)</h4>
    {rows.length===0?<p>등록된 연구 없음</p>:rows.map(r=><details className="sim-research-record" key={r.id}>
-    <summary>{r.hypothesis} · 검증 대기</summary>
+    <summary>{r.hypothesis} · 사전 등록 기록</summary>
     <p>제외 {r.removed_keys.join(", ")} · {r.registered_at}</p>
     <p>검증 {r.criteria.holdout_start} ~ {r.criteria.holdout_end} · 최소 개선 {r.criteria.minimum_delta_pp}%p · 허용 낙폭 {r.criteria.maximum_drawdown_pct}%</p>
-    <small>지문 {r.manifest_hash} · 운영 변경 불가</small>
+    <p>등록된 기준선 {r.baseline_strategy_keys.length}개 · 비교 후보 {r.candidate_keys.length}개 · 운영 변경 불가</p>
+    <details><summary>등록 기술 정보</summary><small>지문 {r.manifest_hash} · {r.status} · {r.evaluation_status}</small></details>
     <ResearchWalkForwardPanel key={r.manifest_hash} id={r.id} hash={r.manifest_hash}/>
    </details>)}</>}
   </>}

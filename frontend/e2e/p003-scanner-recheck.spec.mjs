@@ -626,7 +626,8 @@ test("P5 research list distinguishes loading, unavailable, and confirmed empty w
   let reads=0, writes=0, release;
   const held=new Promise(resolve=>{release=resolve;});
   const scanner_baseline={scanner_version:"test",baseline_id:"baseline",production_fingerprint:"test",production_policy_fingerprint:"test"};
-  await page.route("**/api/simulation/strategy-governance/overview",route=>fulfill(route,{
+  let overviewFails=true;
+  await page.route("**/api/simulation/strategy-governance/overview",route=>overviewFails?fulfill(route,{detail:"합성 운영 조회 실패"},503):fulfill(route,{
     registry:{operating_count:2,candidate_count:0,on_hold_count:0,demoted_count:0},
     evidence:{artifact_count:0,current_count:0,stale_or_missing_count:0},
     proposal:{latest_id:null},approval:{blocked_reason:"Q7_APPROVAL_PROTOCOL_UNAPPROVED"},
@@ -645,6 +646,13 @@ test("P5 research list distinguishes loading, unavailable, and confirmed empty w
   await page.route("**/api/simulation/horizon-policy",route=>fulfill(route,{options:[]}));
   await page.goto("/simulation");
   await page.getByRole("tab",{name:"전략 성과 검증",exact:true}).click();
+  const ops=page.getByRole("region",{name:"전략 운영",exact:true});
+  await expect(ops.getByRole("alert")).toContainText("전략 운영 상태 조회 실패");
+  overviewFails=false;
+  await ops.getByRole("button",{name:"운영 상태 다시 조회"}).click();
+  await expect(ops.getByText("운영 변경 잠금",{exact:true})).toBeVisible();
+  await expect(ops).toContainText("실제 사용 정책 전략 2개");
+  await expect(ops).toContainText("별도 격리 평가");
   const panel=page.locator(".sim-research-panel");
   await expect(panel.locator("summary").first()).toBeVisible();
   expect(reads).toBe(0);

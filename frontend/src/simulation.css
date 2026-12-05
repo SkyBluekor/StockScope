@@ -1217,3 +1217,12 @@
 .sim-research-record[open]>summary{margin-bottom:12px}
 .sim-research-panel .sim-notice p{margin:0 0 8px;overflow-wrap:anywhere}
 @media(max-width:680px){.sim-research-form .sim-prospective-form{grid-template-columns:minmax(0,1fr)}.sim-research-form>.sim-primary{width:100%}}
+
+
+/* P5 UX-05: readable research progression without a new visual system. */
+.sim-strategy-ops-next{margin:16px 18px 0;padding:12px 0;border-top:1px solid var(--border-subtle);line-height:1.55}
+.sim-strategy-ops-next p,.sim-research-calendar-state p,.sim-research-plan-state p{margin:5px 0;color:var(--text-secondary);overflow-wrap:anywhere}
+.sim-research-plan-state,.sim-research-calendar-state{margin:12px 0;padding:12px 0;border-top:1px solid var(--border-subtle);overflow-wrap:anywhere}
+.sim-research-plan-state strong{color:var(--text-primary)}
+.sim-research-calendar-state details summary{cursor:pointer}
+.sim-research-record .sim-breakdown-scroll:focus-visible{outline:2px solid var(--accent-primary);outline-offset:-2px}

@@ -3,6 +3,7 @@ import {createRoot} from "react-dom/client";
 import HoldingDecisionPanel from "../src/components/HoldingDecisionPanel";
 import StockTrackingActions from "../src/components/StockTrackingActions";
 import FeedbackPanel from "../src/components/FeedbackPanel";
+import ResearchWalkForwardPanel from "../src/components/ResearchWalkForwardPanel";
 import ProspectiveEvaluationPanel from "../src/components/ProspectiveEvaluationPanel";
 import {getHoldingDecisionSupport, getHoldingManagement} from "../src/services/holdingsApi";
 
@@ -51,7 +52,9 @@ function Fixture() {
 }
 
 createRoot(document.getElementById("root")).render(
-  new URLSearchParams(window.location.search).get("ux04")==="feedback"
+  new URLSearchParams(window.location.search).get("ux05")==="1"
+    ? <ResearchWalkForwardPanel id="research-test" hash="manifest-test" />
+    : new URLSearchParams(window.location.search).get("ux04")==="feedback"
     ? <FeedbackPanel />
     : new URLSearchParams(window.location.search).get("ux04")==="prospective"
     ? <ProspectiveEvaluationPanel />
