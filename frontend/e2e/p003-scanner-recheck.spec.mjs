@@ -959,7 +959,7 @@ test("UX-R03 rich Scanner keeps risk and action visible, details progressive",as
   const decision=detail.getByRole("region",{name:"선택한 종목의 쉬운 판단"});
   await expect(page.getByRole("region",{name:"종목 찾기 결과 요약"})).toContainText("반환 후보 15개");
   await expect(decision).toContainText("6/9 조건 충족");
-  await expect(decision.getByText(/합성 중요 위험 경고/)).toBeVisible();
+  await expect(decision.locator(".scanner-r03-key-reasons").getByText(/합성 중요 위험 경고/)).toBeVisible();
   await expect(decision.getByText("현재 가격 미확인 · 지금 진입 판단 불가",{exact:true})).toBeVisible();
   await expect(detail.locator(".stock-news-panel")).toHaveCount(0);
   await expect(decision.getByRole("region",{name:"해외 금리 참고자료"})).not.toBeVisible();

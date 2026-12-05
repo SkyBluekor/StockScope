@@ -84,8 +84,8 @@ export default function ScannerDecisionSummary({ candidate, quoteSnapshot, onOpe
     || candidate.conditions.missing > 0;
   const quoteStatus = quote.state === "NOT_CHECKED" ? "현재 가격 미확인 · 지금 진입 판단 불가"
     : quote.state === "CHECKING" ? "새 시세 확인 중 · 진입 판단 보류"
-    : quote.state === "ERROR" ? "새 시세 확인 실패 · 진입 판단 보류"
-    : quote.state === "OUT_OF_RANGE" ? "새 가격이 당시 범위 밖 · 재검증 필요"
+    : quote.state === "ERROR" ? "새 시세 확인 실패 · 현재 진입 판단 보류"
+    : quote.state === "OUT_OF_RANGE" ? "새 가격이 분석일 참고 범위 밖 · 재검증 필요"
     : quote.state === "IN_RANGE" ? "당시 가격 범위 안 · 현재 전략·위험 재검증 전"
     : "현재 가격 조건 미확인 · 진입 판단 보류";
   return (
@@ -120,6 +120,7 @@ export default function ScannerDecisionSummary({ candidate, quoteSnapshot, onOpe
           </li>)}</ul> : <p>부족한 조건 {view.missingCount}개는 확인됐지만 상세 항목이 제공되지 않았어요. 전략·가격 탭에서 근거를 확인하세요.</p>}
           {view.missingConditions.length > 0 && view.missingConditions.length < view.missingCount && <small>전체 미충족 조건 중 제공된 대표 항목만 표시했어요.</small>}
         </div>}
+        {(candidate.priority?.strengths ?? []).length > 2 && <ul>{candidate.priority!.strengths.slice(2).map((item,index)=><li key={index}>{item}</li>)}</ul>}
         <p>{view.caution}</p>
         <p>{keepAsOfNextStep ? view.next : quote.nextStep}</p>
         <p>현재 전략·위험: 재검증 전 · 분석일 후보 순위는 변경되지 않았어요.</p>

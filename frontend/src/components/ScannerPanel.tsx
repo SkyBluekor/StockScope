@@ -49,7 +49,7 @@ import useScannerQuote from "./useScannerQuote";
 import { asOfPriorityLabel } from "./scannerQuoteTruth";
 import { marketScopeSwitchAllowed, type MarketScanRequest } from "../services/investmentNavigation";
 import { scannerOriginEvidence, type ScannerOriginEvidence } from "../services/scannerOrigin";
-import { beginnerCandidatePresentation, simpleConditionStatus, compactCandidateStatus } from "./scannerDecisionPresentation";
+import { compactCandidateStatus } from "./scannerDecisionPresentation";
 import { scannerCandidateEvidence, scannerTieSummary } from "./scannerCandidateEvidence";
 import {
   scannerRecheckFilterDescription,
@@ -486,7 +486,7 @@ function CandidateDetail({
             <span>{candidate.market} · {candidate.code}</span>
           </div>
           <div className="scanner-selected-tags">
-            <span className={`scanner-state-badge ${tone}`}>분석일 · {simpleConditionStatus(candidate)}</span>
+            <span className="scanner-s30-current-unchecked">현재 진입 판단 별도</span>
             <span>{candidate.strategy_easy_name}</span>
 
           </div>
@@ -783,8 +783,8 @@ function CandidateDetail({
           <button type="button" className="scanner-ux5-primary-action" onClick={onAnalyze}>
             전문 분석 보기 →
           </button>
-          {holdingsReady && !isWatched && <button type="button" className="scanner-ux5-secondary-action" disabled={actionBusy} onClick={onAddWatch}>관심 등록</button>}
-          {holdingsReady && isWatched && onOpenHoldings && (
+          {holdingsReady && !isWatched && !isHeld && <button type="button" className="scanner-ux5-secondary-action" disabled={actionBusy} onClick={onAddWatch}>관심 등록</button>}
+          {holdingsReady && (isWatched || isHeld) && onOpenHoldings && (
             <button type="button" className="scanner-ux5-secondary-action" onClick={onOpenHoldings}>
               내 종목 관리 →
             </button>

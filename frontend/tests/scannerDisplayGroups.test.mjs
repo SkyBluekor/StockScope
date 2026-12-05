@@ -126,7 +126,8 @@ test("S30: UI uses merged display and stable original indices but does not chang
   assert.match(panel, /selectedSampleIndex >= displayLayout\.visibleFeaturedCount/);
   assert.match(panel, /member\.fromOriginalMore/);
   assert.match(panel, /선택 중인 추가 후보/);
-  assert.match(panel, /분석일 · \{simpleConditionStatus\(candidate\)\}/);
+  assert.match(summary, /분석일 판단/);
+  assert.match(summary, /\{compactCandidateStatus\(candidate\)\}/);
   assert.match(panel, /현재 진입 판단 별도/);
   assert.doesNotMatch(panel, /rank_candidates\(/);
 });
