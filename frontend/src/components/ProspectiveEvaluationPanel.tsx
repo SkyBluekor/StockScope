@@ -214,7 +214,7 @@ export default function ProspectiveEvaluationPanel() {
   }
 
   async function registerP5Evidence(row: StrategyEvidenceEligibilityRow) {
-    if (!latestDetail?.report?.id || !row.strategy_version_id || !row.creation_allowed) return;
+    if (busy || loadState !== "ready" || evidenceBusy != null || !latestDetail?.report?.id || !row.strategy_version_id || !row.creation_allowed) return;
     setEvidenceBusy(row.strategy_key);
     setEvidenceMessage(null);
     try {
@@ -475,7 +475,7 @@ export default function ProspectiveEvaluationPanel() {
                         ) : row.creation_allowed && row.strategy_version_id ? (
                           <button
                             className="sim-secondary"
-                            disabled={evidenceBusy != null}
+                            disabled={busy || loadState !== "ready" || evidenceBusy != null}
                             onClick={() => void registerP5Evidence(row)}
                           >
                             {evidenceBusy === row.strategy_key ? "등록 중…" : "P5 근거로 등록"}
@@ -503,9 +503,9 @@ export default function ProspectiveEvaluationPanel() {
           )}
         {!latestDetail?.report && (
           <div className="sim-prospective-empty">
-            <strong>아직 등록할 평가 근거가 없습니다.</strong>
+            <strong>{loadState === "ready" ? "아직 등록할 평가 근거가 없습니다." : "등록 가능 근거 미확인"}</strong>
             <p>
-              현재 상태 · 평가 Report 없음 · 추천 기록 {count(status?.sample_count)}건 · 정상 수집 {count(status ? status.capture_counts.COMPLETE ?? 0 : null)}회 · 확인 필요 {count(captureFailures)}회
+              현재 상태 · {loadState === "ready" ? "평가 Report 없음" : "평가 Report 미확인"} · 추천 기록 {count(status?.sample_count)}건 · 정상 수집 {count(status ? status.capture_counts.COMPLETE ?? 0 : null)}회 · 확인 필요 {count(captureFailures)}회
             </p>
             <p>
               Prospective 평가가 완료되면 Strategy Version을 확인한 뒤 P5 검토 근거로 등록할 수 있습니다.
@@ -580,7 +580,7 @@ export default function ProspectiveEvaluationPanel() {
       <details className="sim-prospective-history">
         <summary>수집 상태 상세</summary>
         {captures.length === 0 ? (
-          <p>아직 Scanner prospective 기록이 없습니다.</p>
+          <p>{loadState === "ready" ? "아직 Scanner prospective 기록이 없습니다." : "수집 기록 미확인"}</p>
         ) : (
           <div className="sim-prospective-capture-list">
             {captures.slice(0, 10).map((row) => (
