@@ -349,7 +349,7 @@ export default function StockAnalysisWorkspace({
                   </strong>
                 </div>
                 <div>
-                  <span>분석 기준</span>
+                  <span>확정 종가 기준일</span>
                   <strong>{formatDate(stock.data_date)}</strong>
                 </div>
               </div>
@@ -473,15 +473,16 @@ export default function StockAnalysisWorkspace({
 
           {strategyAnalysis && summary && (
             <>
-              <section className="stock-analysis-verdict" aria-label="현재 분석 요약">
+              <section className="stock-analysis-verdict" aria-label="전략 분석 요약">
                 <div className="stock-analysis-verdict-main">
-                  <span>신규 진입 판단</span>
+                  <span>{analysisOutdated ? "이전 입력 기준 진입 판단" : strategyBusy ? "이전 완료 진입 판단" : manualReferenceBasis ? "가상 시나리오 진입 판단" : "신규 진입 판단"}</span>
+                  <small>{strategyBasisDate ? `기초 확정 일봉 ${formatDate(strategyBasisDate)}` : "분석 기준일 미확인"}{analysisOutdated ? " · 변경 입력 미반영" : strategyBusy ? " · 새 계산 중" : ""}</small>
                   <strong>{summary.action_plan.label || summary.verdict_label}</strong>
                   <h3>{summary.action_plan.headline}</h3>
                   <p>{summary.action_plan.summary || summary.summary}</p>
                 </div>
                 <div className="stock-analysis-strategy">
-                  <span>현재 전략</span>
+                  <span>해당 분석의 전략</span>
                   <strong>{selectedStrategy ? strategyLabel[selectedStrategy.strategy] ?? selectedStrategy.strategy : "뚜렷한 우선 전략 없음"}</strong>
                   <small>{summary.top_strategy.score == null ? "전략 적합도 계산 결과를 확인하세요." : `전략 형태 적합도 ${summary.top_strategy.score} / 100 · 진입 확률 점수가 아닙니다.`}</small>
                 </div>
@@ -514,6 +515,7 @@ export default function StockAnalysisWorkspace({
                     <div><dt>2차 목표</dt><dd>{formatNumber(plan?.target2_price, "원")}</dd></div>
                   </dl>
                   <p className="stock-analysis-plan-note">
+                    {analysisOutdated ? "이전 입력 기준 가격 계획입니다. 변경 입력은 아직 반영되지 않았습니다. " : strategyBusy ? "이전 완료 결과입니다. 새 계산 결과는 아직 반영되지 않았습니다. " : ""}
                     {manualReferenceBasis
                       ? "사용자가 입력한 참고가격 시나리오를 기준으로 계산한 결과입니다. 공식 확정 EOD 가격 계획이 아닙니다."
                       : confirmedEodBasis
