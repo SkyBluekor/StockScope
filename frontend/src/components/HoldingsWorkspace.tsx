@@ -355,7 +355,7 @@ function stockPositionListSummary(stock: HoldingStock) {
   }
   const total = positions.reduce((sum, position) => sum + quantityNumber(position.quantity), 0);
   return {
-    quantity: `총 ${quantity(String(total))}주`,
+    quantity: `기록 합 ${quantity(String(total))}주`,
     average: `${positions.length}개 보유 기록`,
   };
 }
@@ -2159,8 +2159,9 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
                     ) : (
                       <>
                         <div className="holdings-position-quick-status">
-                          <span>총 보유</span>
+                          <span>기록 수량 합</span>
                           <strong>{quantity(String(totalHeldQuantity))}주</strong>
+                          <small>실제 잔고 합계 미검증</small>
                         </div>
                         <div className="holdings-position-quick-status">
                           <span>보유 기록</span>
