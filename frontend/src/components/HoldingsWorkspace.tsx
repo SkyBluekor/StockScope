@@ -1694,6 +1694,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
         </button>
       </section>
 
+      {stockListLoaded && stockListError && <p className="holdings-summary-stale" role="status">이전 목록 기준 요약 · 최신 조회 실패</p>}
       <section className="holdings-summary" aria-label="내 종목 요약">
         <div><span>관심 종목</span><strong>{stockListLoaded ? summary.watched : "—"}</strong></div>
         <div><span>보유 종목</span><strong>{stockListLoaded ? summary.held : "—"}</strong></div>
@@ -1755,7 +1756,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
               <button className="holdings-primary" type="button" onClick={() => setAddOpen(true)}>종목 추가</button>
             </div>
           ) : (
-            <div className="holdings-stock-table-wrap">
+            <div className="holdings-stock-table-wrap" role="region" aria-label="내 종목 목록 표" tabIndex={0}>
               <table className={`holdings-stock-table perspective-${stockFilter}`}>
                 <thead>
                   {stockFilter === "watch" ? (
@@ -1794,8 +1795,10 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
                         onClick={() => setSelectedStockId(stock.stock_id)}
                       >
                         <td>
-                          <strong>{stock.name}</strong>
-                          <small>{stock.ticker} · {stock.market}</small>
+                          <button type="button" className="holdings-select-stock" aria-pressed={selectedStockId === stock.stock_id} onClick={(event) => { event.stopPropagation(); setSelectedStockId(stock.stock_id); }}>
+                            <strong>{stock.name}</strong>
+                            <small>{stock.ticker} · {stock.market}</small>
+                          </button>
                         </td>
 
                         {stockFilter === "watch" ? (
@@ -2067,8 +2070,8 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
                 <section className="holdings-watch-overview" aria-label="관심 종목 현재 판단">
                   <div className="holdings-watch-overview-head">
                     <div>
-                      <span>현재 판단</span>
-                      <strong>{detail.decision_context?.entry.label ?? stockDecisionText(detail)}</strong>
+                      <span>저장된 분석 당시 판단</span>
+                      <strong>{selectedAnalysis ? stockDecisionText(detail) : "분석 필요"}</strong>
                       <p>{detail.decision_context?.entry.summary || detail.decision_context?.entry.decision_reason || "최신 분석에서 현재 조건을 확인하세요."}</p>
                     </div>
                     <div className="holdings-watch-date">
@@ -2080,8 +2083,9 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
                     <div><span>분석 기준가</span><strong>{money(selectedAnalysis?.reference_price)}</strong></div>
                     <div><span>전략</span><strong>{selectedAnalysis ? (strategyLabel[selectedAnalysis.strategy_key] ?? selectedAnalysis.strategy_key) : "분석 필요"}</strong></div>
                     <div><span>투자 기간 의도</span><strong>{selectedAnalysis ? horizonContextText(selectedAnalysis.horizon_context) : "-"}</strong></div>
-                    <div><span>마지막 분석</span><strong>{compactDate(selectedAnalysis?.market_date)}</strong></div>
+                    
                   </div>
+                  <p className="holdings-watch-basis-note">{selectedAnalysis ? "저장 분석 기준 · 현재 시세에서 진입 가능하다는 의미가 아닙니다." : "저장된 판단을 확인할 수 없습니다."}</p>
                   {detail.is_held && (
                     <div className="holdings-watch-held-bridge">
                       <span>이 종목은 현재 보유 중입니다. 관심 관점과 실제 보유 관리는 분리해서 확인합니다.</span>
@@ -2162,6 +2166,12 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
                     )}
                   </div>
   
+                  {detail.positions.length > 0 && (!displayedPerformance || displayedPerformance.positions.length === 0) && (
+                    <section className="holdings-pnl-unavailable" aria-label="보유 손익" role="status">
+                      <strong>{loadingDetail ? "보유 손익 확인 중" : "보유 손익 미확인"}</strong>
+                      <small>평가 자료가 확인되지 않았습니다. 0원 또는 실제 손익으로 대체하지 않습니다.</small>
+                    </section>
+                  )}
                   {displayedPerformance && displayedPerformance.positions.length > 0 && (
                     <div className="holdings-pnl-block" aria-label="보유 손익">
                       <div className="holdings-pnl-head">
@@ -2351,6 +2361,12 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
                   loading={loadingDetail}
                 />
 
+                {detail.positions.length > 0 && (!management || management.positions.length === 0) && (
+                  <section className="holdings-management-unavailable" aria-label="보유분 관리 기준" role="status">
+                    <strong>{loadingDetail ? "적용 계획 확인 중" : "적용 계획 미확인"}</strong>
+                    <small>관리 자료가 확인되지 않았습니다. 계획 미적용으로 단정하지 않습니다.</small>
+                  </section>
+                )}
                 {management && management.positions.length > 0 && (
                   <div id="holdings-management-block" className="holdings-management-block" aria-label="보유분 관리 기준">
                     <div className="holdings-management-head">
