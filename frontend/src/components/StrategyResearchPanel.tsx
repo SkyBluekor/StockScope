@@ -46,11 +46,24 @@ export default function StrategyResearchPanel({policy}:{policy:ProductionSelecti
   if(next&&!busy){setLoadState("loading");setLoadError("");setRows([]);setMessage("")}
   setOpen(next);
  }}>
-  <summary onClick={e=>{if(busy)e.preventDefault()}}><strong>전략 집합 개선 연구 · 사전 등록</strong></summary>
+  <summary onClick={e=>{if(busy)e.preventDefault()}}><strong>전략 집합 개선 연구 · 저장 기록 및 사전 등록</strong></summary>
   {open&&<>
-   <p>현재 정책에서 일부 전략을 제외하는 가설을 사전에 등록합니다. 수치 기준은 연구용 선택이며 Q7 운영 승인과 관계없습니다.</p>
+   <p>저장 연구의 다음 검증 단계를 확인하거나 새 가설을 등록합니다. 연구 조건은 운영 승인과 별개입니다.</p>
    <p className="sim-research-baseline">기준선: <strong>{policy.policy_id}</strong> · 운영 전략 {keys.length}개 · <strong>운영 변경 없음</strong></p>
-   {ready&&<form className="sim-research-form" onSubmit={e=>{e.preventDefault();void save()}}>
+   {loadState==="loading"&&<p role="status" aria-live="polite">등록된 연구를 불러오는 중입니다…</p>}
+   {loadState==="error"&&<div className="sim-notice error" role="alert"><p>연구 목록을 불러오지 못했습니다. 저장된 연구가 없는 상태로 판단하지 않습니다.</p><p>{loadError}</p><button type="button" className="sim-secondary" onClick={()=>{setLoadState("loading");setLoadError("");setRetry(n=>n+1)}}>다시 조회</button></div>}
+   {message&&<p role="status">{message}</p>}
+   {ready&&<><h4>등록된 연구 ({rows.length}건)</h4>
+   {rows.length===0?<p>등록된 연구 없음</p>:rows.map(r=><details className="sim-research-record" key={r.id}>
+    <summary><strong>{r.hypothesis}</strong><small>사전 등록 기록 · 운영 변경 불가</small></summary>
+    <p>제외 {r.removed_keys.join(", ")} · {r.registered_at}</p>
+    <p>검증 {r.criteria.holdout_start} ~ {r.criteria.holdout_end} · 최소 개선 {r.criteria.minimum_delta_pp}%p · 허용 낙폭 {r.criteria.maximum_drawdown_pct}%</p>
+    <p>등록 기준선 {r.baseline_strategy_keys.length}개 · 비교 후보 {r.candidate_keys.length}개</p>
+    <p className="sim-research-record-next">다음 확인: 검증 구간 및 독립 평가 가능 여부</p>
+    <details><summary>등록 기술 정보</summary><small>지문 {r.manifest_hash} · {r.status} · {r.evaluation_status}</small></details>
+    <ResearchWalkForwardPanel key={r.manifest_hash} id={r.id} hash={r.manifest_hash}/>
+   </details>)}</>}
+   {ready&&<details className="sim-research-create"><summary>+ 새 연구 조건 등록</summary><form className="sim-research-form" onSubmit={e=>{e.preventDefault();void save()}}>
     <h4>새 연구 조건</h4>
     <label>개선 가설<textarea disabled={busy} required maxLength={2000} value={hypothesis} onChange={e=>setHypothesis(e.currentTarget.value)}/></label>
     <fieldset className="sim-research-strategies" disabled={busy}><legend>연구용 제외 전략 (운영에는 반영되지 않음)</legend>
@@ -65,19 +78,7 @@ export default function StrategyResearchPanel({policy}:{policy:ProductionSelecti
     </label>)}</div>
     <p className="sim-research-hint">조건은 등록 후 변경할 수 없습니다. 연구를 등록해도 성과 검증이나 운영 전략 변경이 자동으로 실행되지 않습니다.</p>
     <button className="sim-primary" type="submit" disabled={busy||remove.length===0||remove.length>=keys.length||!hypothesis.trim()||fields.some(([k])=>!values[k])}>{busy?"등록 중…":"연구 조건 고정"}</button>
-   </form>}
-   {loadState==="loading"&&<p role="status" aria-live="polite">등록된 연구를 불러오는 중입니다…</p>}
-   {loadState==="error"&&<div className="sim-notice error" role="alert"><p>연구 목록을 불러오지 못했습니다. 저장된 연구가 없는 상태로 판단하지 않습니다.</p><p>{loadError}</p><button type="button" className="sim-secondary" onClick={()=>{setLoadState("loading");setLoadError("");setRetry(n=>n+1)}}>다시 조회</button></div>}
-   {message&&<p role="status">{message}</p>}
-   {ready&&<><h4>등록된 연구 ({rows.length}건)</h4>
-   {rows.length===0?<p>등록된 연구 없음</p>:rows.map(r=><details className="sim-research-record" key={r.id}>
-    <summary>{r.hypothesis} · 사전 등록 기록</summary>
-    <p>제외 {r.removed_keys.join(", ")} · {r.registered_at}</p>
-    <p>검증 {r.criteria.holdout_start} ~ {r.criteria.holdout_end} · 최소 개선 {r.criteria.minimum_delta_pp}%p · 허용 낙폭 {r.criteria.maximum_drawdown_pct}%</p>
-    <p>등록된 기준선 {r.baseline_strategy_keys.length}개 · 비교 후보 {r.candidate_keys.length}개 · 운영 변경 불가</p>
-    <details><summary>등록 기술 정보</summary><small>지문 {r.manifest_hash} · {r.status} · {r.evaluation_status}</small></details>
-    <ResearchWalkForwardPanel key={r.manifest_hash} id={r.id} hash={r.manifest_hash}/>
-   </details>)}</>}
+   </form></details>}
   </>}
  </details>
 }
