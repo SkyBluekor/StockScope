@@ -669,6 +669,8 @@ test("P5 research list distinguishes loading, unavailable, and confirmed empty w
   await expect(ops.getByText("운영 변경 잠금",{exact:true})).toBeVisible();
   await expect(ops).toContainText("실제 사용 정책 전략 2개");
   await expect(ops).toContainText("별도 격리 평가");
+  await expect(ops.locator(".sim-strategy-ops-strip > div").first()).toContainText("Scanner 사용 정책");
+  expect(await ops.locator(".sim-strategy-ops-lock").evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector(".sim-strategy-ops-strip")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   const panel=page.locator(".sim-research-panel");
   await expect(panel.locator("summary").first()).toBeVisible();
   expect(reads).toBe(0);
@@ -681,6 +683,10 @@ test("P5 research list distinguishes loading, unavailable, and confirmed empty w
   await expect(panel.getByRole("button",{name:"연구 조건 고정"})).toHaveCount(0);
   await panel.getByRole("button",{name:"다시 조회"}).click();
   await expect(panel.getByText("등록된 연구 없음",{exact:true})).toBeVisible();
+  const create=panel.locator(".sim-research-create");
+  await expect(create).not.toHaveAttribute("open","");
+  expect(await panel.getByText("등록된 연구 없음",{exact:true}).evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector(".sim-research-create")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  await create.locator("summary").click();
   await expect(panel.getByRole("button",{name:"연구 조건 고정"})).toBeDisabled();
   await panel.getByRole("checkbox",{name:"strategy_a",exact:true}).check();
   await expect(panel.getByText("제외 1개 · 비교 후보 1개.",{exact:false})).toBeVisible();
@@ -795,9 +801,14 @@ test("UX-06 provider lookup failure is not missing configuration or live connect
   await expect(dialog.getByRole("alert")).toContainText("미설정이나 실제 연결 실패로 단정하지 않습니다");
   await expect(dialog.getByText("백엔드 API: 정상",{exact:false})).toBeVisible();
   await expect(dialog.getByRole("button",{name:"데이터 상태 닫기"})).toBeFocused();
+  const next=dialog.locator(".data-status-next");
+  await expect(next).toContainText("제공처 설정 상태를 다시 확인하세요.");
+  await expect(next.getByRole("button",{name:"설정 상태 다시 확인"})).toBeVisible();
+  expect(await next.evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector(".data-status-capabilities")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   fail=false;
   await dialog.getByRole("button",{name:"설정 상태 다시 확인"}).click();
   await expect(dialog).toContainText("기본 데이터 설정됨");
+  await expect(next).toContainText("필요한 기능의 설정과 시장 자료 기준일을 확인하세요.");
   await expect(dialog.getByText("설정됨 · 연결 확인 전",{exact:true})).toHaveCount(3);
   await dialog.getByText("연결 오류 및 DB 복구 안내",{exact:true}).click();
   await expect(dialog.getByText("tools/data/restore_recovery.py --check",{exact:false})).toBeVisible();
