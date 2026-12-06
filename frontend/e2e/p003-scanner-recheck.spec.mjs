@@ -1565,10 +1565,10 @@ test("UX-R06 status distinguishes unavailable backend, missing configuration and
 test("UX-R06 saved data task separates running progress and unavailable status without restarting",async({page})=>{
   const {calls,violations,pageErrors}=await setup(page);
   const id="r06-status-task";
-  let available=true,reads=0;
+  let available=true,reads=0,current=25;
   await page.route("**/api/backtest/jobs/"+id,route=>{
     reads++;
-    return available?fulfill(route,{job_id:id,status:"running",stage:"collecting",progress:{message:"검증용 시장 자료 준비",current:25,total:100,percent:25},updated_at:"2026-12-04T15:40:00+09:00"}):fulfill(route,{detail:"작업 상태 조회 실패"},503);
+    return available?fulfill(route,{job_id:id,status:"running",stage:"collecting",progress:{message:"검증용 시장 자료 준비",current,total:100,percent:current},updated_at:"2026-12-04T15:40:00+09:00"}):fulfill(route,{detail:"작업 상태 조회 실패"},503);
   });
   // This task test intentionally has no available market overview. Never return
   // the generic success stub as MarketDashboard or MacroReference data.
@@ -1588,9 +1588,12 @@ test("UX-R06 saved data task separates running progress and unavailable status w
   await expect(task).toContainText("시장 데이터 준비 중");
   await expect(task).toContainText("25 / 100");
   await expect(task.getByRole("button",{name:"진행 보기"})).toBeVisible();
+  current=60;
+  await expect(task).toContainText("60 / 100");
   available=false;
   await expect(task).toContainText("상태 확인 필요");
-  await expect(task).toContainText("마지막 확인 수치 · 25 / 100");
+  await expect(task).toContainText("마지막 확인 수치 · 60 / 100");
+  await expect(task).not.toContainText("25 / 100");
   await expect(task).toContainText("작업이 종료됐다고 판단하지 않습니다.");
   await expect(task.getByRole("button",{name:"진행 보기"})).toHaveCount(0);
   await page.setViewportSize({width:390,height:900});
@@ -1599,7 +1602,7 @@ test("UX-R06 saved data task separates running progress and unavailable status w
   await task.getByRole("button",{name:"상태 확인",exact:true}).click();
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"종목 후보 찾기",exact:true})).toHaveAttribute("aria-current","page");
-  await expect.poll(()=>reads).toBeGreaterThanOrEqual(3);
+  await expect.poll(()=>reads).toBeGreaterThanOrEqual(4);
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
   expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
