@@ -290,7 +290,7 @@ test("UX-04 feedback never displays a previous cohort's report on another cohort
     cohort_id:id,evidence_state:"SAMPLE_SIZE_POLICY_UNDEFINED",
     counts:{member_count:10,included_count:8,excluded_count:2,comparison_group_count:1,metric_sample_count:3},
     comparison:{groups:[{comparison_key:id,comparison_dimensions:{origin_kind:"OBSERVATION",market:"KOSPI",strategy:id},
-      member_count:8,maturity:{CENSORED:1},metrics:{return_20d:metric(3,id==="a"?12.34:4.56),realized_net_return:metric(0,null)}}]},
+      member_count:8,maturity:{CENSORED:1},metrics:{return_5d:metric(6,1.23),return_10d:metric(4,0),return_20d:metric(3,id==="a"?12.34:4.56),realized_net_return:metric(0,null),censored_mark_return:metric(1,-2.5)}}]},
     exclusion_reasons:{}
   }});
   await page.route("**/*",route=>{
@@ -327,6 +327,29 @@ test("UX-04 feedback never displays a previous cohort's report on another cohort
   await panel.getByRole("button",{name:"저장 보고서 다시 조회"}).click();
   await expect(table).toContainText("+4.56%");
   await expect(table).toContainText("0 / 8건");
+  await expect(table.getByText("집계 표본 없음",{exact:true})).toBeVisible();
+  const builder=panel.locator(".sim-feedback-builder-disclosure");
+  await expect(builder).not.toHaveAttribute("open","");
+  expect(await table.evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector(".sim-feedback-builder-disclosure")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  await table.getByText("관측 기간·상태 상세",{exact:true}).click();
+  await expect(table).toContainText("6 / 8건");
+  await expect(table).toContainText("+0.00%");
+  await expect(table).toContainText("4 / 8건");
+  await expect(table).toContainText("-2.50%");
+  for(const width of [1920,1440,1280,1024,768,390]){
+    await page.setViewportSize({width,height:900});
+    const actual=await panel.locator(".sim-feedback-detail").evaluate(el=>el.clientWidth-parseFloat(getComputedStyle(el).paddingLeft)-parseFloat(getComputedStyle(el).paddingRight));
+    if(actual<=1000){
+      expect(await table.evaluate(el=>el.scrollWidth-el.clientWidth),String(width)).toBeLessThanOrEqual(2);
+      for(const cell of await table.locator("tbody td").all()){
+        const fits=await cell.evaluate(el=>{const b=el.getBoundingClientRect(),p=el.closest(".sim-breakdown-scroll").getBoundingClientRect();return b.left>=p.left-1&&b.right<=p.right+1;});
+        expect(fits).toBe(true);
+      }
+    }
+  }
+  await builder.locator("summary").click();
+  await expect(builder.getByLabel("비교 묶음 이름")).toBeVisible();
+  await expect(builder.getByRole("button",{name:"Scanner Tracking 전체 추가"})).toBeVisible();
   expect(writes).toEqual([]);
   expect(unexpected).toEqual([]);
 });
