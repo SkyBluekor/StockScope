@@ -1477,3 +1477,65 @@ test("UX-R06 saved research and calendar plans precede creation and never imply 
   expect(violations).toEqual([]);
   expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
 });
+
+
+test("UX-R06 status distinguishes unavailable backend, missing configuration and mismatched market dates",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  let health=false,configured=false;
+  await page.route("**/api/health",route=>health?fulfill(route,{status:"ok"}):fulfill(route,{detail:"테스트 연결 실패"},503));
+  await page.route("**/api/providers/status",route=>health?fulfill(route,{krx:{configured,role:"market"},dart:{configured:true,role:"disclosure"},naver_news:{configured:true,provider_kind:"mock",role:"news"},kis:{enabled:false,role:"broker"},real_trading:false}):fulfill(route,{detail:"설정 미확인"},503));
+  const breadth={total:100,up:30,down:60,flat:10,up_ratio:.3,avg_abs_change_rate:2};
+  await page.route("**/api/market/dashboard",route=>fulfill(route,{
+    real_trading:false,data_date:"2026-12-03",requested_date:"2026-12-04",fallback_used:true,
+    data_freshness:{status:"FALLBACK",message:"시장 기준일 불일치",requested_date:"2026-12-04",data_date:"2026-12-03",kospi_data_date:"2026-12-04",kosdaq_data_date:"2026-12-03",aggregate_available:false},
+    market_sessions:{KOSPI:{index_date:"2026-12-04",stock_date:"2026-12-04",status:"READY",fallback_used:false,breadth,source:"KRX"},KOSDAQ:{index_date:"2026-12-03",stock_date:"2026-12-03",status:"READY",fallback_used:true,breadth,source:"KRX"}},
+    market:{regime:"미확인",volatility_proxy:"미확인",breadth},indices:{kospi:{close:2500,change_rate:1,date:"2026-12-04"},kosdaq:{close:800,change_rate:-1,date:"2026-12-03"}},history:{kospi:[{close:2500}],kosdaq:[{close:800}]},strong_groups:[],top_turnover:[],summary:"검증용 시장 자료",sources:{}
+  }));
+  await page.route("**/api/market/history?**",route=>fulfill(route,{kospi:[{close:2500}],kosdaq:[{close:800}]}));
+  await page.route("**/api/macro/reference-diagnostic**",route=>fulfill(route,{reference_diagnostic:{horizons:[],source:{current_observation_date:null}}}));
+  await page.reload();
+  const trigger=page.locator(".data-status-trigger");
+  await expect(trigger).toContainText("백엔드 상태 확인 필요");
+  await trigger.click();
+  const dialog=page.getByRole("dialog",{name:"데이터 상태",exact:true});
+  const next=dialog.locator(".data-status-next");
+  await expect(next).toContainText("서버 실행 상태를 확인한 뒤 다시 조회하세요.");
+  await expect(dialog).toContainText("기업·공시 정보의 설정을 확인하지 못했습니다.");
+  await expect(dialog).not.toContainText("기업·공시 정보만 제한됩니다.");
+  await expect(dialog.getByText("확인되지 않음",{exact:true})).toHaveCount(4);
+  health=true;
+  await next.getByRole("button",{name:"설정 상태 다시 확인"}).click();
+  await expect(next).toContainText("신규 수집에는 KRX 설정이 필요합니다.");
+  await expect(dialog).toContainText("KRX 키가 없어도 저장된 확정 일봉이 있으면");
+  await dialog.getByRole("button",{name:"시장 현황에서 기준일 확인"}).click();
+  await expect(page.getByRole("region",{name:"시장 현황",exact:true})).toBeVisible();
+  await trigger.click();
+  await expect(dialog.getByRole("region",{name:"마지막 조회 시장 자료"})).toContainText("2026-12-04");
+  await expect(dialog.getByRole("region",{name:"마지막 조회 시장 자료"})).toContainText("2026-12-03");
+  await expect(dialog).toContainText("시장 기준일 불일치 · 동일 날짜의 자료로 간주하지 않습니다.");
+  configured=true;
+  await next.getByRole("button",{name:"설정 상태 다시 확인"}).click();
+  await expect(next).toContainText("시장별 기준일이 일치하는지 시장 현황에서 확인하세요.");
+  await expect(dialog.getByText("설정됨 · 연결 확인 전",{exact:true})).toHaveCount(3);
+  await dialog.getByText("연결 오류 및 DB 복구 안내",{exact:true}).click();
+  await expect(dialog.getByText("tools/data/restore_recovery.py --check",{exact:false})).toBeVisible();
+  await expect(dialog).toContainText("운영 DB에 자동 덮어쓰거나 중단 표시를 임의로 삭제하지 않습니다.");
+  await dialog.getByText("연결 오류 및 DB 복구 안내",{exact:true}).click();
+  await page.keyboard.press("Escape");
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1920,1440,1280,1024,768,390]){
+      await page.setViewportSize({width,height:900});
+      await trigger.click();
+      await expect(next).toBeVisible();
+      expect(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth),theme+" "+width).toBeLessThanOrEqual(2);
+      await page.screenshot({path:test.info().outputPath("ux-r06-status-"+theme+"-"+width+".png"),animations:"disabled"});
+      await page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+    }
+  }
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+  expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
+});
