@@ -9,6 +9,11 @@ from pydantic import BaseModel, Field
 
 from app.core.config import PROJECT_ROOT
 from app.prospective.rank_comparison import compare_capture_candidates
+from app.prospective.decision_ledger import read_decision_ledger
+from app.prospective.comparison_observation import evaluate_comparison_capture
+from app.prospective.capture_observation_journal import list_journal, capture_journal
+from app.prospective.saved_capture_comparison import compare_saved_captures
+from app.prospective.stock_capture_timeline import stock_capture_timeline
 from app.prospective import (
     ProspectiveCatalogError,
     ProspectiveEvaluationError,
@@ -80,6 +85,7 @@ def _raise(error: Exception) -> None:
         "PROSPECTIVE_SCHEMA_UNSUPPORTED",
         "PROSPECTIVE_EVALUATION_ALREADY_RUNNING",
         "PROSPECTIVE_EXIT_POLICY_CHANGED",
+        "PROSPECTIVE_RUN_REQUEST_CONFLICT",
     }:
         status = 409
     else:
@@ -106,6 +112,83 @@ def list_prospective_captures(
         return _service().catalog.list_captures(limit=limit)
     except ProspectiveCatalogError as error:
         _raise(error)
+
+
+@router.get("/capture-journal")
+def list_scanner_capture_journal(
+    limit: int = Query(default=20, ge=1, le=50),
+):
+    """User-facing saved Scanner history; never starts another Scanner job."""
+    service = _service()
+    return list_journal(service.catalog.db_path, limit=limit)
+
+
+@router.get("/stock-history/{market}/{ticker}")
+def get_scanner_stock_timeline(
+    market: Literal["KOSPI", "KOSDAQ"],
+    ticker: str,
+    limit: int = Query(default=20, ge=1, le=30),
+    offset: int = Query(default=0, ge=0, le=100000),
+):
+    """Per-stock, saved-only Scanner timeline. No Scanner/market writes."""
+    service = _service()
+    return stock_capture_timeline(
+        service.catalog.db_path, service.evaluator.market.db_path,
+        market=market, ticker=ticker, limit=limit, offset=offset,
+    )
+
+
+@router.get("/captures/{capture_id}/observation-journal")
+def get_scanner_capture_observation_journal(capture_id: str):
+    """Frozen 5/10/20-session EOD follow-up, read-only and non-executable."""
+    service = _service()
+    return capture_journal(
+        service.catalog.db_path, service.evaluator.market.db_path,
+        capture_id=capture_id,
+    )
+
+
+@router.get("/captures/{capture_id}/comparison-ledger")
+def get_scanner_comparison_ledger(
+    capture_id: str,
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    role: str | None = None,
+    sampled_only: bool = False,
+):
+    """P1 saved population and comparison sample; read-only, no reranking."""
+    return read_decision_ledger(
+        db_path=_service().catalog.db_path, capture_id=capture_id,
+        limit=limit, offset=offset, role=role, sampled_only=sampled_only,
+    )
+
+
+@router.get("/captures/{capture_id}/comparison-observations")
+def get_scanner_comparison_observations(capture_id: str):
+    """Current saved-market comparison observations; never writes or fetches."""
+    service = _service()
+    return evaluate_comparison_capture(service.catalog.db_path, service.evaluator.market.db_path, capture_id=capture_id)
+
+
+@router.get("/captures/{capture_id}/cohort-observation")
+def get_comparison_cohort_observation(capture_id: str):
+    from app.prospective.cohort_observation import comparison_cohort_report
+    service = _service()
+    return comparison_cohort_report(service.catalog.db_path, service.evaluator.market.db_path,
+                                    capture_id=capture_id)
+
+
+@router.get("/captures/{capture_id}/compare-history")
+def compare_scanner_capture_history(
+    capture_id: str,
+    previous_capture_id: str = Query(min_length=1, max_length=128),
+):
+    """Compare recorded candidate lists from two COMPLETE Scanner runs."""
+    return compare_saved_captures(
+        _service().catalog.db_path,
+        previous_capture_id=previous_capture_id,
+        current_capture_id=capture_id,
+    )
 
 
 @router.get("/captures/{capture_id}/candidate-comparison")

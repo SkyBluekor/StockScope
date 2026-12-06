@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from "react";
+import { normalizeScannerOrigin, type ScannerOriginEvidence } from "./services/scannerOrigin";
+import { matchingHoldingReference, type HoldingReviewReference, type MarketScanRequest } from "./services/investmentNavigation";
 import NumericStepper, { formatIntegerInput, parseFormattedNumber } from "./components/NumericStepper";
 import { BeginnerGlossary, BeginnerIndicatorSummary, TermHelp } from "./components/BeginnerHelp";
 import { AnalysisDetailHeader, AnalysisHub, PullbackConfirmationPanel, type AnalysisSection } from "./components/AnalysisHub";
@@ -273,7 +275,9 @@ export default function App() {
 
   const [providers, setProviders] = useState<ProviderStatus | null>(null);
   const [dataStatusOpen, setDataStatusOpen] = useState(false);
-  const [providerRefreshing, setProviderRefreshing] = useState(false);
+  const [providerRefreshing, setProviderRefreshing] = useState(true);
+  const [providerStatusFailed, setProviderStatusFailed] = useState(false);
+  const [systemCheckedAt, setSystemCheckedAt] = useState<string | null>(null);
   const [activeDataTask, setActiveDataTask] = useState<DataTaskSnapshot | null>(() => readActiveDataTask());
   const [dashboard, setDashboard] = useState<MarketDashboard | null>(null);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
@@ -282,6 +286,23 @@ export default function App() {
   const [macroReferenceLoading, setMacroReferenceLoading] = useState(false);
   const [macroReferenceError, setMacroReferenceError] = useState<string | null>(null);
   const [appPage, setAppPage] = useState<AppPage>(() => pageFromPathname(window.location.pathname));
+  const primaryNavRef = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    const nav = primaryNavRef.current;
+    if (!nav) return;
+    const revealActive = () => {
+      const active = nav.querySelector<HTMLElement>('[aria-current="page"]');
+      if (!active || nav.scrollWidth <= nav.clientWidth) return;
+      const outer = nav.getBoundingClientRect();
+      const inner = active.getBoundingClientRect();
+      if (inner.left < outer.left) nav.scrollLeft += inner.left - outer.left;
+      else if (inner.right > outer.right) nav.scrollLeft += inner.right - outer.right;
+    };
+    revealActive();
+    const observer = new ResizeObserver(revealActive);
+    observer.observe(nav);
+    return () => observer.disconnect();
+  }, [appPage]);
   const [initialAnalysisSelection] = useState(() => readAnalysisSelectionContext());
   const [stockCode, setStockCode] = useState(initialAnalysisSelection?.code ?? "005930");
   const [stockMarket, setStockMarket] = useState<"KOSPI" | "KOSDAQ">(initialAnalysisSelection?.market ?? "KOSPI");
@@ -312,6 +333,9 @@ export default function App() {
   const [analysisSection, setAnalysisSection] = useState<AnalysisSection>("summary");
   const [selectedStrategyIndex, setSelectedStrategyIndex] = useState(0);
   const [scannerOrigin, setScannerOrigin] = useState(initialAnalysisSelection?.scannerOrigin ?? false);
+  const [originEvidence, setOriginEvidence] = useState<ScannerOriginEvidence | null>(initialAnalysisSelection?.originEvidence ?? null);
+  const [holdingReference, setHoldingReference] = useState<HoldingReviewReference | null>(null);
+  const [marketScanRequest, setMarketScanRequest] = useState<MarketScanRequest | null>(null);
   const selectedStockKeyRef = useRef(stockIdentity(stockMarket, stockCode));
   const stockSearchRequestIdRef = useRef(0);
   const stockContextRequestIdRef = useRef(0);
@@ -384,11 +408,18 @@ export default function App() {
     } else {
       setApiStatus("연결 실패");
     }
-    if (providerResult.status === "fulfilled") {
+    if (providerResult.status === "fulfilled"
+      && typeof providerResult.value?.krx?.configured === "boolean"
+      && typeof providerResult.value?.dart?.configured === "boolean"
+      && typeof providerResult.value?.naver_news?.configured === "boolean"
+      && typeof providerResult.value?.kis?.enabled === "boolean") {
       setProviders(providerResult.value);
+      setProviderStatusFailed(false);
     } else {
       setProviders(null);
+      setProviderStatusFailed(true);
     }
+    setSystemCheckedAt(new Date().toISOString());
     setProviderRefreshing(false);
   }
 
@@ -477,16 +508,24 @@ export default function App() {
     let cancelled = false;
     let timer: number | null = null;
 
+    // The effect stays alive while the same job is running. Its initial
+    // snapshot is not necessarily the latest successful progress response.
+    const currentTask = () => {
+      const saved = readActiveDataTask();
+      return !cancelled && saved?.jobId === activeDataTask.jobId && dataTaskIsRunning(saved) ? saved : null;
+    };
     const pollGlobalTask = async () => {
+      if (!currentTask()) return;
       try {
         const latest = await fetchBacktestJob(activeDataTask.jobId);
-        if (cancelled) return;
+        const current = currentTask();
+        if (!current) return;
         const total = latest.progress?.total ?? null;
         const next: DataTaskSnapshot = {
-          ...activeDataTask,
+          ...current,
           status: latest.status,
           stage: latest.stage,
-          message: latest.error || latest.progress?.message || activeDataTask.message,
+          message: latest.error || latest.progress?.message || current.message,
           current: latest.progress?.current ?? null,
           total,
           percent: total != null && total > 0 ? latest.progress?.percent ?? null : null,
@@ -498,9 +537,10 @@ export default function App() {
           timer = window.setTimeout(() => void pollGlobalTask(), 1200);
         }
       } catch {
-        if (cancelled) return;
+        const current = currentTask();
+        if (!current) return;
         const next: DataTaskSnapshot = {
-          ...activeDataTask,
+          ...current,
           status: "unknown",
           message: "진행 상태를 확인하지 못했습니다. 새 작업을 시작하지 말고 상태를 다시 확인하세요.",
         };
@@ -573,6 +613,10 @@ export default function App() {
     try {
       const result = await fetchStockContext(normalizedCode, market, { signal: controller.signal });
       if (requestId !== stockContextRequestIdRef.current || selectedStockKeyRef.current !== requestKey) return;
+      if (stockIdentity(result.market, result.code) !== requestKey
+          || (result.stock.code && result.stock.code.trim().toUpperCase() !== normalizedCode)) {
+        throw new Error("조회한 종목 정보가 선택 종목과 일치하지 않습니다.");
+      }
       setStock(result);
       setStockContextError(null);
       setStockMessage(`${result.company.corp_name ?? result.stock.name ?? normalizedCode} 조회 완료`);
@@ -593,7 +637,7 @@ export default function App() {
 
   function chooseStock(
     item: StockSearchItem,
-    options: { loadContext?: boolean; origin?: "scanner" | null } = {},
+    options: { loadContext?: boolean; origin?: "scanner" | null; evidence?: ScannerOriginEvidence | null } = {},
   ) {
     const normalizedCode = item.code.trim().toUpperCase();
     const nextKey = stockIdentity(item.market, normalizedCode);
@@ -602,6 +646,9 @@ export default function App() {
 
     selectedStockKeyRef.current = nextKey;
     setScannerOrigin(options.origin === "scanner");
+    const evidence = options.origin === "scanner" ? normalizeScannerOrigin(options.evidence, item.market, normalizedCode) : null;
+    setOriginEvidence(evidence);
+    setHoldingReference(null);
     setStockCode(normalizedCode);
     setStockMarket(item.market);
     setSelectedStockName(item.name);
@@ -613,6 +660,7 @@ export default function App() {
       code: normalizedCode,
       name: item.name,
       scannerOrigin: options.origin === "scanner",
+      originEvidence: evidence,
     });
 
     if (!sameStock) {
@@ -659,6 +707,8 @@ export default function App() {
       setStockBusy(false);
       setStrategyBusy(false);
       setScannerOrigin(false);
+      setOriginEvidence(null);
+      setHoldingReference(null);
       setSelectedStockName("");
       setStockCode("");
       setStock(null);
@@ -874,6 +924,7 @@ const strategyName: Record<string, string> = {
   }
 
   function navigateApp(page: AppPage) {
+    if (page !== "scanner") setMarketScanRequest(null);
     const pathname = `/${page}`;
     if (window.location.pathname !== pathname) window.history.pushState({}, "", pathname);
     setAppPage(page);
@@ -889,9 +940,31 @@ const strategyName: Record<string, string> = {
     navigateApp("holdings");
   }
 
-  function openAnalysisFromHoldings(item: StockSearchItem) {
+  function openAnalysisFromHoldings(item: StockSearchItem, reference?: HoldingReviewReference | null) {
     chooseStock(item, { loadContext: true, origin: null });
+    setHoldingReference(matchingHoldingReference(reference ?? null, item.market, item.code));
+    // Force a fresh, explicitly requested comparison, even for the same ticker.
+    strategyRequestIdRef.current += 1;
+    strategyAbortRef.current?.abort();
+    strategyAbortRef.current = null;
+    setStrategyBusy(false);
+    setStrategyAnalysis(null);
+    setLastAnalysisInputSignature("");
+    setReferencePriceInput("");
+    setReferenceHighInput("");
+    setReferenceLowInput("");
+    setReferenceVolumeInput("");
+    setPositionMode("NOT_HELD");
+    setAveragePriceInput("");
+    setHoldingQuantityInput("");
+    setStrategyMessage("저장된 내 종목 판단과 비교하려면 새 분석을 실행하세요.");
+    setAnalysisSection("summary");
     navigateApp("analysis");
+  }
+
+  function openMarketScan(request: MarketScanRequest) {
+    setMarketScanRequest(request);
+    navigateApp("scanner");
   }
 
   function openActiveDataTask() {
@@ -899,7 +972,7 @@ const strategyName: Record<string, string> = {
     navigateApp("scanner");
   }
 
-  const dataSummary = dataStatusSummary(apiStatus, providers);
+  const dataSummary = dataStatusSummary(apiStatus, providers, providerRefreshing, providerStatusFailed);
   const dataTaskRunning = dataTaskIsRunning(activeDataTask);
 
   return (
@@ -909,13 +982,13 @@ const strategyName: Record<string, string> = {
           <StockScopeMark theme={theme} />
           <strong className="brand">StockScope</strong>
         </div>
-        <nav className="topnav" aria-label="주요 기능">
-          <button className={`nav-item ${appPage === "dashboard" ? "active" : ""}`} onClick={() => navigateApp("dashboard")}>시장 현황</button>
-          <button className={`nav-item ${appPage === "analysis" ? "active" : ""}`} onClick={() => navigateApp("analysis")}>종목 분석</button>
-          <button className={`nav-item ${appPage === "backtest" ? "active" : ""}`} onClick={() => navigateApp("backtest")}>종목 과거 성과</button>
-          <button className={`nav-item ${appPage === "scanner" ? "active" : ""}`} onClick={() => navigateApp("scanner")}>종목 후보 찾기</button>
-          <button className={`nav-item ${appPage === "simulation" ? "active" : ""}`} onClick={() => navigateApp("simulation")}>종목 성과 추적</button>
-          <button className={`nav-item ${appPage === "holdings" ? "active" : ""}`} onClick={() => navigateApp("holdings")}>내 종목 관리</button>
+        <nav ref={primaryNavRef} className="topnav" aria-label="주요 기능">
+          <button type="button" aria-current={appPage === "dashboard" ? "page" : undefined} className={`nav-item ${appPage === "dashboard" ? "active" : ""}`} onClick={() => navigateApp("dashboard")}>시장 현황</button>
+          <button type="button" aria-current={appPage === "analysis" ? "page" : undefined} className={`nav-item ${appPage === "analysis" ? "active" : ""}`} onClick={() => navigateApp("analysis")}>종목 분석</button>
+          <button type="button" aria-current={appPage === "backtest" ? "page" : undefined} className={`nav-item ${appPage === "backtest" ? "active" : ""}`} onClick={() => navigateApp("backtest")}>종목 과거 성과</button>
+          <button type="button" aria-current={appPage === "scanner" ? "page" : undefined} className={`nav-item ${appPage === "scanner" ? "active" : ""}`} onClick={() => navigateApp("scanner")}>종목 후보 찾기</button>
+          <button type="button" aria-current={appPage === "simulation" ? "page" : undefined} className={`nav-item ${appPage === "simulation" ? "active" : ""}`} onClick={() => navigateApp("simulation")}>종목 성과 추적</button>
+          <button type="button" aria-current={appPage === "holdings" ? "page" : undefined} className={`nav-item ${appPage === "holdings" ? "active" : ""}`} onClick={() => navigateApp("holdings")}>내 종목 관리</button>
         </nav>
         <div className="header-actions">
           <button
@@ -971,6 +1044,7 @@ const strategyName: Record<string, string> = {
               className={`data-status-trigger tone-${dataSummary.tone}`}
               onClick={() => setDataStatusOpen(true)}
               aria-haspopup="dialog"
+              aria-label={`데이터 상태 · ${dataSummary.label}`}
             >
               <span className="status-dot" aria-hidden="true" />
               <b>{dataSummary.label}</b>
@@ -985,6 +1059,11 @@ const strategyName: Record<string, string> = {
         providers={providers}
         task={activeDataTask}
         refreshing={providerRefreshing}
+        providerStatusFailed={providerStatusFailed}
+        checkedAt={systemCheckedAt}
+        dashboard={dashboard}
+        dashboardError={dashboardError}
+        onOpenMarket={() => { setDataStatusOpen(false); navigateApp("dashboard"); }}
         onClose={() => setDataStatusOpen(false)}
         onRefresh={() => void refreshSystemStatus()}
         onOpenTask={openActiveDataTask}
@@ -1002,6 +1081,7 @@ const strategyName: Record<string, string> = {
               macroReferenceError={macroReferenceError}
               onReload={() => void loadDashboard()}
               onNavigate={navigateApp}
+              onMarketScan={openMarketScan}
             />
           ) : appPage === "analysis" ? (
             <StockAnalysisWorkspace
@@ -1038,27 +1118,21 @@ const strategyName: Record<string, string> = {
               onRunAnalysis={() => void runStrategyAnalysis()}
               strategyMessage={strategyMessage}
               scannerOrigin={scannerOrigin}
+              originEvidence={normalizeScannerOrigin(originEvidence, stockMarket, stockCode)}
+              holdingReference={matchingHoldingReference(holdingReference, stockMarket, stockCode)}
               onBackToScanner={() => navigateApp("scanner")}
               onOpenHoldings={openHoldingsForStock}
-            >
-            {stock && (
-              <div className="strategy-test">
-                <div className="strategy-test-head">
-                  <div>
-                    <h3>분석 세부 설정</h3>
-                    <p>가상 참고가격과 보유 시나리오를 조정합니다. 실행은 기본 분석 영역에서 한 번만 합니다.</p>
-                  </div>
-                </div>
-
+              scenarioSettings={stock && (
                 <details className="stock-reference-scenario">
                   <summary>
                     <span>
                       <strong>가상 분석 조건</strong>
-                      <small>선택 · 공식 확정 일봉 분석을 덮어쓰지 않습니다. 실제 보유 수량·평균단가와 원장을 변경하지 않습니다.</small>
+                      <small>선택 · 참고가격·보유 상태 가정</small>
                     </span>
                     <b>펼치기</b>
                   </summary>
                   <div className="stock-reference-scenario-body">
+                    <p className="stock-analysis-scenario-guardrail">공식 확정 일봉 분석을 덮어쓰지 않습니다. 실제 보유 수량·평균단가와 원장을 변경하지 않습니다. 실행은 기본 분석 영역에서 한 번만 합니다.</p>
                 <div className="reference-price-editor">
                   <div className="reference-copy">
                     <strong>현재 참고가격 입력 <span>선택</span></strong>
@@ -1238,7 +1312,10 @@ const strategyName: Record<string, string> = {
                 </div>
                   </div>
                 </details>
-
+              )}
+            >
+            {stock && strategyAnalysis && (
+              <div className="strategy-test">
                 {strategyAnalysis && (
                   <>
                     <AnalysisHub
@@ -2243,11 +2320,13 @@ const strategyName: Record<string, string> = {
             />
           ) : appPage === "scanner" ? (
             <ScannerPanel
+              marketScanRequest={marketScanRequest}
+              onMarketScanRequestHandled={() => setMarketScanRequest(null)}
               aiReviewEnabled={jevReviewEnabled}
               aiReviewAvailable={jevReviewFeature?.available === true && jevReviewFeature.feature_status === "ACTIVE"}
               aiReviewFeatureStatus={jevFeatureLoading ? "STATUS_LOADING" : jevFeatureError ? "STATUS_ERROR" : jevReviewFeature?.feature_status ?? "STATUS_ERROR"}
-              onAnalyzeStock={(item) => {
-                chooseStock(item, { loadContext: true, origin: "scanner" });
+              onAnalyzeStock={(item, evidence) => {
+                chooseStock(item, { loadContext: true, origin: "scanner", evidence });
                 navigateApp("analysis");
               }}
               onOpenHoldings={(target) => openHoldingsForStock(target)}

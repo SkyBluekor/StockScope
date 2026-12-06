@@ -1,4 +1,7 @@
 import type { ReactNode } from "react";
+import type { ScannerOriginEvidence } from "../services/scannerOrigin";
+import type { HoldingReviewReference } from "../services/investmentNavigation";
+import { CompanySourceReference, FinancialSourceReference } from "./CompanySourceReference";
 import type { DomesticMarketSessionResponse, StockContext, StockDataContract, StockQuoteResponse, StockSearchItem, StrategyAnalysis } from "../services/api";
 import { analysisContractMessage, dataContractStatusLabel, dataContractTone } from "../services/dataContract";
 import type { StockQuotePollingState } from "../hooks/useStockQuote";
@@ -44,8 +47,11 @@ type Props = {
   onRefreshQuote: () => void;
   strategyMessage: string;
   scannerOrigin: boolean;
+  originEvidence?: ScannerOriginEvidence | null;
+  holdingReference?: HoldingReviewReference | null;
   onBackToScanner: () => void;
   onOpenHoldings: (target: { market: "KOSPI" | "KOSDAQ"; ticker: string; name: string }) => void;
+  scenarioSettings?: ReactNode;
   children?: ReactNode;
 };
 
@@ -150,18 +156,21 @@ export default function StockAnalysisWorkspace({
   onRefreshQuote,
   strategyMessage,
   scannerOrigin,
+  originEvidence,
+  holdingReference,
   onBackToScanner,
   onOpenHoldings,
+  scenarioSettings,
   children,
 }: Props) {
   const selectedStrategy = strategyAnalysis?.top_strategy ?? strategyAnalysis?.best_regular_strategy ?? null;
   const plan = strategyAnalysis?.risk_analysis.selected_plan ?? null;
   const summary = strategyAnalysis?.analysis_summary ?? null;
   const positiveSignals = summary
-    ? [...summary.priority_signals, ...summary.other_signals].filter((item) => item.status === "POSITIVE").slice(0, 4)
+    ? [...summary.priority_signals, ...summary.other_signals].filter((item) => item.status === "POSITIVE")
     : [];
   const cautionSignals = summary
-    ? [...summary.priority_signals, ...summary.other_signals].filter((item) => item.status === "NEGATIVE" || item.status === "CAUTION").slice(0, 4)
+    ? [...summary.priority_signals, ...summary.other_signals].filter((item) => item.status === "NEGATIVE" || item.status === "CAUTION")
     : [];
   const styleContext = summary?.entry_timing.style_context ?? null;
   const strategyBasisDate = strategyAnalysis?.data_freshness.eod_date ?? strategyAnalysis?.data_date ?? null;
@@ -193,6 +202,64 @@ export default function StockAnalysisWorkspace({
           <button type="button" onClick={onBackToScanner}>후보 목록으로 돌아가기</button>
         </div>
       )}
+
+      {scannerOrigin && originEvidence && (
+        <section className="stock-analysis-data-state" aria-label="선택 당시 Scanner 판단">
+          <div className="stock-analysis-resource-state">
+            <span>당시 탐색 판단 · {formatDate(originEvidence.basisDate)}</span>
+            <strong>{originEvidence.action} · {originEvidence.strategy}</strong>
+            <small>{originEvidence.reason}</small>
+            <small>조건 {originEvidence.passed ?? "?"}/{originEvidence.total ?? "?"}
+              {originEvidence.rank != null ? " · 당시 순위 "+originEvidence.rank : ""}
+              {" · 위험 "+(originEvidence.riskStatus ?? "미확인")}</small>
+            {originEvidence.generatedAt && <small>탐색 결과 생성 {originEvidence.generatedAt}</small>}
+            <small>탐색 화면에서 전달된 당시 참고 · DB 원본 검증을 대신하지 않습니다.
+              {originEvidence.captureStatus ? " 저장 상태 "+originEvidence.captureStatus : " 저장 상태 미확인"}</small>
+            {originEvidence.captureId && <details><summary>기록 참조</summary><small>{originEvidence.captureId}</small></details>}
+          </div>
+          <div className="stock-analysis-resource-state">
+            <span>반대 근거와 다음 확인</span>
+            <strong>{originEvidence.warnings[0] || originEvidence.missing[0] || "기록된 대표 위험·미충족 조건 없음"}</strong>
+            {originEvidence.invalidation != null && <small>당시 무효화 참고 가격 {formatNumber(originEvidence.invalidation,"원")}</small>}
+            {originEvidence.next && <small>{originEvidence.next}</small>}
+            {originEvidence.horizon && <small>기간 의도 {originEvidence.horizon} · {originEvidence.horizonStatus ?? "지원 미확인"}</small>}
+          </div>
+          <div className="stock-analysis-resource-state">
+            <span>현재 조회와 구분</span>
+            <strong>{stock ? "현재 조회 일봉 "+formatDate(stock.data_date) : "현재 일봉 확인 전"}</strong>
+            <small>{strategyBasisDate ? "별도 전략 분석 기준 "+formatDate(strategyBasisDate) : "현재 전략 재분석 전"}</small>
+            <small>현재 정보로 당시 추천을 수정하거나 실제 보유 계획을 자동 변경하지 않습니다.</small>
+          </div>
+        </section>
+      )}
+
+      {holdingReference && <section className="stock-analysis-company-summary" aria-label="내 종목 재판단 비교">
+        <div className="stock-analysis-section-heading"><span>REVIEW</span><h3>내 종목 재판단 비교</h3></div>
+        <p>{holdingReference.name} · {holdingReference.held ? "보유 중" : "관심 종목"} · 이동 시점의 저장 기록 참고</p>
+        <div className="stock-analysis-data-state">
+          <div className="stock-analysis-resource-state">
+            <span>기존 저장 판단</span>
+            <strong>{holdingReference.analysis ? holdingReference.analysis.action+" · "+holdingReference.analysis.strategy : "저장 분석 없음"}</strong>
+            {holdingReference.analysis && <small>{formatDate(holdingReference.analysis.date)} · 위험 {holdingReference.analysis.risk} · 리비전 {holdingReference.analysis.revision}</small>}
+            {holdingReference.analysis && <small>기준 {holdingReference.analysis.reference ?? "미확인"} · 손절 {holdingReference.analysis.stop ?? "미확인"} · 목표 {holdingReference.analysis.target1 ?? "미확인"} / {holdingReference.analysis.target2 ?? "미확인"}</small>}
+          </div>
+          <div className="stock-analysis-resource-state">
+            <span>새 종목 분석 · 별도 참고</span>
+            <strong>{strategyAnalysis && !analysisOutdated ? selectedStrategy ? strategyLabel[selectedStrategy.strategy] ?? selectedStrategy.strategy : "전략 결과 확인" : "새 분석 실행 필요"}</strong>
+            {strategyAnalysis && !analysisOutdated && <small>{formatDate(strategyBasisDate)} · {manualReferenceBasis ? "가상 참고가격 시나리오" : confirmedEodBasis ? "확정 일봉" : "기준 미확인"} · {strategyAnalysis.risk_gate.active ? "위험 차단" : "위험 차단 없음"}</small>}
+            {strategyAnalysis && !analysisOutdated && plan && <small>기준 {formatNumber(plan.entry_price,"원")} · 손절 {formatNumber(plan.invalidation_price,"원")} · 목표 {formatNumber(plan.target1_price,"원")} / {formatNumber(plan.target2_price,"원")}</small>}
+            <small>개별 실제 계좌의 관리 계획이나 적용 가능한 신규 제안이 아닙니다.</small>
+          </div>
+        </div>
+        {holdingReference.held && <details open><summary>이동 당시 실제 보유 관리 계획</summary>
+          {!holdingReference.plansKnown ? <p>관리 계획 조회 미확인</p> : holdingReference.plans.length === 0 ? <p>확인된 적용 계획 없음</p> :
+            <ul>{holdingReference.plans.map(p=><li key={p.positionId}>{p.account} · v{p.version} · {p.appliedAt}
+              <br/>손절 {p.stop} · 목표 {p.target1 ?? "미설정"} / {p.target2 ?? "미설정"}</li>)}</ul>}
+          <small>보유 계획은 이동 당시 참고입니다. 최신 계획과 변경 승인은 내 종목 관리에서 확인하세요.</small>
+        </details>}
+        <button type="button" onClick={() => onOpenHoldings({market:holdingReference.market,ticker:holdingReference.ticker,name:holdingReference.name})}>내 종목 관리로 돌아가기</button>
+        <small>이 비교 화면은 조회 전용이며 실제 보유 수량, 체결 기록, 적용 계획을 변경하지 않습니다.</small>
+      </section>}
 
       <section className="stock-analysis-search" aria-label="분석 종목 검색">
         <div className="stock-search-box">
@@ -284,14 +351,14 @@ export default function StockAnalysisWorkspace({
                   </strong>
                 </div>
                 <div>
-                  <span>분석 기준</span>
+                  <span>확정 종가 기준일</span>
                   <strong>{formatDate(stock.data_date)}</strong>
                 </div>
               </div>
             </div>
             <div className="stock-analysis-head-actions">
               <small>기본 정보와 차트는 조회 즉시 표시됩니다.</small>
-              <small>전략 계산은 아래에서 필요할 때 직접 실행합니다.</small>
+              <small>전략 계산은 필요할 때 직접 실행합니다.</small>
             </div>
           </section>
 
@@ -336,23 +403,7 @@ export default function StockAnalysisWorkspace({
             )}
           </div>
 
-          <MacroEventReferenceInline
-            market={stock.market}
-            ticker={stock.code}
-            endDate={stock.data_date}
-          />
-
-          <StockTrackingActions
-            code={stock.code}
-            market={stock.market}
-            name={stock.company.corp_name ?? stock.stock.name ?? selectedStockName}
-            referencePrice={stock.stock.close}
-            onOpenHoldings={onOpenHoldings}
-          />
-
-          <section className="stock-analysis-chart-stage">
-            <StockAnalysisPriceChart code={stock.code} market={stock.market} analysis={strategyAnalysis} />
-          </section>
+          {scenarioSettings && <section className="stock-analysis-scenario-stage" aria-label="가상 분석 설정">{scenarioSettings}</section>}
 
           <section className={`stock-analysis-execution ${analysisOutdated ? "outdated" : strategyAnalysis ? "has-result" : "not-run"}`}>
             <div>
@@ -405,21 +456,23 @@ export default function StockAnalysisWorkspace({
 
           {strategyAnalysis && summary && (
             <>
-              <section className="stock-analysis-verdict" aria-label="현재 분석 요약">
+              <section className="stock-analysis-verdict" aria-label="전략 분석 요약">
                 <div className="stock-analysis-verdict-main">
-                  <span>신규 진입 판단</span>
+                  <span>{analysisOutdated ? "이전 입력 기준 진입 판단" : strategyBusy ? "이전 완료 진입 판단" : manualReferenceBasis ? "가상 시나리오 진입 판단" : "신규 진입 판단"}</span>
+                  <small>{strategyBasisDate ? `기초 확정 일봉 ${formatDate(strategyBasisDate)}` : "분석 기준일 미확인"}{analysisOutdated ? " · 변경 입력 미반영" : strategyBusy ? " · 새 계산 중" : ""}</small>
                   <strong>{summary.action_plan.label || summary.verdict_label}</strong>
                   <h3>{summary.action_plan.headline}</h3>
-                  <p>{summary.action_plan.summary || summary.summary}</p>
+                  <details><summary>판단 설명 보기</summary><p>{summary.action_plan.summary || summary.summary}</p></details>
                 </div>
                 <div className="stock-analysis-strategy">
-                  <span>현재 전략</span>
+                  <span>해당 분석의 전략</span>
                   <strong>{selectedStrategy ? strategyLabel[selectedStrategy.strategy] ?? selectedStrategy.strategy : "뚜렷한 우선 전략 없음"}</strong>
                   <small>{summary.top_strategy.score == null ? "전략 적합도 계산 결과를 확인하세요." : `전략 형태 적합도 ${summary.top_strategy.score} / 100 · 진입 확률 점수가 아닙니다.`}</small>
                 </div>
                 <div className="stock-analysis-risk-summary">
                   <span>위험 수준</span>
                   <strong>{summary.risk_level}</strong>
+                  {strategyAnalysis.risk_gate.active && <b>위험 차단</b>}
                   <small>{summary.perspective}</small>
                 </div>
               </section>
@@ -440,13 +493,17 @@ export default function StockAnalysisWorkspace({
                     </small>
                   </div>
                   <dl>
-                    <div><dt>기준가</dt><dd>{formatNumber(plan?.entry_price ?? strategyAnalysis.data_freshness.eod_close, "원")}</dd></div>
+                    <div><dt>{plan ? "기준가" : "확정 종가 참고"}</dt><dd>{formatNumber(plan?.entry_price ?? (plan ? null : strategyAnalysis.data_freshness.eod_close), "원")}</dd></div>
                     <div><dt>손절 기준</dt><dd>{formatNumber(plan?.invalidation_price, "원")}</dd></div>
                     <div><dt>1차 목표</dt><dd>{formatNumber(plan?.target1_price, "원")}</dd></div>
                     <div><dt>2차 목표</dt><dd>{formatNumber(plan?.target2_price, "원")}</dd></div>
                   </dl>
                   <p className="stock-analysis-plan-note">
-                    {manualReferenceBasis
+                    {!plan && <strong>가격 계획 미확인 · </strong>}
+                    {analysisOutdated ? "이전 입력 기준 가격 계획입니다. 변경 입력은 아직 반영되지 않았습니다. " : strategyBusy ? "이전 완료 결과입니다. 새 계산 결과는 아직 반영되지 않았습니다. " : ""}
+                    {!plan
+                      ? "확정 종가는 참고용이며 손절·목표 계획이 제공되지 않았습니다."
+                      : manualReferenceBasis
                       ? "사용자가 입력한 참고가격 시나리오를 기준으로 계산한 결과입니다. 공식 확정 EOD 가격 계획이 아닙니다."
                       : confirmedEodBasis
                         ? "확정 일봉을 기준으로 계산한 공식 가격 계획입니다."
@@ -459,26 +516,27 @@ export default function StockAnalysisWorkspace({
                 <div className="stock-analysis-section-heading">
                   <span>판단 근거</span>
                   <h3>왜 이런 판단인가</h3>
-                  <p>현재 결론에 직접 영향을 주는 조건만 먼저 보여줍니다.</p>
+                  <p>긍정 조건과 주의 조건을 구분합니다.</p>
                 </div>
                 <div className="stock-analysis-evidence-columns">
                   <article className="positive">
                     <div><span>긍정적인 조건</span><strong>{positiveSignals.length}개</strong></div>
                     {positiveSignals.length > 0 ? (
-                      <ul>{positiveSignals.map((item) => <li key={item.key}><b>✓ {item.label}</b><span>{item.action_hint || item.detail}</span></li>)}</ul>
+                      <ul>{positiveSignals.slice(0, 2).map((item) => <li key={item.key}><b>✓ {item.label}</b><span>{item.action_hint || item.detail}</span></li>)}</ul>
                     ) : <p>현재 우선순위 신호 중 뚜렷한 긍정 조건이 없습니다.</p>}
                   </article>
                   <article className="caution">
                     <div><span>아직 부족하거나 주의할 조건</span><strong>{cautionSignals.length}개</strong></div>
                     {cautionSignals.length > 0 ? (
-                      <ul>{cautionSignals.map((item) => <li key={item.key}><b>△ {item.label}</b><span>{item.action_hint || item.detail}</span></li>)}</ul>
+                      <ul>{cautionSignals.map((item, index) => <li key={item.key}><b>△ {item.label}</b>{index === 0 && <span>{item.action_hint || item.detail}</span>}</li>)}</ul>
                     ) : <p>현재 우선순위 신호에서 큰 주의 조건이 확인되지 않았습니다.</p>}
                   </article>
                 </div>
-                {(summary.key_reasons.length > 0 || summary.change_conditions.length > 0) && (
+                {(positiveSignals.length > 0 || cautionSignals.length > 0 || summary.key_reasons.length > 0 || summary.change_conditions.length > 0) && (
                   <details className="stock-analysis-evidence-more">
                     <summary>전체 판단 근거와 변경 조건 보기</summary>
                     <div>
+                      <article><strong>전체 긍정·주의 조건</strong><ul>{[...positiveSignals, ...cautionSignals].map((item) => <li key={item.key}><b>{item.label}</b> · {item.action_hint || item.detail}</li>)}</ul></article>
                       <article><strong>핵심 근거</strong><ul>{summary.key_reasons.map((item) => <li key={item}>{item}</li>)}</ul></article>
                       <article><strong>판단이 바뀌는 조건</strong><ul>{summary.change_conditions.map((item) => <li key={item}>{item}</li>)}</ul></article>
                     </div>
@@ -529,12 +587,34 @@ export default function StockAnalysisWorkspace({
                       <div><dt>현금흐름</dt><dd>{strategyAnalysis.fundamental.recent_performance?.operating_cash_flow == null ? "확인 필요" : "데이터 확인됨"}</dd></div>
                     </dl>
                   ) : <p>현재 기업 재무 분석 데이터가 없습니다.</p>}
+                  <FinancialSourceReference evidence={strategyAnalysis.fundamental.reference_evidence} />
                   <small>세부 재무·공시 분석은 아래 전문 분석에서 확인합니다.</small>
                 </article>
 
               </section>
             </>
           )}
+
+          <MacroEventReferenceInline
+            market={stock.market}
+            ticker={stock.code}
+            endDate={stock.data_date}
+          />
+
+          <CompanySourceReference stock={stock} />
+
+          <StockTrackingActions
+            key={stock.market+":"+stock.code}
+            code={stock.code}
+            market={stock.market}
+            name={stock.company.corp_name ?? stock.stock.name ?? selectedStockName}
+            referencePrice={stock.stock.close}
+            onOpenHoldings={onOpenHoldings}
+          />
+
+          <section className="stock-analysis-chart-stage">
+            <StockAnalysisPriceChart code={stock.code} market={stock.market} analysis={strategyAnalysis} />
+          </section>
 
           <StockNewsPanel
             code={stock.code}
@@ -565,7 +645,7 @@ export default function StockAnalysisWorkspace({
                 <span>
                   <small>ADVANCED</small>
                   <strong>전문 분석·세부 설정</strong>
-                  <em>참고가격·보유 시나리오와 기존 전문 분석은 필요할 때만 펼쳐봅니다.</em>
+                  <em>전략 조건·재무·기술지표와 상세 근거를 확인합니다.</em>
                 </span>
                 <b>펼치기</b>
               </summary>

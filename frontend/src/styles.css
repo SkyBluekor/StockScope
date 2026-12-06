@@ -19015,7 +19015,7 @@ html[data-theme="dark"] .backtest-workspace.multi-strategy-workspace > .backtest
   flex: 0 0 auto;
 }
 
-@media (max-width: 1180px) {
+@media (max-width: 1380px) {
   .topbar {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-rows: auto 44px;
@@ -19122,3 +19122,241 @@ html[data-theme="dark"] .backtest-workspace.multi-strategy-workspace > .backtest
   font-weight: 650;
   letter-spacing: 0;
 }
+
+
+/* P5 UX-01: visible keyboard focus without changing the existing theme. */
+.topnav .nav-item:focus-visible,
+.header-actions button:focus-visible{
+  outline:2px solid var(--accent-primary);
+  outline-offset:-3px;
+}
+
+
+/* P5 UX-02: actionable market overview, before supporting tables. */
+.market-overview-next{margin:16px auto 20px;padding:14px 0;border-bottom:1px solid var(--line)}
+.market-overview-next>div>small{display:block;margin-top:5px;color:var(--text-subtle);line-height:1.5}
+.market-overview-next nav{flex:0 1 auto;min-width:0}
+.market-overview-next button.market-overview-primary{background:var(--primary);border-color:var(--primary);color:var(--on-primary,#fff)}
+.market-overview-next button:focus-visible{outline:2px solid var(--accent-primary);outline-offset:2px}
+.market-overview-head .date-box small{display:block;overflow-wrap:anywhere}
+.scanner-result-count-breakdown{font-variant-numeric:tabular-nums;line-height:1.5}
+@media(max-width:980px){.market-overview-next{align-items:flex-start;flex-direction:column;gap:12px}.market-overview-next nav{justify-content:flex-start;width:100%}}
+
+
+/* P5 UX-06: separate system check, cached market reference and recovery help. */
+.data-status-market,.data-status-recovery{border-top:1px solid var(--line);padding:14px 0;min-width:0}
+.data-status-market h3{margin:0 0 8px}
+.data-status-market dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:8px 0}
+.data-status-market dt,.data-status-market small,.data-status-recovery p{color:var(--text-subtle);line-height:1.55}
+.data-status-market dd{margin:4px 0;font-weight:700;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.data-status-market p,.data-status-recovery p{margin:8px 0;overflow-wrap:anywhere}
+.data-status-link{display:block;margin-top:10px;padding:8px 0;color:var(--primary);background:transparent;border:0;font:inherit;font-weight:700;cursor:pointer;text-align:left}
+.data-status-error{padding-left:10px;border-left:3px solid var(--warning);line-height:1.55;overflow-wrap:anywhere}
+.data-status-recovery summary{cursor:pointer;font-weight:700}
+.data-status-recovery code{display:block;padding:10px;border:1px solid var(--line);white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px}
+.data-status-panel button:focus-visible,.data-status-panel summary:focus-visible{outline:2px solid var(--accent-primary);outline-offset:2px}
+@media(max-width:430px){.data-status-market dl{grid-template-columns:1fr}}
+
+
+/* UX-07 visual acceptance: prevent header controls from covering navigation. */
+@media(min-width:1381px){
+  .topbar{grid-template-columns:max-content minmax(0,1fr) max-content;column-gap:12px}
+  .topnav{justify-content:safe center;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;overscroll-behavior-x:contain}
+  .topnav::-webkit-scrollbar{display:none}
+}
+@media(max-width:480px){
+  .topbar{column-gap:6px}
+  .brand-wrap{gap:5px}
+  .brand{font-size:18px;white-space:nowrap}
+  .header-actions{gap:5px}
+  .jev-mode-toggle{gap:5px;padding-inline:6px}
+  .jev-mode-label{font-size:0}
+  .jev-mode-label::after{content:"AI";font-size:12px}
+}
+
+
+/* Scanner history: use the actual detail panel width, not viewport width.
+   Fixed-width metric siblings used to compress the Korean verdict into a single-character column. */
+.scanner-selected-detail .scanner-evidence-compact-head {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  align-items: start;
+}
+.scanner-selected-detail .scanner-evidence-compact-head > div:first-child {
+  width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.scanner-selected-detail .scanner-evidence-status-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 12px;
+  word-break: keep-all;
+}
+.scanner-selected-detail .scanner-evidence-status-line > * {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.scanner-selected-detail .scanner-evidence-compact-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: 100%;
+  min-width: 0;
+  gap: 0;
+  border-top: 1px solid var(--line-soft);
+}
+.scanner-selected-detail .scanner-evidence-compact-metrics > span,
+.scanner-selected-detail .scanner-evidence-compact-metrics > span.sample {
+  min-width: 0;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--line-soft);
+  overflow-wrap: anywhere;
+}
+.scanner-selected-detail .scanner-evidence-compact-metrics > span:nth-child(odd) { padding-left: 0; }
+.scanner-selected-detail .scanner-evidence-compact-metrics > span:nth-child(even) { border-left: 1px solid var(--line-soft); }
+.scanner-selected-detail .scanner-evidence-compact-metrics > span small,
+.scanner-selected-detail .scanner-evidence-compact-metrics > span em { white-space: normal; word-break: keep-all; overflow-wrap: anywhere; }
+.scanner-selected-detail .scanner-evidence-compact-metrics b { font-size: 17px; font-variant-numeric: tabular-nums; }
+.scanner-selected-detail .scanner-evidence-details .scanner-evidence-summary { overflow-wrap: anywhere; }
+
+
+/* UX-R02 — a single aligned, decision-first market overview.
+   Scope all changes to this workspace; shared Scanner/analysis styles remain intact. */
+.market-overview-workspace{width:min(100%,var(--content-max,1320px));max-width:var(--content-max,1320px);margin:0 auto;min-width:0;container-type:inline-size}
+.market-r02-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;padding:0 0 16px;border-bottom:1px solid var(--line);margin:0 0 18px}
+.market-r02-head h1{margin:0 0 5px;font-size:clamp(22px,2vw,30px);line-height:1.25;color:var(--text-strong)}
+.market-r02-head small,.market-r02-source,.market-r02-local-date{font-size:13px;color:var(--text-subtle);line-height:1.5}
+.market-r02-head .market-r02-date{min-width:0;max-width:60%;padding:0;border:0;background:transparent;border-radius:0;text-align:right}
+.market-r02-date>strong{display:block;font-size:15px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.market-r02-date>small{display:block}
+.market-r02-source summary,.market-r02-details>summary{cursor:pointer;word-break:keep-all}
+.market-r02-source{margin-top:4px}
+.market-r02-source p{margin:6px 0;max-width:560px;text-align:left;overflow-wrap:anywhere}
+.market-r02-state{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;padding:10px 0;margin-bottom:12px;border-bottom:1px solid var(--line);color:var(--text);font-size:14px}
+.market-r02-state strong{color:var(--warning)}
+.market-r02-state span{color:var(--text-subtle)}
+.market-r02-error strong{color:var(--danger)}
+.market-r02-state details{flex-basis:100%;min-width:0}
+.market-r02-state details p{overflow-wrap:anywhere}
+.market-r02-board{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,.9fr);border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.market-r02-index,.market-r02-condition{min-width:0;padding:18px 20px;display:flex;flex-direction:column;gap:8px}
+.market-r02-index:first-child{padding-left:0}
+.market-r02-board>*+*{border-left:1px solid var(--line)}
+.market-r02-index-top,.market-r02-index-value,.market-r02-index-breadth{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 12px;min-width:0}
+.market-r02-index-top{justify-content:space-between;font-size:14px;font-weight:750}
+.market-r02-index-top small{font-size:12px;color:var(--text-subtle)}
+.market-r02-index-value strong{font-size:clamp(24px,2.3vw,34px);font-weight:800;color:var(--text-strong);font-variant-numeric:tabular-nums;letter-spacing:-.025em}
+.market-r02-index-value span{font-size:15px;font-weight:750;font-variant-numeric:tabular-nums}
+.market-r02-index .sparkline{width:100%;height:54px;max-width:100%;overflow:hidden}
+.market-r02-index .spark-empty{width:100%;min-height:40px;font-size:12px;color:var(--text-subtle)}
+.market-r02-index-breadth{font-size:13px;color:var(--text-subtle);font-variant-numeric:tabular-nums}
+.market-r02-index-breadth b{font-size:14px}
+.market-r02-condition{justify-content:center;padding-right:0;gap:12px}
+.market-r02-condition>div:not(.breadth-bar){display:grid;grid-template-columns:1fr;gap:4px}
+.market-r02-condition small,.market-r02-condition span{font-size:13px;color:var(--text-subtle)}
+.market-r02-condition strong{font-size:20px;color:var(--text-strong);word-break:keep-all;overflow-wrap:anywhere}
+.market-r02-condition .breadth-bar{height:7px;margin:0}
+.market-r02-actions.market-overview-next{width:100%;margin:0;padding:16px 0;gap:12px;border-top:0;border-bottom:1px solid var(--line)}
+.market-r02-actions>div>strong{margin:0}
+.market-r02-actions>div>small{margin:3px 0 0;font-size:12px}
+.market-r02-actions button small{font-size:12px;font-weight:500}
+.market-r02-details{margin:16px 0 0;min-width:0}
+.market-r02-details>summary{padding:12px 0;font-weight:750;font-size:15px;color:var(--text)}
+.market-r02-details>summary small{font-weight:400;color:var(--text-subtle);font-size:13px;margin-left:8px}
+.market-r02-details .dashboard-grid{width:100%;max-width:none;margin:12px 0 0}
+.market-r02-details .panel{min-width:0}
+.market-r02-details .table-wrap{max-width:100%;overflow-x:auto}
+.market-r02-secondary-actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+.market-r02-state button,.market-r02-secondary-actions button{background:transparent;color:var(--text);border:1px solid var(--line);padding:8px 12px;font:inherit;cursor:pointer}
+.market-overview-workspace :is(button,summary,[tabindex]):focus-visible{outline:2px solid var(--accent-primary);outline-offset:2px}
+@container (max-width:850px){
+  .market-r02-board{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .market-r02-index:nth-child(2){padding-right:0}
+  .market-r02-condition{grid-column:1/-1;border-left:0;border-top:1px solid var(--line);padding:12px 0;display:grid;grid-template-columns:1fr 1fr;align-items:start}
+  .market-r02-condition .breadth-bar{grid-column:1/-1;grid-row:2}
+  .market-r02-details .dashboard-grid{grid-template-columns:1fr}
+}
+@container (max-width:480px){
+  .market-r02-head{flex-direction:column;gap:10px}
+  .market-r02-head .market-r02-date{max-width:100%;text-align:left}
+  .market-r02-board{grid-template-columns:minmax(0,1fr)}
+  .market-r02-index,.market-r02-index:nth-child(2){padding:14px 0;border-left:0}
+  .market-r02-index:nth-child(2){border-top:1px solid var(--line)}
+  .market-r02-condition{grid-template-columns:minmax(0,1fr)}
+  .market-r02-condition .breadth-bar{grid-row:auto}
+  .market-r02-actions nav{width:100%;display:grid;grid-template-columns:minmax(0,1fr)}
+  .market-r02-details>summary small{display:block;margin:5px 0 0 14px}
+}
+
+
+/* UX-R04: four historical metrics form a complete responsive grid.
+   Scope to the historical summary rather than the existing six-field period grid. */
+.backtest-result-context[aria-label="과거 비교 핵심 성과"] {
+  container: ux-r04-history / inline-size;
+  min-width: 0;
+}
+.backtest-result-context[aria-label="과거 비교 핵심 성과"] .backtest-result-context-head > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.backtest-result-context[aria-label="과거 비교 핵심 성과"] .backtest-result-context-head > small {
+  flex-shrink: 1;
+}
+.backtest-result-context[aria-label="과거 비교 핵심 성과"] .backtest-result-context-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1px;
+  background: var(--line-soft);
+  border: 1px solid var(--line-soft);
+  margin-bottom: 8px;
+}
+.backtest-result-context[aria-label="과거 비교 핵심 성과"] .backtest-result-context-grid > div {
+  padding: 10px 12px;
+  background: var(--surface);
+  border: 0;
+  overflow-wrap: anywhere;
+}
+.backtest-result-context[aria-label="과거 비교 핵심 성과"] .backtest-result-context-grid strong {
+  font-size: 18px;
+  font-variant-numeric: tabular-nums;
+}
+@container ux-r04-history (min-width: 680px) {
+  .backtest-result-context[aria-label="과거 비교 핵심 성과"] .backtest-result-context-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@container ux-r04-history (max-width: 245px) {
+  .backtest-result-context[aria-label="과거 비교 핵심 성과"] .backtest-result-context-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.strategy-selector-hero details.strategy-beginner-explanation,
+.strategy-selector-hero details.strategy-next-check-card,
+.strategy-selector-hero details.strategy-recheck-note {
+  display: block;
+  min-width: 0;
+}
+.strategy-selector-hero details.strategy-beginner-explanation > summary,
+.strategy-selector-hero details.strategy-next-check-card > summary,
+.strategy-selector-hero details.strategy-recheck-note > summary {
+  cursor: pointer;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.strategy-selector-hero details[open].strategy-beginner-explanation > summary,
+.strategy-selector-hero details[open].strategy-next-check-card > summary,
+.strategy-selector-hero details[open].strategy-recheck-note > summary {
+  margin-bottom: 10px;
+}
+
+/* UX-R06: immediate next step next to the actual status, not after technical details. */
+.data-status-next { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.data-status-next > strong { font-size: 14px; }
+.data-status-next p { color: var(--text-subtle); font-size: 13px; line-height: 1.5; margin: 5px 0 9px; }
+.data-status-next button { min-height: 38px; max-width: 100%; border: 1px solid var(--primary); border-radius: 8px; background: var(--primary); color: #fff; padding: 7px 12px; font: inherit; font-size: 13px; font-weight: 850; cursor: pointer; }
+.data-status-next button:disabled { opacity: .6; cursor: default; }
+.data-status-previous { font-size: 13px; color: var(--text-subtle); margin: 0 0 8px; }
+.data-status-capability-row > strong, .data-status-next p { overflow-wrap: anywhere; }

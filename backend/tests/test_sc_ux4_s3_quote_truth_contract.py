@@ -30,7 +30,9 @@ def test_quote_traces_do_not_impersonate_current_strategy_validation() -> None:
     view = (ROOT / "ScannerPriceStatus.tsx").read_text(encoding="utf-8")
     truth = (ROOT / "scannerQuoteTruth.ts").read_text(encoding="utf-8")
     summary = (ROOT / "ScannerDecisionSummary.tsx").read_text(encoding="utf-8")
-    assert "분석일 · {simpleConditionStatus(candidate)}" in panel
+    assert "현재 진입 판단 별도" in panel
+    assert "분석일 판단" in summary
+    assert "{compactCandidateStatus(candidate)}" in summary
     assert "asOfPriorityLabel(candidate)" in panel
     assert "분석일 기준 후보 순위" in panel
     assert "분석일에 선택된 전략" in panel
