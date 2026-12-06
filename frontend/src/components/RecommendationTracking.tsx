@@ -343,7 +343,7 @@ export default function RecommendationTracking() {
   }
 
   function renderRowActions(row: TrackedRecommendation) {
-    return ({row.status === "ACTIVE" ? <><button className="tracking-text-button" disabled={busyKey === row.id || listLoading || Boolean(listError)} onClick={() => void refreshOne(row.id)}>최신 반영</button><button className="tracking-text-button tracking-stop" disabled={busyKey === row.id || listLoading || Boolean(listError)} onClick={() => void close(row.id)}>추적 종료</button></> : <button className="tracking-text-button tracking-delete" disabled={busyKey === row.id || listLoading || Boolean(listError)} onClick={() => void remove(row)}>기록 삭제</button>});
+    return (row.status === "ACTIVE" ? <><button className="tracking-text-button" disabled={busyKey === row.id || listLoading || Boolean(listError)} onClick={() => void refreshOne(row.id)}>최신 반영</button><button className="tracking-text-button tracking-stop" disabled={busyKey === row.id || listLoading || Boolean(listError)} onClick={() => void close(row.id)}>추적 종료</button></> : <button className="tracking-text-button tracking-delete" disabled={busyKey === row.id || listLoading || Boolean(listError)} onClick={() => void remove(row)}>기록 삭제</button>);
   }
 
   return (
