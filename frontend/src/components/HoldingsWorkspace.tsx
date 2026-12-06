@@ -2249,19 +2249,19 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
                           </>
                         );
                       })() : (
-                        <div className="holdings-pnl-position-table-wrap">
-                          <table className="holdings-pnl-position-table">
-                            <thead><tr><th>계좌</th><th>수량</th><th>평가손익</th><th>실현손익</th><th>범위</th></tr></thead>
-                            <tbody>
+                        <div className="holdings-pnl-position-table-wrap" role="region" aria-label="계좌별 평가손익" tabIndex={0}>
+                          <table className="holdings-pnl-position-table" role="table">
+                            <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">계좌</th><th scope="col" role="columnheader">수량</th><th scope="col" role="columnheader">평가손익</th><th scope="col" role="columnheader">실현손익</th><th scope="col" role="columnheader">범위</th></tr></thead>
+                            <tbody role="rowgroup">
                               {displayedPerformance.positions.map((pnl) => (
-                                <tr key={pnl.position_id}>
-                                  <td>{pnl.account_name || pnl.provider}</td>
-                                  <td>{quantity(pnl.quantity)}주</td>
-                                  <td className={pnlSignClass(pnl.unrealized_pnl)}>{signedMoney(pnl.unrealized_pnl)}</td>
-                                  <td className={pnlSignClass(pnl.confirmed_realized_pnl)}>
+                                <tr key={pnl.position_id} role="row">
+                                  <td role="cell" data-label="계좌">{pnl.account_name || pnl.provider}</td>
+                                  <td role="cell" data-label="수량">{quantity(pnl.quantity)}주</td>
+                                  <td role="cell" data-label="평가손익" className={pnlSignClass(pnl.unrealized_pnl)}>{signedMoney(pnl.unrealized_pnl)}</td>
+                                  <td role="cell" data-label="실현손익" className={pnlSignClass(pnl.confirmed_realized_pnl)}>
                                     {pnl.confirmed_realized_pnl == null ? "미확인" : signedMoney(pnl.confirmed_realized_pnl)}
                                   </td>
-                                  <td>{performanceStatusText(pnl.calculation_status)}</td>
+                                  <td role="cell" data-label="범위">{performanceStatusText(pnl.calculation_status)}</td>
                                 </tr>
                               ))}
                             </tbody>
