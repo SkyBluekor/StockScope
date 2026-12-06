@@ -469,3 +469,50 @@ test("UX-R05 prospective completed evidence keeps maturity, empty metrics and ex
   expect(writes).toEqual([]);
   expect(unexpected).toEqual([]);
 });
+
+
+test("UX-R05 VAL.2 keeps closed, censored and non-executed denominators separate",async({page})=>{
+  const base="/api/simulation/feedback",writes=[],unexpected=[];
+  const metric=(sample_count,average_pct)=>({sample_count,average_pct,median_pct:average_pct});
+  const group=(key,member_count,maturity,realized,censored)=>({comparison_key:key,comparison_dimensions:{origin_kind:"VIRTUAL_EXECUTION",market:"KOSPI",strategy:"pullback",exit_policy_token:key},member_count,source_types:{EXECUTION:member_count},maturity,metrics:{return_5d:metric(0,null),return_10d:metric(0,null),return_20d:metric(0,null),realized_net_return:realized,censored_mark_return:censored},censored_is_realized_return:false});
+  const groups=[group("POLICY-A",5,{MATURE_REALIZED:2,CENSORED:1,NON_EXECUTED:2},metric(2,0),metric(1,-3.25)),group("POLICY-B",3,{CENSORED:1,NON_EXECUTED:1,IMMATURE:1},metric(0,null),metric(1,4.2))];
+  const cohort={id:"val2",name:"VAL.2 비교",status:"READY",member_count:8,included_count:8,sources:[],members:Array.from({length:8},(_,i)=>({id:String(i),inclusion_status:"INCLUDED"})),reports:[{id:"report-val2"}]};
+  const report={id:"report-val2",cohort_id:"val2",status:"READY",summary:{cohort_id:"val2",evidence_state:"SAMPLE_SIZE_POLICY_UNDEFINED",counts:{member_count:8,included_count:8,excluded_count:0,comparison_group_count:2,metric_sample_count:2},comparison:{groups,cross_group_aggregation_allowed:false},exclusion_reasons:{},performance_conclusion_allowed:false}};
+  await page.route("**/*",route=>{
+    const url=route.request().url();
+    if(!url.startsWith(host+"/")&&!url.startsWith("data:")){unexpected.push(url);return route.abort("blockedbyclient");}
+    return route.continue();
+  });
+  await page.route("**/api/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const reply=(body,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(body)});
+    if(req.method()!=="GET"){writes.push(path);return reply({detail:"blocked"},405);}
+    if(path===base+"/cohorts")return reply([cohort]);
+    if(path===base+"/cohorts/val2")return reply(cohort);
+    if(path===base+"/reports/report-val2")return reply(report);
+    unexpected.push(path);return reply({detail:"blocked"},503);
+  });
+  await page.goto("/p004-test.html?ux04=feedback");
+  const panel=page.getByRole("region",{name:"성과 근거 비교"});
+  await panel.getByRole("button",{name:/VAL.2 비교/}).click();
+  const table=panel.getByRole("region",{name:"그룹별 성과 비교 표"});
+  const a=table.locator("tbody tr").filter({hasText:"POLICY-A"}),b=table.locator("tbody tr").filter({hasText:"POLICY-B"});
+  await expect(table.locator("tbody tr")).toHaveCount(2);
+  await expect(a.locator(".sim-feedback-execution-counts")).toContainText("종료 2 / 5건");
+  await expect(a.locator(".sim-feedback-execution-counts")).toContainText("미실행 등 2건");
+  await expect(a.locator("td[data-label='가상 실행 종료 수익']")).toContainText("+0.00%");
+  await expect(a.locator("td[data-label='가상 실행 종료 수익']")).toContainText("2 / 5건");
+  await expect(b.locator(".sim-feedback-execution-counts")).toContainText("종료 0 / 3건");
+  await expect(b.locator(".sim-feedback-execution-counts")).toContainText("진행 중 1건");
+  await expect(b.locator("td[data-label='가상 실행 종료 수익']")).toContainText("집계 표본 없음");
+  await expect(b.locator("td[data-label='가상 실행 종료 수익']")).not.toContainText("0.00%");
+  await a.getByText("관측 기간·상태 상세",{exact:true}).click();
+  await expect(a).toContainText("-3.25%");
+  await expect(a).toContainText("1 / 5건");
+  await page.setViewportSize({width:390,height:900});
+  expect(await table.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+  await a.scrollIntoViewIfNeeded();
+  await page.screenshot({path:test.info().outputPath("ux-r05-val2-mobile.png"),animations:"disabled"});
+  expect(writes).toEqual([]);
+  expect(unexpected).toEqual([]);
+});
