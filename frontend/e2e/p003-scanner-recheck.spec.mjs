@@ -1460,10 +1460,22 @@ test("UX-R06 saved research and calendar plans precede creation and never imply 
       for(const cell of await table.locator("tbody tr > :is(th,td)").all()){
         expect(await cell.evaluate(el=>{const b=el.getBoundingClientRect(),p=el.closest(".sim-breakdown-scroll").getBoundingClientRect();return b.left>=p.left-1&&b.right<=p.right+1;})).toBe(true);
       }
-      await ops.scrollIntoViewIfNeeded();
-      await page.screenshot({path:test.info().outputPath("ux-r06-operations-"+theme+"-"+width+".png"),animations:"disabled"});
-      await table.scrollIntoViewIfNeeded();
-      await page.screenshot({path:test.info().outputPath("ux-r06-folds-"+theme+"-"+width+".png"),animations:"disabled"});
+      // An expanded operations panel is taller than the viewport. Anchoring
+      // its entire region would capture the middle rather than the verdict.
+      for(const [key,target] of [["operations",ops.locator(".sim-strategy-ops-head")],["folds",table]]){
+        await target.evaluate(el=>{
+          const previous=el.style.scrollMarginTop;
+          const header=document.querySelector(".topbar")?.getBoundingClientRect().bottom??0;
+          el.style.scrollMarginTop=Math.max(0,header+12)+"px";
+          el.scrollIntoView({block:"start",inline:"nearest",behavior:"instant"});
+          el.style.scrollMarginTop=previous;
+        });
+        await expect.poll(()=>target.evaluate(el=>{
+          const top=el.getBoundingClientRect().top,header=document.querySelector(".topbar")?.getBoundingClientRect().bottom??0;
+          return top>=header-2&&top<innerHeight-40;
+        }),{message:key+" screenshot anchor "+theme+" "+width}).toBe(true);
+        await page.screenshot({path:test.info().outputPath("ux-r06-"+key+"-"+theme+"-"+width+".png"),animations:"disabled"});
+      }
     }
   }
   mode="conflict";
@@ -1472,6 +1484,7 @@ test("UX-R06 saved research and calendar plans precede creation and never imply 
   await expect(table).toHaveCount(0);
   await wf.getByText("미확인·충돌 날짜 보기",{exact:true}).first().click();
   await expect(wf.getByText("충돌: 2026-04-01")).toBeVisible();
+  await wf.getByText("충돌: 2026-04-01").scrollIntoViewIfNeeded();
   await page.screenshot({path:test.info().outputPath("ux-r06-calendar-conflict-390.png"),animations:"disabled"});
   mode="changed";
   await wf.getByRole("button",{name:"검증 구간 확인"}).click();
