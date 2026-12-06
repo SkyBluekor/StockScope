@@ -178,17 +178,19 @@ export default function DataStatusPanel({
         </section>
 
         {task && (
-          <section className={`data-status-task ${running ? "running" : task.status}`} aria-live="polite">
+          <section className={`data-status-task ${running ? "running" : task.status}`} aria-label="저장된 데이터 작업" aria-live="polite">
             <div>
               <span>{taskLabel(task)}</span>
               <strong>{task.message}</strong>
               <small>
+                {task.status === "unknown" && task.current != null ? "마지막 확인 수치 · " : ""}
                 {task.current != null && task.total != null && task.total > 0
                   ? `${task.current.toLocaleString()} / ${task.total.toLocaleString()}`
                   : task.current != null
                     ? `${task.current.toLocaleString()}건 처리`
-                    : "진행 정보 확인 중"}
+                    : task.status === "unknown" ? "진행 정보 미확인" : running ? "진행 정보 확인 중" : "처리 수치 미기록"}
               </small>
+              {task.status === "unknown" && <small>작업이 종료됐다고 판단하지 않습니다. 기존 작업 상태를 먼저 확인하세요.</small>}
             </div>
             <button type="button" onClick={onOpenTask}>
               {running ? "진행 보기" : task.status === "unknown" ? "상태 확인" : "결과 보기"}
