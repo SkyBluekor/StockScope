@@ -46,8 +46,7 @@ export default function StrategyOperationsPanel({
           <span className="sim-section-kicker">Strategy Operations</span>
           <h2>전략 운영</h2>
           <p>
-            검증 근거와 Production 적용 상태를 분리해서 보여줍니다.
-            최근 검증 결과가 자동으로 운영 전략을 바꾸지는 않습니다.
+            검증 결과는 운영 정책에 자동 반영되지 않습니다.
           </p>
         </div>
         <strong className={blocked ? "locked" : undefined}>
@@ -68,7 +67,24 @@ export default function StrategyOperationsPanel({
         </div>
       ) : overview ? (
         <>
+          {blocked && (
+            <p className="sim-strategy-ops-lock">
+              {q7Blocked ? "승격·강등 수치 기준(Q7)이 아직 사전 승인되지 않아 운영 전략 변경은 잠겨 있습니다." : "운영 변경 승인 조건을 충족하지 않았습니다."}
+              검증과 근거 축적은 계속할 수 있습니다.
+            </p>
+          )}
           <div className="sim-strategy-ops-strip">
+            <div>
+              <span>Scanner 사용 정책</span>
+              <strong>
+                {productionSourceLabel(overview.production_policy.policy_source)}
+              </strong>
+              <small>
+                실제 사용 정책 전략 {overview.production_policy.operating_strategies.length}개 · {overview.production_policy.rollback_available
+                  ? "롤백 가능"
+                  : "롤백 대기 없음"}
+              </small>
+            </div>
             <div>
               <span>등록부 운영 상태</span>
               <strong>{overview.registry.operating_count}개</strong>
@@ -86,42 +102,25 @@ export default function StrategyOperationsPanel({
               <strong>{proposalLabel(overview)}</strong>
               <small>{overview.proposal.gate_state ?? "현재 제안 없음"}</small>
             </div>
-            <div>
-              <span>Scanner 사용 정책</span>
-              <strong>
-                {productionSourceLabel(overview.production_policy.policy_source)}
-              </strong>
-              <small>
-                실제 사용 정책 전략 {overview.production_policy.operating_strategies.length}개 · {overview.production_policy.rollback_available
-                  ? "롤백 가능"
-                  : "롤백 대기 없음"}
-              </small>
-            </div>
           </div>
 
           {overview.production_policy.policy_source === "LEGACY_CURRENT_10_FALLBACK" && (
             <p className="sim-strategy-ops-warning" role="status">
-              현재 Scanner는 Legacy Fallback 정책을 사용합니다. 이 정책에는 원본 전략 버전과 정의 해시가 없어 신규 진입 후보도 S7에서 LEGACY_LIMITED로 분류될 수 있습니다.
-              정책을 임의로 활성화하거나 과거 캡처를 수정하지 않습니다.
+              기본 정책 사용 중 · 신규 후보의 엄격 검증 근거가 제한될 수 있습니다.
             </p>
           )}
           {(overview.production_policy.policy_source === "ACTIVE_SELECTION_POLICY" ||
             overview.production_policy.policy_source === "ROLLBACK_FALLBACK") && (
             <p className="sim-strategy-ops-loading">
-              정책에는 전략 식별 정보가 포함될 수 있지만, 신규 후보가 LOCAL_VALIDATED에 도달하려면 실제 엔진 통과 근거와 S7 엄격 검증이 별도로 필요합니다.
+              정책 식별 확인과 신규 후보의 실제 엔진 통과 검증은 별개입니다.
             </p>
           )}
 
-          {blocked && (
-            <p className="sim-strategy-ops-lock">
-              {q7Blocked ? "승격·강등 수치 기준(Q7)이 아직 사전 승인되지 않아 운영 전략 변경은 잠겨 있습니다." : "운영 변경 승인 조건을 충족하지 않았습니다."}
-              검증과 근거 축적은 계속할 수 있습니다.
-            </p>
-          )}
           <div className="sim-strategy-ops-next"><strong>연구 진행 순서</strong><p>연구 조건 고정 → 거래일·검증 구간 확인 → 별도 격리 평가 → 성과 근거 검토 → 별도 운영 승인. 구간 확인이나 연구 등록만으로 전략이 변경되지는 않습니다.</p></div>
           {!knownPolicy ? <p role="status" className="sim-strategy-ops-warning">정책 유형을 확인할 수 없어 신규 연구 등록을 제공하지 않습니다.</p> : <StrategyResearchPanel key={overview.production_policy.policy_hash} policy={overview.production_policy}/>}
           <details className="sim-strategy-ops-details">
             <summary>기술 정보 보기</summary>
+            <p>{overview.production_policy.policy_source === "LEGACY_CURRENT_10_FALLBACK" ? "Legacy Fallback에는 원본 전략 버전과 정의 해시가 없어 S7에서 LEGACY_LIMITED로 분류될 수 있습니다. 정책을 임의 활성화하거나 과거 캡처를 수정하지 않습니다." : "LOCAL_VALIDATED는 실제 엔진 통과 근거 및 S7 엄격 검증이 별도로 필요합니다."}</p>
             <dl>
               <div>
                 <dt>Scanner</dt>
