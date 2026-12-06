@@ -6,6 +6,10 @@ import FeedbackPanel from "../src/components/FeedbackPanel";
 import ResearchWalkForwardPanel from "../src/components/ResearchWalkForwardPanel";
 import ProspectiveEvaluationPanel from "../src/components/ProspectiveEvaluationPanel";
 import {getHoldingDecisionSupport, getHoldingManagement} from "../src/services/holdingsApi";
+// Load the production component styles and global theme tokens, as the real App does.
+import "../src/holdings.css";
+import "../src/simulation.css";
+import "../src/styles.css";
 
 // A test-only React mount of the genuine production component.
 // The browser suite intercepts ALL /api requests. No provider is reachable.
