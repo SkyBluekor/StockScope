@@ -1316,14 +1316,19 @@ test("UX-R05 Holdings separates actual recorded quantities, valuation and applie
   const status=(status)=>({status,reason_code:null});
   const source_status={ledger:status("VALID"),analysis:status("AVAILABLE"),performance:status("AVAILABLE"),management:status("AVAILABLE"),decision:status("AVAILABLE"),recovery:status("AVAILABLE"),watch:status("UNAVAILABLE")};
   let mode="complete";
+  const broker={...pos,position_id:"r05-broker",account_id:"r05-broker-account",account_name:"합성 연동 계좌",account_kind:"BROKER",provider:"KIS",quantity:"5",average_price:"12500",cost_basis:"62500"};
+  const brokerPnl={...pnl,...broker,market_value:"62500",unrealized_pnl:"0",unrealized_return_pct:"0"};
+  const brokerMgmt={...mgmt,position_id:broker.position_id,account_id:broker.account_id,account_name:broker.account_name,provider:broker.provider,active_plan:null,management_state:"NO_ACTIVE_PLAN"};
   const writes=[];
   await page.route("**/api/**",route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     if(req.method()!=="GET"){writes.push(path);return fulfill(route,{detail:"blocked"},405);}
-    if(path==="/api/holdings/stocks")return fulfill(route,[stock]);
+    const overlap=mode==="overlap";
+    const selectedStock=overlap?{...stock,positions:[pos,broker]}:stock;
+    if(path==="/api/holdings/stocks")return fulfill(route,[selectedStock]);
     if(path==="/api/holdings/stocks/"+stock.stock_id+"/workspace-context"){
       const missing=mode==="missing";
-      return fulfill(route,{context_version:"HOLDINGS_WORKSPACE_CONTEXT_V1",checked_at:"2026-12-02T16:00:00+09:00",stock,context_identity:{stock_id:stock.stock_id,market:stock.market,ticker:stock.ticker,market_confirmed_date:valuation.market_date},source_status:missing?{...source_status,performance:status("UNAVAILABLE"),management:status("UNAVAILABLE")}:source_status,current_state:{held:true,analysis_status:"VALID",analysis_current_use_allowed:true,valuation,attention_required:false,review_conditions:[]},data_contract:{resources:{analysis_result:{status:"VALID"},ledger:{status:"VALID",open_position_count:1}},actions:[]},performance:missing?null:performance,management:missing?null:management,positions:[{position:pos,performance:missing?null:pnl,management:missing?null:mgmt,decision:null,recovery:null,recovery_status:status("AVAILABLE"),watch:null,review_conditions:[]}]});
+      return fulfill(route,{context_version:"HOLDINGS_WORKSPACE_CONTEXT_V1",checked_at:"2026-12-02T16:00:00+09:00",stock:selectedStock,context_identity:{stock_id:stock.stock_id,market:stock.market,ticker:stock.ticker,market_confirmed_date:valuation.market_date},source_status:missing?{...source_status,performance:status("UNAVAILABLE"),management:status("UNAVAILABLE")}:source_status,current_state:{held:true,analysis_status:"VALID",analysis_current_use_allowed:true,valuation,attention_required:false,review_conditions:[]},data_contract:{resources:{analysis_result:{status:"VALID"},ledger:{status:"VALID",open_position_count:1}},actions:[]},performance:missing?null:overlap?{...performance,positions:[pnl,brokerPnl],aggregate:{available:false,mode:"POTENTIAL_OVERLAP",position_count:2,potential_overlap:true}}:performance,management:missing?null:overlap?{...management,positions:[mgmt,brokerMgmt]}:management,positions:[{position:pos,performance:missing?null:pnl,management:missing?null:mgmt,decision:null,recovery:null,recovery_status:status("AVAILABLE"),watch:null,review_conditions:[]},...(overlap?[{position:broker,performance:brokerPnl,management:brokerMgmt,decision:null,recovery:null,recovery_status:status("AVAILABLE"),watch:null,review_conditions:[]}]:[])]});
     }
     if(path==="/api/holdings/stocks/"+stock.stock_id+"/timeline")return fulfill(route,[]);
     if(path.startsWith("/api/holdings/") || path.startsWith("/api/stocks/") || path.includes("/data-contract") || path.includes("/market-session") || path.includes("/quote") || path.startsWith("/api/watch/"))return fulfill(route,{detail:"합성 보조 데이터 미확인"},503);
@@ -1360,6 +1365,16 @@ test("UX-R05 Holdings separates actual recorded quantities, valuation and applie
       }
     }
   }
+  mode="overlap";
+  await page.reload();
+  await expect(detail.locator(".holdings-position-quickbar")).toContainText("기록 수량 합");
+  await expect(detail.locator(".holdings-position-quickbar")).toContainText("15주");
+  await expect(detail.locator(".holdings-position-quickbar")).toContainText("실제 잔고 합계 미검증");
+  await expect(pnlBlock).toContainText("수동 보유와 증권사 보유가 함께 있어 종목 합계를 실제 자산 합계로 단정하지 않습니다.");
+  await expect(pnlBlock.locator("tbody tr")).toHaveCount(2);
+  await expect(pnlBlock.locator(".holdings-pnl-focus")).toHaveCount(0);
+  await pnlBlock.scrollIntoViewIfNeeded();
+  await page.screenshot({path:test.info().outputPath("ux-r05-holdings-overlap-390.png"),animations:"disabled"});
   mode="missing";
   await page.reload();
   await expect(detail).toContainText("보유 손익 미확인");
