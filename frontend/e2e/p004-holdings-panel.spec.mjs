@@ -403,7 +403,7 @@ test("UX-05 walk-forward calendar conflicts remain separate from actual performa
     if(req.method()!=="GET")writes.push(path);
     if(path!=="/api/simulation/strategy-governance/research-manifests/research-test/walk-forward")unexpected.push(path);
     return route.fulfill({status:200,contentType:"application/json",body:JSON.stringify({
-      status:"CALENDAR_UNRESOLVED",manifest_id:"research-test",manifest_hash:"manifest-test",plan_hash:"plan-test",
+      status:"CALENDAR_UNRESOLVED",manifest_id:"research-test",manifest_hash:"manifest-test",plan_hash:"plan-test",baseline_matches:true,
       as_of_eod:"2026-12-02",development_status:"CALENDAR_UNRESOLVED",minimum_signal_days:20,
       development_calendar:{common_session_count:10,unresolved:{KOSPI:["2026-11-11"]},conflicts:["2026-11-12"]},
       folds:[],holdout:{start:"2026-12-01",end:"2026-12-31",status:"AWAITING_FUTURE_PERIOD",window:null,
@@ -417,6 +417,7 @@ test("UX-05 walk-forward calendar conflicts remain separate from actual performa
   await panel.getByRole("button",{name:"검증 구간 확인"}).click();
   await expect(panel.getByRole("status")).toContainText("실제 성과 비교 미실행 · 운영 변경 불가");
   await expect(panel).toContainText("공통 거래일 10일 · 충돌 1건");
+  await expect(panel.getByRole("status")).toContainText("미확인·충돌 거래일을 먼저 확인하세요.");
   await expect(panel).toContainText("KOSDAQ 미확인 거래일 1건");
   await panel.getByText("미확인·충돌 날짜 보기",{exact:true}).first().click();
   await expect(panel.getByText("충돌: 2026-11-12")).toBeVisible();
