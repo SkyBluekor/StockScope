@@ -346,28 +346,28 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
                   <p className="sim-feedback-note">포함 근거 {count(report.summary.counts.included_count)} / 전체 {count(report.summary.counts.member_count)}건 · 제외 {count(report.summary.counts.excluded_count)}건</p>
                   {report.summary.comparison.groups.length === 0 && <p role="status">비교 가능한 성과 그룹이 없습니다.</p>}
                   <div className="sim-breakdown-scroll" role="region" aria-label="그룹별 성과 비교 표" tabIndex={0}>
-                    <table className="sim-breakdown-table sim-feedback-comparison-table">
-                      <thead>
-                        <tr>
-                          <th>근거 종류</th>
-                          <th>시장</th>
-                          <th>전략</th>
-                          <th>Horizon</th>
-                          <th>정책</th>
-                          <th>행</th>
-                          <th>20거래일 가격 관찰</th>
-                          <th>가상 실행 종료 수익</th>
-                          <th>미종료 가상 평가</th>
+                    <table className="sim-breakdown-table sim-feedback-comparison-table" role="table">
+                      <thead role="rowgroup">
+                        <tr role="row">
+                          <th scope="col" role="columnheader">근거 종류</th>
+                          <th scope="col" role="columnheader">시장</th>
+                          <th scope="col" role="columnheader">전략</th>
+                          <th scope="col" role="columnheader">Horizon</th>
+                          <th scope="col" role="columnheader">정책</th>
+                          <th scope="col" role="columnheader">행</th>
+                          <th scope="col" role="columnheader">20거래일 가격 관찰</th>
+                          <th scope="col" role="columnheader">가상 실행 종료 수익</th>
+                          <th scope="col" role="columnheader">미종료 가상 평가</th>
                         </tr>
                       </thead>
-                      <tbody>
+                      <tbody role="rowgroup">
                         {report.summary.comparison.groups.map((group) => {
                           const d = group.comparison_dimensions;
                           return (
-                            <tr key={group.comparison_key}>
-                              <td>{dimensionText(d.origin_kind)}</td>
-                              <td>{dimensionText(d.market)}</td>
-                              <td>
+                            <tr role="row" key={group.comparison_key}>
+                              <td role="cell" data-label="근거 종류">{dimensionText(d.origin_kind)}</td>
+                              <td role="cell" data-label="시장">{dimensionText(d.market)}</td>
+                              <td role="cell" data-label="전략">
                                 {dimensionText(d.strategy)}
                                 <details className="sim-feedback-group-details">
                                   <summary>관측 기간·상태 상세</summary>
@@ -379,12 +379,12 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
                                   <small>원본 상태별 건수 · {Object.entries(group.maturity ?? {}).map(([key,value])=>`${key} ${count(value)}건`).join(" · ") || "미확인"}</small>
                                 </details>
                               </td>
-                              <td>{dimensionText(d.horizon_intent)}</td>
-                              <td>{dimensionText(d.exit_policy_token ?? d.execution_policy_version)}</td>
-                              <td>{count(group.member_count)}</td>
-                              <td><FeedbackMetricValue metric={group.metrics.return_20d} total={group.member_count}/></td>
-                              <td><FeedbackMetricValue metric={group.metrics.realized_net_return} total={group.member_count}/></td>
-                              <td>{count(group.maturity ? group.maturity.CENSORED ?? 0 : null)}</td>
+                              <td role="cell" data-label="투자 기간 의도">{dimensionText(d.horizon_intent)}</td>
+                              <td role="cell" data-label="정책">{dimensionText(d.exit_policy_token ?? d.execution_policy_version)}</td>
+                              <td role="cell" data-label="근거 행">{count(group.member_count)}</td>
+                              <td role="cell" data-label="20거래일 가격 관찰"><FeedbackMetricValue metric={group.metrics.return_20d} total={group.member_count}/></td>
+                              <td role="cell" data-label="가상 실행 종료 수익"><FeedbackMetricValue metric={group.metrics.realized_net_return} total={group.member_count}/></td>
+                              <td role="cell" data-label="미종료 가상 평가">{count(group.maturity ? group.maturity.CENSORED ?? 0 : null)}</td>
                             </tr>
                           );
                         })}
