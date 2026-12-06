@@ -1393,3 +1393,7 @@
   color: var(--text-secondary);
   overflow-wrap: anywhere;
 }
+
+/* UX-R05: separate execution-state denominator from the metric denominator. */
+.sim-feedback-execution-counts { display: grid; gap: 3px; margin-top: 6px; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.sim-feedback-execution-counts small { display: block; white-space: normal; }
