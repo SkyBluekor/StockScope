@@ -1541,3 +1541,41 @@ test("UX-R06 status distinguishes unavailable backend, missing configuration and
   expect(violations).toEqual([]);
   expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
 });
+
+
+test("UX-R06 saved data task separates running progress and unavailable status without restarting",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  const id="r06-status-task";
+  let available=true,reads=0;
+  await page.route("**/api/backtest/jobs/"+id,route=>{
+    reads++;
+    return available?fulfill(route,{job_id:id,status:"running",stage:"collecting",progress:{message:"검증용 시장 자료 준비",current:25,total:100,percent:25},updated_at:"2026-12-04T15:40:00+09:00"}):fulfill(route,{detail:"작업 상태 조회 실패"},503);
+  });
+  await page.getByRole("button",{name:"시장 현황",exact:true}).click();
+  await page.evaluate(id=>{
+    sessionStorage.setItem("stockscope-active-data-task",JSON.stringify({kind:"scanner",jobId:id,scope:"ALL",allowLargeSync:true,status:"running",stage:"collecting",message:"작업 조회 중",current:null,total:null,percent:null,updatedAt:null,startedAt:Date.now()}));
+    window.dispatchEvent(new CustomEvent("stockscope:data-task"));
+  },id);
+  const trigger=page.locator(".data-status-trigger");
+  await trigger.click();
+  const dialog=page.getByRole("dialog",{name:"데이터 상태",exact:true});
+  const task=dialog.getByRole("region",{name:"저장된 데이터 작업"});
+  await expect(task).toContainText("시장 데이터 준비 중");
+  await expect(task).toContainText("25 / 100");
+  await expect(task.getByRole("button",{name:"진행 보기"})).toBeVisible();
+  available=false;
+  await expect(task).toContainText("상태 확인 필요");
+  await expect(task).toContainText("마지막 확인 수치 · 25 / 100");
+  await expect(task).toContainText("작업이 종료됐다고 판단하지 않습니다.");
+  await expect(task.getByRole("button",{name:"진행 보기"})).toHaveCount(0);
+  await page.setViewportSize({width:390,height:900});
+  await task.scrollIntoViewIfNeeded();
+  await page.screenshot({path:test.info().outputPath("ux-r06-task-unknown-390.png"),animations:"disabled"});
+  await task.getByRole("button",{name:"상태 확인",exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"종목 후보 찾기",exact:true})).toHaveAttribute("aria-current","page");
+  await expect.poll(()=>reads).toBeGreaterThanOrEqual(3);
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+  expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
+});
