@@ -687,6 +687,7 @@ test("P5 research list distinguishes loading, unavailable, and confirmed empty w
   await expect(create).not.toHaveAttribute("open","");
   expect(await panel.getByText("등록된 연구 없음",{exact:true}).evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector(".sim-research-create")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   await create.locator("summary").click();
+  await expect(create).toHaveAttribute("open","");
   await expect(panel.getByRole("button",{name:"연구 조건 고정"})).toBeDisabled();
   await panel.getByRole("checkbox",{name:"strategy_a",exact:true}).check();
   await expect(panel.getByText("제외 1개 · 비교 후보 1개.",{exact:false})).toBeVisible();
@@ -1414,14 +1415,14 @@ test("UX-R06 saved research and calendar plans precede creation and never imply 
   const policy={policy_id:"r06-policy",policy_hash:"r06-policy-hash",policy_source:"ACTIVE_SELECTION_POLICY",fallback_used:false,rollback_available:true,operating_strategies:keys.map(strategy_key=>({strategy_key})),scanner_baseline};
   const criteria={development_start:"2025-01-02",development_end:"2026-06-30",holdout_start:"2026-07-01",holdout_end:"2026-12-31",minimum_delta_pp:0.5,maximum_drawdown_pct:15,minimum_signal_days:20,walk_forward_folds:2};
   const research={id:"r06-research",hypothesis:"검증용 연구: 후보 전략을 제외한 집합의 독립 검증 근거 비교",manifest_hash:"r06-manifest-hash",registered_at:"2026-06-30",status:"REGISTERED",evaluation_status:"NOT_RUN",baseline_strategy_keys:keys,candidate_keys:keys.slice(0,2),removed_keys:keys.slice(2),criteria,production_change_allowed:false};
-  let mode="ready",planReads=0;
+  let mode="ready",planReads=0,researchReads=0;
   const calendar={common_session_count:150,unresolved:{},conflicts:[]};
   const plan=()=>({status:mode==="changed"?"BASELINE_CHANGED":mode==="conflict"?"CALENDAR_UNRESOLVED":"CALENDAR_PLAN_READY_EVIDENCE_REQUIRED",manifest_id:research.id,manifest_hash:research.manifest_hash,plan_hash:"r06-plan-hash",as_of_eod:"2026-12-04",baseline_matches:mode!=="changed",development_status:mode==="conflict"?"CALENDAR_UNRESOLVED":"CALENDAR_SPLIT_READY",development_test_signal_capacity:mode==="ready"?60:undefined,minimum_signal_days:20,development_calendar:mode==="conflict"?{...calendar,conflicts:["2026-04-01"],unresolved:{KOSPI:["2026-04-02"]}}:calendar,folds:mode==="ready"?[1,2].map(fold=>({fold,status:"CALENDAR_SPLIT_READY",train:{start:"2025-01-02",end:"2025-12-01",signal_capacity:100},test:{start:"2026-01-02",end:"2026-03-31",signal_capacity:30},purged_before_test:["2025-12-02"]})):[],holdout:{start:criteria.holdout_start,end:criteria.holdout_end,status:"AWAITING_FUTURE_PERIOD",window:null,calendar},actual_eligible_signal_days:null,performance:null,comparison_status:"NOT_RUN",production_change_allowed:false});
   await page.route("**"+base+"/**",route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     if(req.method()!=="GET"){writes.push(path);return fulfill(route,{detail:"blocked"},405);}
     if(path===base+"/overview")return fulfill(route,{registry:{operating_count:2,candidate_count:1,on_hold_count:1,demoted_count:0},evidence:{artifact_count:4,current_count:3,stale_or_missing_count:1},proposal:{latest_id:"proposal",gate_state:"REVIEW",verification_status:"CURRENT"},approval:{production_approval_available:false,blocked_reason:"Q7_APPROVAL_PROTOCOL_UNAPPROVED"},production_policy:policy,scanner_baseline});
-    if(path===base+"/research-manifests")return fulfill(route,[research]);
+    if(path===base+"/research-manifests"){researchReads++;return fulfill(route,[research]);}
     if(path===base+"/research-manifests/"+research.id+"/walk-forward"){planReads++;return fulfill(route,plan());}
     return route.fallback();
   });
@@ -1472,6 +1473,7 @@ test("UX-R06 saved research and calendar plans precede creation and never imply 
   await expect(wf.getByRole("status")).toContainText("운영 변경 불가");
   await expect(table).toHaveCount(0);
   expect(planReads).toBe(3);
+  expect(researchReads).toBe(1);
   expect(writes).toEqual([]);
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
@@ -1502,7 +1504,7 @@ test("UX-R06 status distinguishes unavailable backend, missing configuration and
   await expect(next).toContainText("서버 실행 상태를 확인한 뒤 다시 조회하세요.");
   await expect(dialog).toContainText("기업·공시 정보의 설정을 확인하지 못했습니다.");
   await expect(dialog).not.toContainText("기업·공시 정보만 제한됩니다.");
-  await expect(dialog.getByText("확인되지 않음",{exact:true})).toHaveCount(4);
+  await expect(dialog.getByRole("region",{name:"기능별 데이터 설정"}).getByText("확인되지 않음",{exact:true})).toHaveCount(4);
   health=true;
   await next.getByRole("button",{name:"설정 상태 다시 확인"}).click();
   await expect(next).toContainText("신규 수집에는 KRX 설정이 필요합니다.");
