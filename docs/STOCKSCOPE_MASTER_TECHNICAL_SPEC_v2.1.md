@@ -562,6 +562,14 @@ LG생활건강      6/6     [원 상태] │ 조건 6/6        종가 244,000원
 - [1f8668fa](https://github.com/SkyBluekor/StockScope/commit/1f8668fa12b215a389adcc82de0d41175cd37303) 보유 상세 실제 폭 680px 이하 손익/계획 2열·평가손익 우선 전체 행 및 제안/경고 줄배치, 245px 이하 1열, 미확인 카드 순서 일치. 기존 값/기준/적용 핸들러 보존.
 - 최신 R05 CI 및 Feedback/보유 상세 신규 캡처 미확정. 다음은 신규 CI 실제 오류를 확인·해결하고 시각 캡처를 직접 검토한 뒤, 전향 평가의 관측 성숙/미체결·가상 종료 수익 및 VAL.2 집계 분모와 다중 계좌 중복 경고를 확인. R05 완료 전 R06 전이 금지. PR #170 Draft 유지, API/DB/계산/정책 미변경.
 
+##### UX-R05 보유 회귀 실패 원인 분리·다계좌·전향 평가 근거 — 2026-12-06 KST
+
+- [530d1e4a](https://github.com/SkyBluekor/StockScope/commit/530d1e4a254cea3f4fcc8d3d1f07c01ecb8d831f) [CI 47629420733](https://github.com/SkyBluekor/StockScope/actions/runs/47629420733) Windows/Python 3.11/3.14 성공, P003 26/27 통과, P004 선행 실패로 미실행. 신규 보유 상세 fixture의 quickbar 미출력 원인은 [artifact 15978757581](https://github.com/SkyBluekor/StockScope/actions/runs/47629420733/artifacts/15978757581) trace의 HoldingsPriceChart pageError (undefined.resources.chart) 및 network 확인 결과, 실제 형식이 아닌 범용 합성 200 응답이 /api/data-contract/stocks/000001에 전달된 것. 뉴스/시장 세션도 동일 범용 응답. [fb1ec342](https://github.com/SkyBluekor/StockScope/commit/fb1ec3426dbc2310b04d2e48aac593b3fb23a14d) 독립 보조 GET을 명시 503으로 격리하고 실제 pageError 부재 검사 추가. 성공한 원장/손익/관리 context와 무관하게 차트·뉴스·실시간 자료가 실패하는 조건을 검증하며, 이번 fixture 실패가 운영 데이터에서 재현됐다고 단정하지 않음.
+- [287b461a](https://github.com/SkyBluekor/StockScope/commit/287b461a84a5cb20ab863cb4e52ffdc1024fbfd9) CI P004는 pinned Chromium 설치 성공 및 취소 아님을 전제로 P003 실패와 독립 실행. P003 오류를 무시하거나 CI 성공으로 바꾸지 않음. 새 Feedback 및 보유 캡처는 아직 생성/검토되지 않음.
+- [d67d0b43](https://github.com/SkyBluekor/StockScope/commit/d67d0b43836bb8be9ede2811d876c02b11819b93), [165d36d0](https://github.com/SkyBluekor/StockScope/commit/165d36d0274bda761deb881625e485209cf5124a) 보유 목록/다계좌 quickbar 수량 합계를 원장 기록 합으로 명시하고 실제 잔고 합계 미검증 표시. 기존 계좌별 수량/손익 유지, 합성 MANUAL 10주와 KIS 5주 겹침 가능성 fixture에서 15주가 실제 잔고 합계가 아님·평가 계좌별 두 행·합산 평가손익 미표시·경고를 검사. 390px 추가 캡처. 실제 잔고/계좌 중복 검증이나 시세 연결은 수행하지 않음.
+- [ab730e00](https://github.com/SkyBluekor/StockScope/commit/ab730e001ee7e4c4a449367358fd143baf42098c), [3f1ec121](https://github.com/SkyBluekor/StockScope/commit/3f1ec12109dbc6f6a1e7959802d03236fe82d435): 전향 평가 완료일·이전 조회 표시, 관측 성숙/전체 평가 표본, 5/10/20일 및 종료 가상수익의 지표별 분모, 표본 없음/자료 미확인/실제 0% 구분. 전략별 원본 실행 상태 및 미종료 관측 수익은 펼침 상세에 보존. 상태를 임의 합산하거나 미실행을 체결로 해석하지 않음. [16548651](https://github.com/SkyBluekor/StockScope/commit/16548651792c0e4a26698b066364634fda8e5428) P004 완료 보고서 합성 회귀: 관측 성숙 4/10, 5일 7/10, 10일 실제 0%, 20일/종료 가상 집계 없음, 미종료 2/미실행 3 상태, -1.25% 미종료 관측 참고 및 무 POST/외부 요청, 390px 캡처 예정.
+- 다음: 최신 HEAD CI P003/P004 별도 결과 및 실제 새 캡처(보유 단일 24장, 다계좌 1장, Feedback 12장, 전향 1장) 확인 후 필요한 결함만 해결. VAL.2 가상 체결 분모 검토는 남아 있음. R05 완료·R06 전이 아직 아님. PR #170 Draft 유지; API/DB/계산/운영 정책 미변경.
+
 ##### E. 구현 전·후 판단 기준 및 단계 전이
 
 - 현행 정보 인벤토리 기준은 실제 컴포넌트의 상태/정보 영역 단위다. 모든 조건 분기의 실제 렌더링까지 점검했다는 뜻은 아니다. 구현 단계에서는 해당 파일의 동작 계약과 기존 테스트를 다시 확인한다.
