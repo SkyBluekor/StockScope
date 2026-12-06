@@ -1326,7 +1326,7 @@ test("UX-R05 Holdings separates actual recorded quantities, valuation and applie
       return fulfill(route,{context_version:"HOLDINGS_WORKSPACE_CONTEXT_V1",checked_at:"2026-12-02T16:00:00+09:00",stock,context_identity:{stock_id:stock.stock_id,market:stock.market,ticker:stock.ticker,market_confirmed_date:valuation.market_date},source_status:missing?{...source_status,performance:status("UNAVAILABLE"),management:status("UNAVAILABLE")}:source_status,current_state:{held:true,analysis_status:"VALID",analysis_current_use_allowed:true,valuation,attention_required:false,review_conditions:[]},data_contract:{resources:{analysis_result:{status:"VALID"},ledger:{status:"VALID",open_position_count:1}},actions:[]},performance:missing?null:performance,management:missing?null:management,positions:[{position:pos,performance:missing?null:pnl,management:missing?null:mgmt,decision:null,recovery:null,recovery_status:status("AVAILABLE"),watch:null,review_conditions:[]}]});
     }
     if(path==="/api/holdings/stocks/"+stock.stock_id+"/timeline")return fulfill(route,[]);
-    if(path.startsWith("/api/holdings/") || path.includes("/quote") || path.startsWith("/api/watch/"))return fulfill(route,{detail:"합성 보조 데이터 미확인"},503);
+    if(path.startsWith("/api/holdings/") || path.startsWith("/api/stocks/") || path.includes("/data-contract") || path.includes("/market-session") || path.includes("/quote") || path.startsWith("/api/watch/"))return fulfill(route,{detail:"합성 보조 데이터 미확인"},503);
     return route.fallback();
   });
   await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목 관리",exact:true}).click();
@@ -1367,6 +1367,7 @@ test("UX-R05 Holdings separates actual recorded quantities, valuation and applie
   await expect(pnlBlock).toHaveCount(0);
   await expect(managementBlock).toHaveCount(0);
   await expect(detail.locator(".holdings-position-quickbar")).toContainText("10주");
+  expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
   expect(writes).toEqual([]);
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
