@@ -1373,6 +1373,12 @@ test("UX-R05 Holdings separates actual recorded quantities, valuation and applie
   await expect(pnlBlock).toContainText("수동 보유와 증권사 보유가 함께 있어 종목 합계를 실제 자산 합계로 단정하지 않습니다.");
   await expect(pnlBlock.locator("tbody tr")).toHaveCount(2);
   await expect(pnlBlock.locator(".holdings-pnl-focus")).toHaveCount(0);
+  const accounts=pnlBlock.getByRole("region",{name:"계좌별 평가손익"});
+  expect(await accounts.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+  for(const cell of await accounts.locator("tbody td").all()){
+    expect(await cell.evaluate(el=>{const b=el.getBoundingClientRect(),p=el.closest(".holdings-pnl-position-table-wrap").getBoundingClientRect();return b.left>=p.left-1&&b.right<=p.right+1;})).toBe(true);
+  }
+  await expect(accounts.locator("tbody td[data-label='범위']")).toHaveCount(2);
   await pnlBlock.scrollIntoViewIfNeeded();
   await page.screenshot({path:test.info().outputPath("ux-r05-holdings-overlap-390.png"),animations:"disabled"});
   mode="missing";
