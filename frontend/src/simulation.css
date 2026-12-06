@@ -1226,3 +1226,112 @@
 .sim-research-plan-state strong{color:var(--text-primary)}
 .sim-research-calendar-state details summary{cursor:pointer}
 .sim-research-record .sim-breakdown-scroll:focus-visible{outline:2px solid var(--accent-primary);outline-offset:-2px}
+
+
+/* UX-R05: saved Feedback results first, with readable per-group evidence. */
+.sim-feedback-builder-disclosure {
+  margin-top: 18px;
+  border-top: 1px solid var(--border-default);
+  border-bottom: 1px solid var(--border-default);
+  padding: 10px 0;
+}
+.sim-feedback-builder-disclosure > summary {
+  cursor: pointer;
+  color: var(--accent-primary);
+  font-weight: 750;
+  padding: 6px 0;
+}
+.sim-feedback-detail {
+  min-width: 0;
+  container: feedback-detail / inline-size;
+}
+.sim-feedback-comparison-table th,
+.sim-feedback-comparison-table td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+.sim-feedback-comparison-table .sim-feedback-metric-value strong,
+.sim-feedback-comparison-table .sim-feedback-metric-value small {
+  display: block;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.sim-feedback-comparison-table .sim-feedback-metric-value strong {
+  font-size: 16px;
+}
+.sim-feedback-group-details {
+  text-align: left;
+  margin-top: 6px;
+}
+.sim-feedback-group-details summary {
+  cursor: pointer;
+  font-size: var(--font-meta);
+  color: var(--text-secondary);
+}
+.sim-feedback-group-details dl { margin: 6px 0; }
+.sim-feedback-group-details dl > div { padding: 5px 0; border-bottom: 1px solid var(--border-subtle); }
+.sim-feedback-group-details dt { color: var(--text-muted); }
+.sim-feedback-group-details dd { margin: 3px 0 0; }
+@container feedback-detail (max-width: 1000px) {
+  .sim-feedback-comparison-table {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+  .sim-feedback-comparison-table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .sim-feedback-comparison-table tbody {
+    display: block;
+    width: 100%;
+  }
+  .sim-feedback-comparison-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+    border: 1px solid var(--border-default);
+    margin-bottom: 12px;
+  }
+  .sim-feedback-comparison-table td {
+    display: block;
+    min-width: 0;
+    padding: 9px;
+    text-align: left;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .sim-feedback-comparison-table td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--text-muted);
+    font-size: var(--font-meta);
+    margin-bottom: 4px;
+  }
+  .sim-feedback-comparison-table td:nth-child(3),
+  .sim-feedback-comparison-table td:nth-child(5) { grid-column: 1 / -1; }
+  .sim-feedback-comparison-table td:nth-child(n+7) { background: var(--surface-muted); }
+  .sim-feedback-group-details dl {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .sim-feedback-group-details dl > div { min-width: 0; }
+}
+@container feedback-detail (max-width: 490px) {
+  .sim-feedback-comparison-table tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sim-feedback-comparison-table td:nth-child(9) { grid-column: 1 / -1; }
+  .sim-feedback-group-details dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .sim-feedback-report-summary,
+  .sim-feedback-facts { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .sim-feedback-report-summary > div,
+  .sim-feedback-facts > div { min-width: 0; overflow-wrap: anywhere; }
+}
+@container feedback-detail (max-width: 245px) {
+  .sim-feedback-comparison-table tbody tr,
+  .sim-feedback-report-summary,
+  .sim-feedback-facts { grid-template-columns: minmax(0,1fr); }
+}
