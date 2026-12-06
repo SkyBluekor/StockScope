@@ -554,6 +554,14 @@ LG생활건강      6/6     [원 상태] │ 조건 6/6        종가 244,000원
 - [13ddd23e](https://github.com/SkyBluekor/StockScope/commit/13ddd23e2ab64e499452db85dbffd171714e4457), [0b67e67f](https://github.com/SkyBluekor/StockScope/commit/0b67e67fcf93509582cac58f15c2005a8e5878bb) 내 종목 상세 조회 실패가 빈 상세/변화 기록 없음으로 보이는 문제 수정: 선택 ID에 귀속된 오류 및 GET 재조회, 종목 변경 시 이전 workspace context 해제, 동일 종목의 이전 조회 표시, 타임라인 오류/조회/확정 빈 상태 분리. P003 신규 실패·재조회 검사 추가. 성공 완료형 보유 상세 및 계획·평가손익 검증은 여전히 필요.
 - 다음: 최신 HEAD 통합 CI 결과 확인, 실제 보유 완료형 합성 workspace context 및 현재/과거·평가일·활성 계획/제안·겹치는 계좌·자료 부족·명시 관리의 시각/기능 회귀, Feedback 결과 캡처 및 전향 평가/VAL.2 미체결·성숙 분모 검토. R05 완료 전 R06 전이 금지. PR #170 Draft 유지, API/DB/계산/운영 정책 변경 없음.
 
+##### UX-R05 보유 상세 완료형 회귀 및 Feedback 실스타일 검증 — 2026-12-06 KST
+
+- [0f5f6d7c](https://github.com/SkyBluekor/StockScope/commit/0f5f6d7cb6edaf75eaa14a143e52eb4c573cd395) [CI 47589479756](https://github.com/SkyBluekor/StockScope/actions/runs/47589479756): Windows/Python 3.11/3.14 성공, P003 26/26 성공(보유 목록 키보드/필터/수량/평균단가 및 상세 오류 재조회 포함), P004 6/7 성공. Feedback 390px 펼친 그룹 비교 영역 scrollWidth-clientWidth 98px 실패. P004 독립 fixture가 실제 앱 CSS/테마 토큰을 불러오지 않았음을 후속 소스 검토에서 발견. 따라서 기존 98px는 생산 화면 결함의 확정 증거가 아님.
+- [6e627c80](https://github.com/SkyBluekor/StockScope/commit/6e627c800837fe9db03f4bab8e95ab82ff894a10) Feedback 좁은 표의 접근 가능한 머리글을 해당 스크롤 영역 기준에 고정하고, 펼친 그룹 dl/지표의 줄바꿈과 최대 폭을 보완. [0848b04a](https://github.com/SkyBluekor/StockScope/commit/0848b04a2b78302adec26ff863f1f5e19c6217f2) 6폭×2테마 스크린샷 및 넘침 원인 진단(표·머리글 너비/벗어난 요소) 추가. [4f004b01](https://github.com/SkyBluekor/StockScope/commit/4f004b01afae6c62f91774276d967c983c4fbcf8) P004에 실제 holdings/simulation/global CSS 및 테마 토큰 로드. 기존 실제 셀 위치/overflow 허용치 유지. [07a6a0bc](https://github.com/SkyBluekor/StockScope/commit/07a6a0bc53638d10573ece640ee132221b5d06f6) P004 격리 합성 브라우저 결과를 별도 artifact로 보존, 운영 사용자 자료를 업로드하지 않음.
+- [e0741a52](https://github.com/SkyBluekor/StockScope/commit/e0741a52fc06573be27a21ed2f7dfca7b0b0cd31) P003 실제 앱 보유 완료형 합성 fixture 추가: 실제 원장 기록 10주/12,000원, 확정 평가일 12.02 및 평가손익 +5,000원/+4.17%, 실현손익 미확인, 활성 손절 11,000원과 신규 미적용 제안 11,800원 분리, 신규 진입 관점 펼침, 평가·관리 자료 미확인 상태에서 원장 보존, 무 POST/외부 요청 검사. 보유 손익·적용 계획 6폭×2테마 각 12장 캡처 예정. 단일 수동 포지션 확정 일봉 fixture이며 실시간 시세/계좌 중복/실거래는 검증하지 않음.
+- [1f8668fa](https://github.com/SkyBluekor/StockScope/commit/1f8668fa12b215a389adcc82de0d41175cd37303) 보유 상세 실제 폭 680px 이하 손익/계획 2열·평가손익 우선 전체 행 및 제안/경고 줄배치, 245px 이하 1열, 미확인 카드 순서 일치. 기존 값/기준/적용 핸들러 보존.
+- 최신 R05 CI 및 Feedback/보유 상세 신규 캡처 미확정. 다음은 신규 CI 실제 오류를 확인·해결하고 시각 캡처를 직접 검토한 뒤, 전향 평가의 관측 성숙/미체결·가상 종료 수익 및 VAL.2 집계 분모와 다중 계좌 중복 경고를 확인. R05 완료 전 R06 전이 금지. PR #170 Draft 유지, API/DB/계산/정책 미변경.
+
 ##### E. 구현 전·후 판단 기준 및 단계 전이
 
 - 현행 정보 인벤토리 기준은 실제 컴포넌트의 상태/정보 영역 단위다. 모든 조건 분기의 실제 렌더링까지 점검했다는 뜻은 아니다. 구현 단계에서는 해당 파일의 동작 계약과 기존 테스트를 다시 확인한다.
