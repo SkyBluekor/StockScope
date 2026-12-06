@@ -119,6 +119,7 @@ export default function DataStatusPanel({
           description: "선택 기능입니다. 직접 등록한 관심·보유 종목은 계속 사용할 수 있습니다.",
         };
   const running = dataTaskIsRunning(task);
+  const nextAction = refreshing ? "설정과 백엔드 조회 중" : apiStatus !== "정상" ? "서버 실행 상태를 확인한 뒤 다시 조회하세요." : providerStatusFailed || !providers ? "제공처 설정 상태를 다시 확인하세요." : !providers.krx.configured ? "신규 수집에는 KRX 설정이 필요합니다. 저장 자료는 별도 조회할 수 있습니다." : dashboardError ? "시장 현황에서 최근 조회 실패 원인과 기준일을 확인하세요." : "필요한 기능의 설정과 시장 자료 기준일을 확인하세요.";
 
   return (
     <div className="data-status-backdrop" role="presentation" onMouseDown={onClose}>
@@ -150,12 +151,13 @@ export default function DataStatusPanel({
         <section className={`data-status-summary tone-${summary.tone}`} aria-label="백엔드 및 설정 조회" aria-live="polite">
           <span>백엔드 및 설정 조회</span>
           <strong>{summary.label}</strong>
-          <small>백엔드 API: {refreshing ? "확인 중" : apiStatus} · {checkedAt ? "마지막 확인 " + new Date(checkedAt).toLocaleString("ko-KR") : "확인 시각 미기록"}</small>
+          <small>백엔드 API: {refreshing ? "확인 중" : apiStatus} · {checkedAt ? "마지막 조회 시도 " + new Date(checkedAt).toLocaleString("ko-KR") : "확인 시각 미기록"}</small>
           <small>
             {apiStatus === "정상"
               ? "현재 API가 확인하는 것은 설정 여부입니다. 실제 제공처 연결 성공과 데이터 최신성은 이 상태만으로 판단하지 않습니다."
               : "백엔드 API 상태부터 확인해야 데이터 설정 정보를 읽을 수 있습니다."}
           </small>
+          <div className="data-status-next"><strong>다음 조치</strong><p>{nextAction}</p><button type="button" onClick={onRefresh} disabled={refreshing}>{refreshing ? "설정 확인 중..." : "설정 상태 다시 확인"}</button></div>
         </section>
 
         {providerStatusFailed && !refreshing && <p className="data-status-error" role="alert">제공처 설정 정보를 읽지 못했습니다. 미설정이나 실제 연결 실패로 단정하지 않습니다. 아래에서 설정 상태를 다시 확인하세요.</p>}
@@ -189,6 +191,7 @@ export default function DataStatusPanel({
 
         <section className="data-status-capabilities" aria-label="기능별 데이터 설정">
           <h3>기능별 설정 상태</h3>
+          {refreshing && providers && <p className="data-status-previous" role="status">이전 설정 조회 결과 · 재확인 중</p>}
           <div className="data-status-capability-row">
             <div>
               <span>시장 가격·지수</span>
@@ -264,9 +267,6 @@ export default function DataStatusPanel({
         </details>
 
         <footer className="data-status-actions">
-          <button type="button" onClick={onRefresh} disabled={refreshing}>
-            {refreshing ? "설정 확인 중..." : "설정 상태 다시 확인"}
-          </button>
           <button type="button" className="secondary" onClick={onClose}>닫기</button>
         </footer>
       </aside>
