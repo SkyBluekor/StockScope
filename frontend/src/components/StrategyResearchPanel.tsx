@@ -42,7 +42,11 @@ export default function StrategyResearchPanel({policy}:{policy:ProductionSelecti
   }catch(e){setMessage(e instanceof Error?e.message:String(e))}finally{setBusy(false)}
  }
  return <details className="sim-research-panel" open={open} onToggle={e=>{
+  // React's toggle handler receives nested details events as well.
+  // Only an actual transition of this outer disclosure may reset its list.
+  if(e.target!==e.currentTarget)return;
   const next=e.currentTarget.open;
+  if(next===open)return;
   if(next&&!busy){setLoadState("loading");setLoadError("");setRows([]);setMessage("")}
   setOpen(next);
  }}>
