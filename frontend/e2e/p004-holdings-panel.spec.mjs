@@ -336,15 +336,21 @@ test("UX-04 feedback never displays a previous cohort's report on another cohort
   await expect(table).toContainText("+0.00%");
   await expect(table).toContainText("4 / 8건");
   await expect(table).toContainText("-2.50%");
-  for(const width of [1920,1440,1280,1024,768,390]){
-    await page.setViewportSize({width,height:900});
-    const actual=await panel.locator(".sim-feedback-detail").evaluate(el=>el.clientWidth-parseFloat(getComputedStyle(el).paddingLeft)-parseFloat(getComputedStyle(el).paddingRight));
-    if(actual<=1000){
-      expect(await table.evaluate(el=>el.scrollWidth-el.clientWidth),String(width)).toBeLessThanOrEqual(2);
-      for(const cell of await table.locator("tbody td").all()){
-        const fits=await cell.evaluate(el=>{const b=el.getBoundingClientRect(),p=el.closest(".sim-breakdown-scroll").getBoundingClientRect();return b.left>=p.left-1&&b.right<=p.right+1;});
-        expect(fits).toBe(true);
+  for(const theme of ["light","dark"]){
+    await page.locator("html").evaluate((el,theme)=>el.setAttribute("data-theme",theme),theme);
+    for(const width of [1920,1440,1280,1024,768,390]){
+      await page.setViewportSize({width,height:900});
+      const actual=await panel.locator(".sim-feedback-detail").evaluate(el=>el.clientWidth-parseFloat(getComputedStyle(el).paddingLeft)-parseFloat(getComputedStyle(el).paddingRight));
+      const layout=await table.evaluate(el=>({overflow:el.scrollWidth-el.clientWidth,actual:el.clientWidth,table:el.querySelector("table").getBoundingClientRect().width,header:el.querySelector("thead").getBoundingClientRect().width,offenders:[...el.querySelectorAll("tbody *")].filter(n=>n.getBoundingClientRect().right>el.getBoundingClientRect().right+2).map(n=>n.tagName+":"+n.className).slice(0,12)}));
+      if(actual<=1000){
+        expect(layout.overflow,theme+" "+width+" "+JSON.stringify(layout)).toBeLessThanOrEqual(2);
+        for(const cell of await table.locator("tbody td").all()){
+          const fits=await cell.evaluate(el=>{const b=el.getBoundingClientRect(),p=el.closest(".sim-breakdown-scroll").getBoundingClientRect();return b.left>=p.left-1&&b.right<=p.right+1;});
+          expect(fits).toBe(true);
+        }
       }
+      await table.scrollIntoViewIfNeeded();
+      await page.screenshot({path:test.info().outputPath("ux-r05-feedback-"+theme+"-"+width+".png"),animations:"disabled"});
     }
   }
   await builder.locator("summary").click();
