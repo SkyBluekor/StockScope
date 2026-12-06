@@ -153,6 +153,7 @@ jobs:
           retention-days: 7
 
       - name: Test P0-04 Holdings browser confirmation (isolated synthetic HTTP)
+        if: ${{ !cancelled() && steps.install_browser.outcome == 'success' }}
         working-directory: frontend
         run: npx playwright test -c playwright.p004.config.mjs
 
