@@ -1287,7 +1287,7 @@ test("UX-R05 Holdings saved rows are keyboard selectable without writes",async({
   await page.keyboard.press("Space");
   await expect(watch).toHaveAttribute("aria-pressed","true");
   await expect(held).toHaveAttribute("aria-pressed","false");
-  await page.locator(".holdings-tabs").getByRole("button",{name:/^보유 /}).click();
+  await page.getByRole("tablist",{name:"종목 구분",exact:true}).getByRole("button",{name:"보유 1",exact:true}).click();
   await expect(held).toBeVisible();
   await expect(watch).toHaveCount(0);
   await expect(list).toContainText("10주");
