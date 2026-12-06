@@ -545,6 +545,15 @@ LG생활건강      6/6     [원 상태] │ 조건 6/6        종가 244,000원
 - [88f61b91](https://github.com/SkyBluekor/StockScope/commit/88f61b91aa09533345dd8783f9c67a38098b5d9f) 회귀: 기존 12장 추적 캡처 반복, 좁은 표 스크롤 및 종가/성과/상세 수치의 실제 표시 영역 안 위치, 관리 버튼 접근 검증. 관심/보유 키보드 선택 및 실제 보유 수량/평균단가 목록 확인, 상세 조회 실패 합성 fixture·무 POST. 신규 CI/캡처 및 실제 풍부한 보유 상세 상태 검증은 미완료.
 - 다음: 최신 CI 및 추적 캡처 확인, 관심/보유 완료형 합성 자료(실제 원장/확정·실시간 평가/활성 계획·최신 제안/계좌 중복/자료 부족) 화면 검증과 필요한 개선, Feedback 성숙 분모·미체결/자료 부족 및 평가 계층 정비. R05 완료 전 R06 전이 금지. PR #170 Draft, API/DB/계산/운영 정책 미변경.
 
+##### UX-R05 추적 화면 재검토·Feedback 근거 비교·보유 상세 조회 오류 — 2026-12-06 KST
+
+- [676a32ad](https://github.com/SkyBluekor/StockScope/commit/676a32ada025c9d09b1f41632dfd32e452743fed) [CI 47586013648](https://github.com/SkyBluekor/StockScope/actions/runs/47586013648): Windows/Python 3.11/3.14 성공, 프런트 빌드/기존 검사 성공, P003 Chromium 25 passed/1 failed. 실패는 신규 보유 목록 키보드 검사에서 `.holdings-tabs`의 /^보유 /가 목록의 '보유 1' 및 타임라인의 '보유 기록'에 모두 일치한 strict mode violation. [728cb0db](https://github.com/SkyBluekor/StockScope/commit/728cb0db4e1f7ff80a9c862dadcfac96d1883df9) 종목 구분 tablist 및 정확한 버튼 이름으로 검사 범위를 한정; 실제 목록 필터/수량/단가 후속 검사는 재실행 전 미확정.
+- [artifact 15960262604](https://github.com/SkyBluekor/StockScope/actions/runs/47586013648/artifacts/15960262604)의 추적 캡처 12장(6폭×2테마) 추출·접촉 시트 직접 검토. 1024/768/390px에서 종목·최근 종가·성과가 가용 폭 안에 나타나는 3열 변경과 상세 수치의 가로 스크롤 제거 확인. 1920/1440/1280px 기존 비교 구조 유지. 펼친 상태 중심 캡처이므로 390px 하단 관리 동작의 초기 viewport 노출까지 입증하지 않음. P003 실제 영역 검사 및 좁은 관리 버튼 접근은 통과.
+- Feedback 저장 보고서 우선: [b181c1fb](https://github.com/SkyBluekor/StockScope/commit/b181c1fb1bed25cbe1fef852cb051d2b6162e83c) 원본 추가·비교 묶음 생성 폼을 결과 뒤 명시 펼침으로 이동, 원본 조회/생성 핸들러와 cohort/report ID 격리 유지. 20일/종료 가상 수익의 지표별 분모와 표본 없음(0건·수익 —)/자료 미확인/실제 0% 구분. 5/10일 및 미종료 관측 수익, 원본 성숙 상태별 건수는 그룹 상세에서 확인. 그룹 간 평균 합산·전략 우수/승격 판정 없음. [cfc97428](https://github.com/SkyBluekor/StockScope/commit/cfc974281fc4735b39bd58a13c59b8a70093634c), [f35c388c](https://github.com/SkyBluekor/StockScope/commit/f35c388c5ea1e7b5af43c7fe2437ef26614f7013) 실제 보고서 폭 기반 가변 레이아웃, 기존 차원/정책/표본 정보 유지.
+- [9314169e](https://github.com/SkyBluekor/StockScope/commit/9314169ef183c6b416cb2bf6106ff6b099d7af87) P004 합성 Feedback 회귀 확장: 다른 묶음 보고서 격리, 20일/5일/10일 분모, 0% vs 0건, 미종료 관측, 새 묶음 폼 접근 및 6폭 좁은 셀 표시·무 POST. 신규 테스트 미확정(시각 캡처 추가 미수행).
+- [13ddd23e](https://github.com/SkyBluekor/StockScope/commit/13ddd23e2ab64e499452db85dbffd171714e4457), [0b67e67f](https://github.com/SkyBluekor/StockScope/commit/0b67e67fcf93509582cac58f15c2005a8e5878bb) 내 종목 상세 조회 실패가 빈 상세/변화 기록 없음으로 보이는 문제 수정: 선택 ID에 귀속된 오류 및 GET 재조회, 종목 변경 시 이전 workspace context 해제, 동일 종목의 이전 조회 표시, 타임라인 오류/조회/확정 빈 상태 분리. P003 신규 실패·재조회 검사 추가. 성공 완료형 보유 상세 및 계획·평가손익 검증은 여전히 필요.
+- 다음: 최신 HEAD 통합 CI 결과 확인, 실제 보유 완료형 합성 workspace context 및 현재/과거·평가일·활성 계획/제안·겹치는 계좌·자료 부족·명시 관리의 시각/기능 회귀, Feedback 결과 캡처 및 전향 평가/VAL.2 미체결·성숙 분모 검토. R05 완료 전 R06 전이 금지. PR #170 Draft 유지, API/DB/계산/운영 정책 변경 없음.
+
 ##### E. 구현 전·후 판단 기준 및 단계 전이
 
 - 현행 정보 인벤토리 기준은 실제 컴포넌트의 상태/정보 영역 단위다. 모든 조건 분기의 실제 렌더링까지 점검했다는 뜻은 아니다. 구현 단계에서는 해당 파일의 동작 계약과 기존 테스트를 다시 확인한다.
