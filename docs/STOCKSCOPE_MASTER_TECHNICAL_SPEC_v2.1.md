@@ -579,6 +579,15 @@ LG생활건강      6/6     [원 상태] │ 조건 6/6        종가 244,000원
 - [937d6c5c](https://github.com/SkyBluekor/StockScope/commit/937d6c5cd7e12ae568f2daa60f4e1278891bd78c), [e4624698](https://github.com/SkyBluekor/StockScope/commit/e46246989c29cf24c1541cb7f9be9719cd67a904): 좁은 보유 상세에서 다계좌 표의 모든 항목을 2열 계좌별 구역으로 표시, 범위 설명은 전체 행. 넓은 표·계좌별 값·중복 경고 보존. [74456bb2](https://github.com/SkyBluekor/StockScope/commit/74456bb22c6d7749d3c91f968e2890ae1fa3a2c7) 390px 모든 셀 위치 및 내부 overflow 검증. [5928da02](https://github.com/SkyBluekor/StockScope/commit/5928da02ccada7f8e7b0049b5f1c76d3471b380c) VAL.2 정책 A/B 분리, 실제 평균 0%/집계 0건, 미실행·미종료·진행 중·별도 관측 수익, 모바일 캡처·무 POST 회귀 추가.
 - 마지막 보완의 최신 CI 및 다계좌/VAL.2 모바일 캡처 검토 후 R05 개발 단계 통과 여부를 판정. 기존 통과 기준을 완화하지 않음. 주요 의미 검증과 실제 화면이 정상이라면 추가 범위 확장 없이 R06 전이, 사용자 실자료 및 확대 인수는 R07에서 수행. PR #170 Draft, API/DB/계산/운영 정책 미변경.
 
+##### UX-R05 개발 게이트 통과 / UX-R06 착수 — 2026-12-06 KST
+
+- [1b84d73d](https://github.com/SkyBluekor/StockScope/commit/1b84d73d6c6b27e9df1d4ebe61997f75bd9b0307) [CI 47630779920](https://github.com/SkyBluekor/StockScope/actions/runs/47630779920) 4/4 성공(Windows, Python 3.11/3.14, Frontend). [P003 artifact 15978874518](https://github.com/SkyBluekor/StockScope/actions/runs/47630779920/artifacts/15978874518), [P004 artifact 15979547269](https://github.com/SkyBluekor/StockScope/actions/runs/47630779920/artifacts/15979547269)의 `ux-r05-holdings-overlap-390.png`, `ux-r05-val2-mobile.png` 원본 2장 추출·직접 검토. 다계좌 두 계좌의 수량/평가/실현/범위·중복 경고가 가로 이동 없이 읽힘. VAL.2 펼친 상세에서 종료 2/5·미종료 1·미실행 등 2·진행 중 0 및 관측 -3.25%, 종료 평균 0% 분리. 펼친 화면의 세로 스크롤은 허용; 실제 사용자 계좌/시세·Windows 확대 인수·3/10/30초는 별도 R07. R05 개발 단계 PASS, R06 착수.
+- [e1c226fe](https://github.com/SkyBluekor/StockScope/commit/e1c226fe9df76ed8aa8b26569c992155eafb4bdc): 연구 목록 조회/오류/확정 빈 상태와 등록 기록을 우선 표시하고 새 연구 조건 폼은 하위 명시 펼침에 배치. 다음 구간 확인 안내, 가설 및 운영 변경 불가 구분. 저장/목록 조회/조건 고정 권한 유지.
+- [9d33bb2b](https://github.com/SkyBluekor/StockScope/commit/9d33bb2ba16a882d005cb6179a6a1ab97e7c2d36): 운영 승인 잠금 근거를 지표보다 앞에, Scanner 실제 사용 정책을 첫 지표로 이동. S7 정책 제한·엄격 검증 상세는 기술 정보에 유지. 등록부 운영/실제 정책 수 구분과 잠금 유지.
+- [d5e532c9](https://github.com/SkyBluekor/StockScope/commit/d5e532c9a4a7e485fc513077fadeb6fca83412a3): 데이터 상태 요약에서 실제 상태별 다음 조치와 기존 재조회 버튼을 바로 제공. 시각은 마지막 조회 시도(연결 성공 아님)로 명시하고 재조회 중 기존 설정 자료를 이전 조회로 구분. 기존 시장 기준일/복구 안내·키 없는 저장 조회 보존.
+- [a779c8fb](https://github.com/SkyBluekor/StockScope/commit/a779c8fb7c8466b64f5733893f587af186b6d71b), [5d9f426e](https://github.com/SkyBluekor/StockScope/commit/5d9f426ebaee6e60fa1d44e6acb25ed27b2a8d3e) 실제 패널 폭 대응 및 행동 배치. [dea548bb](https://github.com/SkyBluekor/StockScope/commit/dea548bb1f7a66204b8ab6ab01bc649458538f58) 기존 회귀에 잠금·정책 우선, 목록과 폼 순서·명시 펼침, 데이터 상태 조치 위치/오류→성공 추가. 최신 CI 및 R06 시각 검증 미완료.
+- 다음: 최신 CI, 등록된 연구가 있는 풍부한 완료 상태/Walk-forward 정상·달력 충돌·기준선 변경/잠금 확인, 데이터 상태 설정 미확인·연결 실패·시장일 불일치·작업 및 복구 안내를 6폭×2테마 시각/기능 검증. R06 완료 전 R07 전이 금지. PR #170 Draft 유지, 계산/API/DB/운영 정책 및 실행 권한 미변경.
+
 ##### E. 구현 전·후 판단 기준 및 단계 전이
 
 - 현행 정보 인벤토리 기준은 실제 컴포넌트의 상태/정보 영역 단위다. 모든 조건 분기의 실제 렌더링까지 점검했다는 뜻은 아니다. 구현 단계에서는 해당 파일의 동작 계약과 기존 테스트를 다시 확인한다.
