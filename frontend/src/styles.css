@@ -19351,3 +19351,12 @@ html[data-theme="dark"] .backtest-workspace.multi-strategy-workspace > .backtest
 .strategy-selector-hero details[open].strategy-recheck-note > summary {
   margin-bottom: 10px;
 }
+
+/* UX-R06: immediate next step next to the actual status, not after technical details. */
+.data-status-next { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.data-status-next > strong { font-size: 14px; }
+.data-status-next p { color: var(--text-subtle); font-size: 13px; line-height: 1.5; margin: 5px 0 9px; }
+.data-status-next button { min-height: 38px; max-width: 100%; border: 1px solid var(--primary); border-radius: 8px; background: var(--primary); color: #fff; padding: 7px 12px; font: inherit; font-size: 13px; font-weight: 850; cursor: pointer; }
+.data-status-next button:disabled { opacity: .6; cursor: default; }
+.data-status-previous { font-size: 13px; color: var(--text-subtle); margin: 0 0 8px; }
+.data-status-capability-row > strong, .data-status-next p { overflow-wrap: anywhere; }
