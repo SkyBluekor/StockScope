@@ -331,7 +331,7 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
 
                   <p className="sim-feedback-guardrail">
                     최소 표본 기준은 아직 정해지지 않았으므로 이 화면은 전략 우수·승격 결론을 내리지 않습니다.
-                    미종료 가상 평가는 실현수익 0%가 아닙니다. 지표별 집계 수는 독립 거래 횟수나 실제 보유 손익이 아닙니다.
+                    미종료·미실행 가상 평가는 실현수익 0%가 아닙니다. 지표별 집계 수는 독립 거래 횟수나 실제 보유 손익이 아닙니다.
                   </p>
 
                   {(report.summary.prospective_references?.length??0)>0&&<section aria-label="전향 평가 고정 근거">
@@ -365,7 +365,16 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
                           const d = group.comparison_dimensions;
                           return (
                             <tr role="row" key={group.comparison_key}>
-                              <td role="cell" data-label="근거 종류">{dimensionText(d.origin_kind)}</td>
+                              <td role="cell" data-label="근거 종류">
+                                {d.origin_kind === "VIRTUAL_EXECUTION" ? "VAL.2 가상 실행" : dimensionText(d.origin_kind)}
+                                {d.origin_kind === "VIRTUAL_EXECUTION" && <div className="sim-feedback-execution-counts" aria-label="가상 실행 상태별 건수">
+                                  <small>종료 {count(group.maturity ? group.maturity.MATURE_REALIZED ?? 0 : null)} / {count(group.member_count)}건</small>
+                                  <small>미종료 {count(group.maturity ? group.maturity.CENSORED ?? 0 : null)}건</small>
+                                  <small>미실행 등 {count(group.maturity ? group.maturity.NON_EXECUTED ?? 0 : null)}건</small>
+                                  <small>진행 중 {count(group.maturity ? group.maturity.IMMATURE ?? 0 : null)}건</small>
+                                  {(group.maturity?.UNKNOWN ?? 0) > 0 && <small>상태 미확인 {count(group.maturity.UNKNOWN)}건</small>}
+                                </div>}
+                              </td>
                               <td role="cell" data-label="시장">{dimensionText(d.market)}</td>
                               <td role="cell" data-label="전략">
                                 {dimensionText(d.strategy)}
@@ -376,6 +385,7 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
                                     <div><dt>10거래일 가격 관찰</dt><dd><FeedbackMetricValue metric={group.metrics.return_10d} total={group.member_count}/></dd></div>
                                     <div><dt>미종료 평가 관측 수익</dt><dd><FeedbackMetricValue metric={group.metrics.censored_mark_return} total={group.member_count}/></dd></div>
                                   </dl>
+                                  {d.origin_kind === "VIRTUAL_EXECUTION" && <small>미실행 등: 진입 자료 부족·위험 계획 차단·미실행을 포함합니다.</small>}
                                   <small>원본 상태별 건수 · {Object.entries(group.maturity ?? {}).map(([key,value])=>`${key} ${count(value)}건`).join(" · ") || "미확인"}</small>
                                 </details>
                               </td>
