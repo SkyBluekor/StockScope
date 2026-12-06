@@ -156,6 +156,15 @@ jobs:
         working-directory: frontend
         run: npx playwright test -c playwright.p004.config.mjs
 
+      - name: Retain P004 synthetic Feedback and Holdings browser evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ux-r05-p004-browser-acceptance
+          path: frontend/test-results/
+          if-no-files-found: ignore
+          retention-days: 7
+
 
 
   fresh-clone-windows:
