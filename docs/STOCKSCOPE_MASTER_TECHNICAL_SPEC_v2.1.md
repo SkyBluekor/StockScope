@@ -537,6 +537,14 @@ LG생활건강      6/6     [원 상태] │ 조건 6/6        종가 244,000원
 - [3ca9aee7](https://github.com/SkyBluekor/StockScope/commit/3ca9aee76b8b74e1e664ead27a5131050eac17f1) 실제 앱 격리 브라우저 회귀 추가(실패→재조회 중→확정 빈 목록→관측 완료/미확인 기록, 최근 종가 일자/지연, 상세 및 무 POST/외부 요청, 6폭×2테마 캡처). 최신 R05 CI와 캡처는 미확정. 다음은 이를 확인하고 모바일 추적 표의 핵심 정보/상세·추가 흐름, 관심/실제 보유의 목록과 적용 계획·평가 손익 구분, Feedback의 성숙 분모/미체결·자료 부족·시간 분리 평가를 순차 검토/개선. R05 완료 전 R06 전이 금지.
 - PR #170 Draft 유지. 계산/DB/API/실제 계좌/운영 정책 변경 없음.
 
+##### UX-R05 1차 검증 및 좁은 추적 표·보유 상태 개선 — 2026-12-06 KST
+
+- [9af48a91](https://github.com/SkyBluekor/StockScope/commit/9af48a9110b3ef5445de8d7c28c19f9622c4bfa4)의 [CI 47539455612](https://github.com/SkyBluekor/StockScope/actions/runs/47539455612) 4/4 성공(Windows/Frontend/Python 3.11/3.14). [artifact 15940134435](https://github.com/SkyBluekor/StockScope/actions/runs/47539455612/artifacts/15940134435)의 R05 추적 캡처 12장(6폭×2테마)을 추출해 접촉 시트 직접 검토. 상태 진실성은 개선됐으나 1024px 이하 종목명 분절, 768/390px 핵심 성과 및 펼친 상세 수치의 수평 스크롤 의존 발견. 전역 overflow 검사만으로 통과시킬 수 없는 사용성 결함.
+- [95ef5534](https://github.com/SkyBluekor/StockScope/commit/95ef55347617ec628c5f9c27abb40dfe4b9ad9d0), [d6480279](https://github.com/SkyBluekor/StockScope/commit/d64802798eec9cf4aa2504fa1abbdedb36e74a9a), [e38352aa](https://github.com/SkyBluekor/StockScope/commit/e38352aa365bd4839187777e0bb9db0441e14dd5): 추적 목록 실제 가용폭 1100px 이하에서 종목/최근 종가/현재 성과 3열 중심, 출처/상태는 종목에 결합. 시작일/기준가/최대 상승·하락/경과/목표와 관리 동작은 펼친 상세에서 보존. 데스크톱 기존 열/숫자 정렬 유지. 동일 관리 핸들러 공유, 좁은 상세를 실제 가용폭에 맞춤.
+- [b698f6e1](https://github.com/SkyBluekor/StockScope/commit/b698f6e16d627faf940317d7143dffd1127f3aa9), [1fc21d1e](https://github.com/SkyBluekor/StockScope/commit/1fc21d1effd82d4e5e54725e641ab6b562a2646c): 내 종목 목록 선택에 실제 버튼/aria-pressed/키보드 포커스 추가. 이전 조회 요약 명시, 관심 저장 분석 당시 판단 및 날짜 중복 제거·현재 진입과 구분, 보유 원장 존재 시 평가손익/적용 계획 조회 자료 미확인을 별도 표시(0원/미적용 추정 금지). 보호 상태·원장·실제 기록 확인·명시 적용 흐름은 변경하지 않음.
+- [88f61b91](https://github.com/SkyBluekor/StockScope/commit/88f61b91aa09533345dd8783f9c67a38098b5d9f) 회귀: 기존 12장 추적 캡처 반복, 좁은 표 스크롤 및 종가/성과/상세 수치의 실제 표시 영역 안 위치, 관리 버튼 접근 검증. 관심/보유 키보드 선택 및 실제 보유 수량/평균단가 목록 확인, 상세 조회 실패 합성 fixture·무 POST. 신규 CI/캡처 및 실제 풍부한 보유 상세 상태 검증은 미완료.
+- 다음: 최신 CI 및 추적 캡처 확인, 관심/보유 완료형 합성 자료(실제 원장/확정·실시간 평가/활성 계획·최신 제안/계좌 중복/자료 부족) 화면 검증과 필요한 개선, Feedback 성숙 분모·미체결/자료 부족 및 평가 계층 정비. R05 완료 전 R06 전이 금지. PR #170 Draft, API/DB/계산/운영 정책 미변경.
+
 ##### E. 구현 전·후 판단 기준 및 단계 전이
 
 - 현행 정보 인벤토리 기준은 실제 컴포넌트의 상태/정보 영역 단위다. 모든 조건 분기의 실제 렌더링까지 점검했다는 뜻은 아니다. 구현 단계에서는 해당 파일의 동작 계약과 기존 테스트를 다시 확인한다.
