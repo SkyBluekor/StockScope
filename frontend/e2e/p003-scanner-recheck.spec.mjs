@@ -1250,10 +1250,48 @@ test("UX-R05 tracking separates failed lookup, confirmed empty and observed pric
     for(const width of [1920,1440,1280,1024,768,390]){
       await page.setViewportSize({width,height:900});
       expect(await list.evaluate(el=>el.scrollWidth-el.clientWidth),theme+" "+width).toBeLessThanOrEqual(2);
+      const region=list.locator(".tracking-table-wrap");
+      const compact=await list.evaluate(el=>el.clientWidth<=1100);
+      if(compact){
+        expect(await region.evaluate(el=>el.scrollWidth-el.clientWidth),theme+" "+width+" compact table").toBeLessThanOrEqual(2);
+        for(const cell of [observed.locator("td").nth(4),observed.locator("td").nth(5),list.locator(".tracking-detail dd").first()]){
+          await expect(cell).toBeVisible();
+          expect(await cell.evaluate(el=>{const b=el.getBoundingClientRect(),p=el.closest(".tracking-table-wrap").getBoundingClientRect();return b.left>=p.left-1&&b.right<=p.right+1;})).toBe(true);
+        }
+        await expect(list.locator(".tracking-compact-actions").getByRole("button",{name:"추적 종료"})).toBeVisible();
+      }
       await list.scrollIntoViewIfNeeded();
       await page.screenshot({path:test.info().outputPath("ux-r05-tracking-"+theme+"-"+width+".png"),animations:"disabled"});
     }
   }
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
+
+test("UX-R05 Holdings saved rows are keyboard selectable without writes",async({page})=>{
+  const {calls,violations}=await setup(page);
+  const stock=(id,ticker,name,held)=>({stock_id:id,ticker,name,market:"KOSPI",watch_enabled:true,is_held:held,positions:held?[{position_id:"synthetic-position",quantity:"10",average_price:"12000",account_kind:"MANUAL",provider:"MANUAL",status:"OPEN"}]:[],current_analysis:null,decision_context:null});
+  await page.route("**/api/holdings/stocks",route=>fulfill(route,[stock("r05-watch","000001","가상 관심 종목",false),stock("r05-held","000002","가상 실제 보유 종목",true)]));
+  await page.route("**/api/holdings/stocks/**",route=>route.request().method()==="GET"?fulfill(route,{detail:"합성 상세 조회 미확인"},503):route.fallback());
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목 관리",exact:true}).click();
+  const list=page.getByRole("region",{name:"내 종목 목록 표"});
+  const watch=list.getByRole("button",{name:/가상 관심 종목/});
+  const held=list.getByRole("button",{name:/가상 실제 보유 종목/});
+  await expect(watch).toBeVisible();
+  await held.focus();
+  await expect(held).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(held).toHaveAttribute("aria-pressed","true");
+  await watch.focus();
+  await page.keyboard.press("Space");
+  await expect(watch).toHaveAttribute("aria-pressed","true");
+  await expect(held).toHaveAttribute("aria-pressed","false");
+  await page.locator(".holdings-tabs").getByRole("button",{name:/^보유 /}).click();
+  await expect(held).toBeVisible();
+  await expect(watch).toHaveCount(0);
+  await expect(list).toContainText("10주");
+  await expect(list).toContainText("12,000원");
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
 });
