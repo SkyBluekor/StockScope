@@ -134,6 +134,7 @@ jobs:
         run: npm run build
 
       - name: Install pinned Chromium E2E runner (CI-only)
+        id: install_browser
         working-directory: frontend
         run: |
           npm install --no-save --package-lock=false @playwright/test@1.56.1
