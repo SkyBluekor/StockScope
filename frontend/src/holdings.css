@@ -3505,3 +3505,58 @@ button.holdings-direct-value:hover { border-bottom-color: var(--accent-primary);
   font-size: var(--font-body-small);
   line-height: 1.6;
 }
+
+
+/* UX-R05: list selection, stored-analysis basis, and absent data are explicit. */
+.holdings-select-stock {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  padding: 3px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  font: inherit;
+  cursor: pointer;
+  white-space: normal;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+.holdings-select-stock:focus-visible,
+.holdings-stock-table-wrap:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: -2px;
+}
+.holdings-select-stock[aria-pressed="true"] strong { color: var(--accent-primary); }
+.holdings-summary-stale,
+.holdings-watch-basis-note {
+  color: var(--text-secondary);
+  font-size: var(--font-body-small);
+  line-height: 1.5;
+  margin: 6px 0;
+}
+.holdings-summary-stale {
+  border-left: 3px solid var(--status-warning);
+  padding-left: 10px;
+}
+.holdings-pnl-unavailable,
+.holdings-management-unavailable {
+  padding: 12px 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.holdings-pnl-unavailable strong,
+.holdings-management-unavailable strong,
+.holdings-pnl-unavailable small,
+.holdings-management-unavailable small { display: block; }
+.holdings-pnl-unavailable small,
+.holdings-management-unavailable small { color: var(--text-secondary); margin-top: 5px; }
+.holdings-detail-pane { container: holdings-detail / inline-size; }
+@container holdings-detail (max-width: 580px) {
+  .holdings-watch-overview-head,
+  .holdings-watch-held-bridge { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .holdings-watch-date { text-align: left; }
+  .holdings-watch-metrics { grid-template-columns: minmax(0, 1fr); }
+  .holdings-watch-metrics > div { padding: 8px 0; border-right: 0; border-bottom: 1px solid var(--border-subtle); }
+  .holdings-watch-metrics > div:last-child { border-bottom: 0; }
+}
