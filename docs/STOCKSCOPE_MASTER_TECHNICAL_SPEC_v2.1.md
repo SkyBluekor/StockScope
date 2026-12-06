@@ -595,6 +595,14 @@ LG생활건강      6/6     [원 상태] │ 조건 6/6        종가 244,000원
 - [acde6d81](https://github.com/SkyBluekor/StockScope/commit/acde6d8192db0fb4b7aa7693f0d808d2bebdf30c): 전역 데이터 작업 조회 실패 시 이전 진행 수치를 마지막 확인 값으로 명시, 종료 단정 금지, 상태 확인 버튼 보존. 진행/종료/미확인 수치 의미 구분. [4d7c902f](https://github.com/SkyBluekor/StockScope/commit/4d7c902f2fa58494f96789708f508aae18ee4903) 실제 앱 합성 작업 복귀 회귀: 실행 중 25/100→조회 실패→이전 수치 표시→기존 Scanner 작업 상태 경로 이동, 무 POST/외부 요청 검사 및 390px 캡처.
 - 최신 통합 CI 및 R06 38장 예정 캡처(연구 운영 12/구간 12/달력 충돌 1/데이터 상태 12/작업 미확인 1) 미검증. 실패 artifact의 오류 스냅샷은 정상 완료 화면의 시각 인수로 보지 않음. 다음은 신규 CI와 실제 캡처 검토, 결함 수정 및 R06 게이트 판정. R07 전이 아직 아님. 기존 운영 정책·API/DB/계산/복구 실행 권한 변경 없음, PR #170 Draft 유지.
 
+##### UX-R06 순차 검증 폭 및 작업 fixture 재검증 — 2026-12-06 KST
+
+- [282fbd33](https://github.com/SkyBluekor/StockScope/commit/282fbd3353e0006009d73766773f906ba9d5d797) [CI 47646306526](https://github.com/SkyBluekor/StockScope/actions/runs/47646306526): Python 3.11/3.14, Windows 통과; P004 9/9 통과; P003 28/30 통과. 이전 신규 연구 등록 및 하위 상세 펼침 오류와 설정 미확인 개수 검사 통과. 신규 실패는 768px 순차 구간 표 overflow 98px, 작업 상태 회귀의 데이터 상태 버튼 미출력.
+- [artifact 15986950014](https://github.com/SkyBluekor/StockScope/actions/runs/47646306526/artifacts/15986950014) 추출·직접 확인. 데이터 상태 12장(6폭×2테마)에서 기준일 불일치, 백엔드/설정과 최신성 분리, 조치 버튼 정상 표시. 운영/구간 라이트 4폭×2종 8장도 확인했으나 긴 펼침 영역의 중간을 찍어 운영 헤더가 누락된 캡처를 완료 증거로 보지 않음. 768px 실패 원본과 error-context는 연구 데이터/구간 자체 출력 및 표 우측 잘림을 확인. 공통 .sim-breakdown-table의 최소 폭 820px와 구간 카드 전환 720px 사이의 공백이 존재. [0d6f48bb](https://github.com/SkyBluekor/StockScope/commit/0d6f48bbd9d56f59de1c1b48c5a2700e9ae9b0bd) 연구 표에만 min-width:0, 고정 표 배치, 실제 폭 840px 이하 2열·260px 이하 1열, 모든 셀 유지.
+- 작업 상태 실패 trace의 pageError: MarketOverviewWorkspace에서 합성 범용 성공 GET 응답에 data_freshness가 누락되어 kospi_data_date 접근 오류. 실제 운영 자료에서 재현됐다고 단정하지 않음. [bf96430d](https://github.com/SkyBluekor/StockScope/commit/bf96430d3bc50f4fb92ca90550d60918a64cc5c8) 작업 회귀에서 dashboard/history/macro 보조 요청을 명시 503으로 격리하고 화면 존재 확인. 순차 표 검사에 대상/실제 폭/넘친 요소 진단 및 모든 셀 경계 검사를 추가, 2px 허용 기준 유지.
+- [de24c7dd](https://github.com/SkyBluekor/StockScope/commit/de24c7dda73de24bd4a1383efa322085116c9a0d) 운영 헤더·구간 표의 캡처 앵커를 각각 지정하고 고정 헤더 아래에 실제로 보이는 위치를 검사. 충돌 날짜 캡처는 해당 날짜 기준. 예정된 38장의 최종 증거 및 최신 CI는 아직 확인되지 않았음.
+- 다음: 최신 CI와 정상 캡처 검토 및 R06 게이트 판정. 개발 검증이 끝나면 R07 실제 사용자 PC(운영 DB 보존, 실제 Windows 및 확대/판단 동선) 인수 준비. 현 단계에서 R06 완료로 표시하지 않음. API/DB/계산·운영 승인 정책 변경 없음, PR #170 Draft 유지.
+
 ##### E. 구현 전·후 판단 기준 및 단계 전이
 
 - 현행 정보 인벤토리 기준은 실제 컴포넌트의 상태/정보 영역 단위다. 모든 조건 분기의 실제 렌더링까지 점검했다는 뜻은 아니다. 구현 단계에서는 해당 파일의 동작 계약과 기존 테스트를 다시 확인한다.
