@@ -93,14 +93,18 @@ export default function DataStatusPanel({
   );
   const dart = configuredState(
     providers ? providers.dart.configured : null,
-    providers?.dart.configured
+    providers == null
+      ? "기업·공시 정보의 설정을 확인하지 못했습니다."
+      : providers.dart.configured
       ? "기업 기본정보와 공시·재무 정보에 사용합니다."
       : "기업·공시 정보만 제한됩니다. 가격과 전략 분석은 계속 사용할 수 있습니다.",
     "사용 제한",
   );
   const news = configuredState(
     providers ? providers.naver_news.configured : null,
-    providers?.naver_news.configured
+    providers == null
+      ? "최근 뉴스 설정을 확인하지 못했습니다."
+      : providers.naver_news.configured
       ? "종목별 최근 뉴스 검색 결과에 사용합니다."
       : "최근 뉴스만 제한됩니다. 종목 분석과 전략 계산에는 영향을 주지 않습니다.",
     "사용 제한",
@@ -119,7 +123,9 @@ export default function DataStatusPanel({
           description: "선택 기능입니다. 직접 등록한 관심·보유 종목은 계속 사용할 수 있습니다.",
         };
   const running = dataTaskIsRunning(task);
-  const nextAction = refreshing ? "설정과 백엔드 조회 중" : apiStatus !== "정상" ? "서버 실행 상태를 확인한 뒤 다시 조회하세요." : providerStatusFailed || !providers ? "제공처 설정 상태를 다시 확인하세요." : !providers.krx.configured ? "신규 수집에는 KRX 설정이 필요합니다. 저장 자료는 별도 조회할 수 있습니다." : dashboardError ? "시장 현황에서 최근 조회 실패 원인과 기준일을 확인하세요." : "필요한 기능의 설정과 시장 자료 기준일을 확인하세요.";
+  const freshness = dashboard?.data_freshness;
+  const mismatchedDates = Boolean(freshness?.kospi_data_date && freshness?.kosdaq_data_date && freshness.kospi_data_date !== freshness.kosdaq_data_date);
+  const nextAction = refreshing ? "설정과 백엔드 조회 중" : apiStatus !== "정상" ? "서버 실행 상태를 확인한 뒤 다시 조회하세요." : providerStatusFailed || !providers ? "제공처 설정 상태를 다시 확인하세요." : !providers.krx.configured ? "신규 수집에는 KRX 설정이 필요합니다. 저장 자료는 별도 조회할 수 있습니다." : dashboardError ? "시장 현황에서 최근 조회 실패 원인과 기준일을 확인하세요." : mismatchedDates || freshness?.aggregate_available === false ? "시장별 기준일이 일치하는지 시장 현황에서 확인하세요." : !providers.dart.configured || !providers.naver_news.configured ? "필요한 기업·공시 또는 뉴스 설정을 확인하세요." : "필요한 기능의 설정과 시장 자료 기준일을 확인하세요.";
 
   return (
     <div className="data-status-backdrop" role="presentation" onMouseDown={onClose}>
@@ -160,11 +166,12 @@ export default function DataStatusPanel({
           <div className="data-status-next"><strong>다음 조치</strong><p>{nextAction}</p><button type="button" onClick={onRefresh} disabled={refreshing}>{refreshing ? "설정 확인 중..." : "설정 상태 다시 확인"}</button></div>
         </section>
 
-        {providerStatusFailed && !refreshing && <p className="data-status-error" role="alert">제공처 설정 정보를 읽지 못했습니다. 미설정이나 실제 연결 실패로 단정하지 않습니다. 아래에서 설정 상태를 다시 확인하세요.</p>}
+        {providerStatusFailed && !refreshing && <p className="data-status-error" role="alert">제공처 설정 정보를 읽지 못했습니다. 미설정이나 실제 연결 실패로 단정하지 않습니다. 위에서 설정 상태를 다시 확인하세요.</p>}
 
         <section className="data-status-market" aria-label="마지막 조회 시장 자료">
           <h3>마지막 조회 시장 자료</h3>
           {dashboard?.data_freshness ? <><dl><div><dt>KOSPI 기준일</dt><dd>{dashboard.data_freshness.kospi_data_date || "미확인"}</dd></div><div><dt>KOSDAQ 기준일</dt><dd>{dashboard.data_freshness.kosdaq_data_date || "미확인"}</dd></div></dl><p>{dashboard.data_freshness.status === "FALLBACK" ? "이전 확정 거래일 자료" : dashboard.data_freshness.status === "CONFIRMED" ? "조회 당시 확정 자료" : "확정 상태 미확인"}{dashboard.data_freshness.aggregate_available === false ? " · 통합 시장 판단 보류" : ""}</p></> : <p>이 화면에서 확인할 시장 조회 기록이 없습니다. 데이터 부재로 판단하지 않습니다.</p>}
+          {mismatchedDates && <p className="data-status-date-warning" role="status">시장 기준일 불일치 · 동일 날짜의 자료로 간주하지 않습니다.</p>}
           {dashboardError && <p role="status">최근 시장 조회 실패 · 이전 조회가 있다면 참고용입니다.</p>}
           <small>설정 조회만으로 현재 시장의 최신성 또는 실제 제공처 연결을 검증하지 않습니다.</small>
           {onOpenMarket && <button type="button" className="data-status-link" onClick={onOpenMarket}>시장 현황에서 기준일 확인</button>}
@@ -184,7 +191,7 @@ export default function DataStatusPanel({
               </small>
             </div>
             <button type="button" onClick={onOpenTask}>
-              {running ? "진행 보기" : "결과 보기"}
+              {running ? "진행 보기" : task.status === "unknown" ? "상태 확인" : "결과 보기"}
             </button>
           </section>
         )}
