@@ -1397,3 +1397,23 @@
 /* UX-R05: separate execution-state denominator from the metric denominator. */
 .sim-feedback-execution-counts { display: grid; gap: 3px; margin-top: 6px; min-width: 0; text-align: left; overflow-wrap: anywhere; }
 .sim-feedback-execution-counts small { display: block; white-space: normal; }
+
+/* UX-R06: approval gate and existing research precede the create workflow. */
+.sim-strategy-ops { container: strategy-ops / inline-size; min-width: 0; }
+.sim-strategy-ops-strip > div { overflow-wrap: anywhere; }
+.sim-strategy-ops-details > p { color: var(--text-secondary); line-height: 1.55; overflow-wrap: anywhere; }
+.sim-research-record > summary > strong,
+.sim-research-record > summary > small { display: block; min-width: 0; overflow-wrap: anywhere; }
+.sim-research-record > summary > small { color: var(--text-secondary); margin-top: 4px; font-size: var(--font-meta); }
+.sim-research-create { border-top: 1px solid var(--border-default); padding: 12px 0; margin-top: 14px; }
+.sim-research-create > summary { cursor: pointer; color: var(--accent-primary); font-weight: 750; }
+.sim-research-record-next { color: var(--text-primary); font-weight: 650; }
+@container strategy-ops (max-width: 620px) {
+  .sim-strategy-ops-head { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .sim-strategy-ops-strip { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .sim-strategy-ops-strip > div { padding: 10px; }
+  .sim-research-form .sim-prospective-form { grid-template-columns: minmax(0,1fr); }
+}
+@container strategy-ops (max-width: 300px) {
+  .sim-strategy-ops-strip { grid-template-columns: minmax(0,1fr); }
+}
