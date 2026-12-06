@@ -1287,6 +1287,12 @@ test("UX-R05 Holdings saved rows are keyboard selectable without writes",async({
   await page.keyboard.press("Space");
   await expect(watch).toHaveAttribute("aria-pressed","true");
   await expect(held).toHaveAttribute("aria-pressed","false");
+  const detail=page.locator(".holdings-detail-pane");
+  await expect(detail.getByRole("alert")).toContainText("선택 종목 상세 조회 실패");
+  await expect(detail).toContainText("보유 손익·분석·적용 계획을 확인할 수 없습니다.");
+  await expect(page.locator(".holdings-timeline-pane")).toContainText("변화 기록을 확인할 수 없습니다.");
+  await detail.getByRole("button",{name:"상세 다시 조회"}).click();
+  await expect(detail.getByRole("alert")).toContainText("선택 종목 상세 조회 실패");
   await page.getByRole("tablist",{name:"종목 구분",exact:true}).getByRole("button",{name:"보유 1",exact:true}).click();
   await expect(held).toBeVisible();
   await expect(watch).toHaveCount(0);
