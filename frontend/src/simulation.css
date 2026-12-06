@@ -1279,12 +1279,42 @@
     min-width: 0;
     width: 100%;
   }
+  .sim-feedback .sim-breakdown-scroll {
+    position: relative;
+    min-width: 0;
+    max-width: 100%;
+  }
   .sim-feedback-comparison-table thead {
     position: absolute;
+    inset: 0 auto auto 0;
+    display: block;
     width: 1px;
     height: 1px;
+    margin: 0;
+    padding: 0;
     overflow: hidden;
     clip-path: inset(50%);
+  }
+  .sim-feedback-comparison-table thead tr,
+  .sim-feedback-comparison-table thead th {
+    display: block;
+    min-width: 0;
+    max-width: 1px;
+    padding: 0;
+    border: 0;
+  }
+  .sim-feedback-comparison-table .sim-feedback-group-details,
+  .sim-feedback-comparison-table .sim-feedback-group-details dl,
+  .sim-feedback-comparison-table .sim-feedback-group-details dd,
+  .sim-feedback-comparison-table .sim-feedback-metric-value {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .sim-feedback-comparison-table .sim-feedback-group-details summary {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
   .sim-feedback-comparison-table tbody {
     display: block;
@@ -1313,6 +1343,7 @@
   }
   .sim-feedback-comparison-table td:nth-child(3),
   .sim-feedback-comparison-table td:nth-child(5) { grid-column: 1 / -1; }
+  .sim-feedback-comparison-table tbody tr > td { box-sizing: border-box; max-width: 100%; }
   .sim-feedback-comparison-table td:nth-child(n+7) { background: var(--surface-muted); }
   .sim-feedback-group-details dl {
     display: grid;
