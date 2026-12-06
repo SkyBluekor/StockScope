@@ -1417,3 +1417,18 @@
 @container strategy-ops (max-width: 300px) {
   .sim-strategy-ops-strip { grid-template-columns: minmax(0,1fr); }
 }
+
+/* UX-R06: the fold schedule is a plan, not an executed result. */
+.sim-research-walk-forward { min-width: 0; container: research-folds / inline-size; }
+.sim-research-next-step { padding: 8px 0; border-top: 1px solid var(--border-subtle); }
+.sim-research-fold-table :is(th,td) { white-space: normal; overflow-wrap: anywhere; }
+@container research-folds (max-width: 720px) {
+  .sim-research-walk-forward .sim-breakdown-scroll { position: relative; min-width: 0; }
+  .sim-research-fold-table, .sim-research-fold-table tbody { display: block; width: 100%; min-width: 0; }
+  .sim-research-fold-table thead { position: absolute; inset: 0 auto auto 0; display: block; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sim-research-fold-table thead tr, .sim-research-fold-table thead th { display: block; min-width: 0; max-width: 1px; padding: 0; border: 0; }
+  .sim-research-fold-table tbody tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border: 1px solid var(--border-subtle); margin-bottom: 8px; }
+  .sim-research-fold-table tbody :is(th,td) { display: block; min-width: 0; padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border-subtle); }
+  .sim-research-fold-table tbody :is(th,td)::before { content: attr(data-label); display: block; color: var(--text-muted); font-size: var(--font-meta); margin-bottom: 4px; }
+  .sim-research-fold-table tbody :is(td:nth-child(2),td:nth-child(4),td:nth-child(6)) { grid-column: 1 / -1; }
+}
