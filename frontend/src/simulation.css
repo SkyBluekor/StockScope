@@ -1366,3 +1366,30 @@
   .sim-feedback-report-summary,
   .sim-feedback-facts { grid-template-columns: minmax(0,1fr); }
 }
+
+
+/* UX-R05: preserve saved execution evidence without merging status counts. */
+.sim-prospective-execution-evidence {
+  margin-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  padding: 8px 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sim-prospective-execution-evidence > summary {
+  cursor: pointer;
+  color: var(--text-primary);
+  font-size: var(--font-body-small);
+  font-weight: 700;
+}
+.sim-prospective-execution-row {
+  display: grid;
+  gap: 4px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+.sim-prospective-execution-row small {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
