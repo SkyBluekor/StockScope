@@ -1404,3 +1404,76 @@ test("UX-R05 Holdings separates actual recorded quantities, valuation and applie
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
 });
+
+
+test("UX-R06 saved research and calendar plans precede creation and never imply approval",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  const base="/api/simulation/strategy-governance",writes=[];
+  const keys=["pullback","breakout","trend_following"];
+  const scanner_baseline={scanner_version:"test",baseline_id:"r06-baseline",production_fingerprint:"test",production_policy_fingerprint:"test"};
+  const policy={policy_id:"r06-policy",policy_hash:"r06-policy-hash",policy_source:"ACTIVE_SELECTION_POLICY",fallback_used:false,rollback_available:true,operating_strategies:keys.map(strategy_key=>({strategy_key})),scanner_baseline};
+  const criteria={development_start:"2025-01-02",development_end:"2026-06-30",holdout_start:"2026-07-01",holdout_end:"2026-12-31",minimum_delta_pp:0.5,maximum_drawdown_pct:15,minimum_signal_days:20,walk_forward_folds:2};
+  const research={id:"r06-research",hypothesis:"검증용 연구: 후보 전략을 제외한 집합의 독립 검증 근거 비교",manifest_hash:"r06-manifest-hash",registered_at:"2026-06-30",status:"REGISTERED",evaluation_status:"NOT_RUN",baseline_strategy_keys:keys,candidate_keys:keys.slice(0,2),removed_keys:keys.slice(2),criteria,production_change_allowed:false};
+  let mode="ready",planReads=0;
+  const calendar={common_session_count:150,unresolved:{},conflicts:[]};
+  const plan=()=>({status:mode==="changed"?"BASELINE_CHANGED":mode==="conflict"?"CALENDAR_UNRESOLVED":"CALENDAR_PLAN_READY_EVIDENCE_REQUIRED",manifest_id:research.id,manifest_hash:research.manifest_hash,plan_hash:"r06-plan-hash",as_of_eod:"2026-12-04",baseline_matches:mode!=="changed",development_status:mode==="conflict"?"CALENDAR_UNRESOLVED":"CALENDAR_SPLIT_READY",development_test_signal_capacity:mode==="ready"?60:undefined,minimum_signal_days:20,development_calendar:mode==="conflict"?{...calendar,conflicts:["2026-04-01"],unresolved:{KOSPI:["2026-04-02"]}}:calendar,folds:mode==="ready"?[1,2].map(fold=>({fold,status:"CALENDAR_SPLIT_READY",train:{start:"2025-01-02",end:"2025-12-01",signal_capacity:100},test:{start:"2026-01-02",end:"2026-03-31",signal_capacity:30},purged_before_test:["2025-12-02"]})):[],holdout:{start:criteria.holdout_start,end:criteria.holdout_end,status:"AWAITING_FUTURE_PERIOD",window:null,calendar},actual_eligible_signal_days:null,performance:null,comparison_status:"NOT_RUN",production_change_allowed:false});
+  await page.route("**"+base+"/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(req.method()!=="GET"){writes.push(path);return fulfill(route,{detail:"blocked"},405);}
+    if(path===base+"/overview")return fulfill(route,{registry:{operating_count:2,candidate_count:1,on_hold_count:1,demoted_count:0},evidence:{artifact_count:4,current_count:3,stale_or_missing_count:1},proposal:{latest_id:"proposal",gate_state:"REVIEW",verification_status:"CURRENT"},approval:{production_approval_available:false,blocked_reason:"Q7_APPROVAL_PROTOCOL_UNAPPROVED"},production_policy:policy,scanner_baseline});
+    if(path===base+"/research-manifests")return fulfill(route,[research]);
+    if(path===base+"/research-manifests/"+research.id+"/walk-forward"){planReads++;return fulfill(route,plan());}
+    return route.fallback();
+  });
+  await page.route("**/api/tracking/items",route=>fulfill(route,[]));
+  await page.route("**/api/simulation/validation-periods/preview?**",route=>fulfill(route,{detail:"테스트에서 기간 조회 생략"},503));
+  await page.route("**/api/simulation/horizon-policy",route=>fulfill(route,{options:[]}));
+  await page.goto("/simulation");
+  await page.getByRole("tab",{name:"전략 성과 검증",exact:true}).click();
+  const ops=page.getByRole("region",{name:"전략 운영",exact:true});
+  await expect(ops.getByText("운영 변경 잠금",{exact:true})).toBeVisible();
+  await expect(ops).toContainText("실제 사용 정책 전략 3개");
+  const researchPanel=ops.locator(".sim-research-panel");
+  await researchPanel.locator("summary").first().click();
+  await expect(researchPanel.getByRole("heading",{name:"등록된 연구 (1건)"})).toBeVisible();
+  const record=researchPanel.locator(".sim-research-record");
+  const create=researchPanel.locator(".sim-research-create");
+  await expect(create).not.toHaveAttribute("open","");
+  await record.locator("summary").first().click();
+  const wf=record.getByRole("region",{name:"Walk-forward 검증 구간"});
+  expect(planReads).toBe(0);
+  await wf.getByRole("button",{name:"검증 구간 확인"}).click();
+  await expect(wf.getByRole("status")).toContainText("실제 성과 비교 미실행 · 운영 변경 불가");
+  await expect(wf).toContainText("별도 격리 평가에서 성과 근거를 검증하세요.");
+  const table=wf.getByRole("region",{name:"순차 검증 구간 표"});
+  await expect(table.locator("tbody tr")).toHaveCount(2);
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1920,1440,1280,1024,768,390]){
+      await page.setViewportSize({width,height:900});
+      for(const target of [ops,wf,table])expect(await target.evaluate(el=>el.scrollWidth-el.clientWidth),theme+" "+width).toBeLessThanOrEqual(2);
+      await ops.scrollIntoViewIfNeeded();
+      await page.screenshot({path:test.info().outputPath("ux-r06-operations-"+theme+"-"+width+".png"),animations:"disabled"});
+      await table.scrollIntoViewIfNeeded();
+      await page.screenshot({path:test.info().outputPath("ux-r06-folds-"+theme+"-"+width+".png"),animations:"disabled"});
+    }
+  }
+  mode="conflict";
+  await wf.getByRole("button",{name:"검증 구간 확인"}).click();
+  await expect(wf.getByRole("status")).toContainText("미확인·충돌 거래일을 먼저 확인하세요.");
+  await expect(table).toHaveCount(0);
+  await wf.getByText("미확인·충돌 날짜 보기",{exact:true}).first().click();
+  await expect(wf.getByText("충돌: 2026-04-01")).toBeVisible();
+  await page.screenshot({path:test.info().outputPath("ux-r06-calendar-conflict-390.png"),animations:"disabled"});
+  mode="changed";
+  await wf.getByRole("button",{name:"검증 구간 확인"}).click();
+  await expect(wf.getByRole("status")).toContainText("등록 당시 기준선과 현재 정책이 다릅니다.");
+  await expect(wf.getByRole("status")).toContainText("운영 변경 불가");
+  await expect(table).toHaveCount(0);
+  expect(planReads).toBe(3);
+  expect(writes).toEqual([]);
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+  expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
+});
