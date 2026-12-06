@@ -3560,3 +3560,47 @@ button.holdings-direct-value:hover { border-bottom-color: var(--accent-primary);
   .holdings-watch-metrics > div { padding: 8px 0; border-right: 0; border-bottom: 1px solid var(--border-subtle); }
   .holdings-watch-metrics > div:last-child { border-bottom: 0; }
 }
+
+
+/* UX-R05: the detail panel can be narrow even at desktop viewport sizes. */
+.holdings-position-management .holdings-pnl-unavailable { order: 2; }
+.holdings-position-management .holdings-management-unavailable { order: 5; }
+.holdings-management-plan-grid > div,
+.holdings-pnl-metrics > div,
+.holdings-management-proposal > div,
+.holdings-management-proposal > span,
+.holdings-management-status > * {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.holdings-management-cannot-apply {
+  flex: 0 1 auto;
+  max-width: 100%;
+}
+.holdings-pnl-focus > strong small {
+  white-space: nowrap;
+}
+@container holdings-detail (max-width: 680px) {
+  .holdings-position-management .holdings-pnl-metrics,
+  .holdings-position-management .holdings-management-plan-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .holdings-position-management .holdings-pnl-focus { grid-column: 1 / -1; }
+  .holdings-management-proposal,
+  .holdings-management-status,
+  .holdings-pnl-head {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .holdings-pnl-focus > strong small {
+    display: block !important;
+    margin: 5px 0 0;
+  }
+}
+@container holdings-detail (max-width: 245px) {
+  .holdings-position-management .holdings-pnl-metrics,
+  .holdings-position-management .holdings-management-plan-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
