@@ -384,8 +384,9 @@ export default function ProspectiveEvaluationPanel() {
       <section className="sim-prospective-result">
         <div className="sim-prospective-result-head">
           <div>
-            <span>현재 평가 상태</span>
+            <span>{latestRun ? "저장된 평가 결과" : "현재 평가 상태"}</span>
             <h4>{latestReport ? evidenceLabel(latestReport.evidence_state) : loadState === "ready" ? evidenceLabel(null) : "평가 결과 미확인"}</h4>
+            {latestRun && <small>완료일 {dateText(latestRun.completed_at)}{loadState !== "ready" ? " · 이전 조회" : ""}</small>}
           </div>
           <p>
             최소 표본·승격/강등 기준은 아직 정해지지 않았습니다.
@@ -397,7 +398,7 @@ export default function ProspectiveEvaluationPanel() {
           <>
             <dl className="sim-prospective-facts">
               <div><dt>평가 표본</dt><dd>{count(latestRun.source_sample_count)}건</dd></div>
-              <div><dt>관측 성숙</dt><dd>{count(latestRun.mature_count)}건</dd></div>
+              <div><dt>관측 성숙</dt><dd>{count(latestRun.mature_count)} / {count(latestRun.source_sample_count)}건</dd></div>
               <div><dt>관찰 중</dt><dd>{count(latestRun.immature_count)}건</dd></div>
               <div><dt>기간 경계 제외 / 기타 제외</dt><dd>{count(latestRun.purged_count)} / {count(latestRun.excluded_count)}건</dd></div>
             </dl>
@@ -407,20 +408,28 @@ export default function ProspectiveEvaluationPanel() {
                 return (
                   <div key={day}>
                     <span>{day}거래일 가격 관찰</span>
-                    <strong>{pct(metric?.average_pct)}</strong>
+                    <strong>{metric?.sample_count === 0 ? "—" : pct(metric?.average_pct)}</strong>
                     <small>집계 {count(metric?.sample_count)} / 전체 {count(latestRun.source_sample_count)}건</small>
+                    <small>{!metric ? "자료 미확인" : metric.sample_count === 0 ? "집계 표본 없음" : "가격 변화 · 체결 수익 아님"}</small>
                   </div>
                 );
               })}
               <div>
                 <span>가상 실행 종료 수익</span>
-                <strong>{pct(latestReport.virtual_execution.realized_net_return.average_pct)}</strong>
+                <strong>{latestReport.virtual_execution.realized_net_return.sample_count === 0 ? "—" : pct(latestReport.virtual_execution.realized_net_return.average_pct)}</strong>
                 <small>집계 {count(latestReport.virtual_execution.realized_net_return.sample_count)} / 전체 {count(latestRun.source_sample_count)}건</small>
+                <small>{latestReport.virtual_execution.realized_net_return.sample_count === 0 ? "집계 표본 없음" : "가상 종료 · 실제 손익 아님"}</small>
               </div>
             </div>
             <p className="sim-prospective-note">
-              미종료 가상 평가(CENSORED) {count(latestReport.virtual_execution.censored_mark_return.sample_count)}건은 실현수익이나 0%로 계산하지 않습니다. 가격 관찰과 가상 수익은 실제 보유 손익이 아닙니다.
+              미종료 가상 평가(CENSORED) 집계 {count(latestReport.virtual_execution.censored_mark_return.sample_count)}건 · 실현수익에 포함하지 않음. 관측 성숙은 가상 체결을 의미하지 않습니다.
             </p>
+            <details className="sim-prospective-execution-evidence">
+              <summary>전략별 실행 상태·미종료 관측 상세</summary>
+              <p className="sim-prospective-note">원본 상태별 건수입니다. 미실행·자료 부족을 수익률 0%나 체결 성공으로 간주하지 않습니다.</p>
+              {(latestReport.strategy_breakdown ?? []).length === 0 ? <p>전략별 실행 상태 자료 없음</p> : latestReport.strategy_breakdown.map((row,index)=><div className="sim-prospective-execution-row" key={`${row.strategy}:${index}`}><strong>{row.strategy}</strong><small>관측 성숙 {count(row.mature_count)} / {count(row.sample_count)}건</small><small>{Object.entries(row.execution_status ?? {}).map(([key,value])=>`${key} ${count(value)}건`).join(" · ") || "실행 상태 미확인"}</small></div>)}
+              <p className="sim-prospective-note">미종료 관측 수익 참고 {latestReport.virtual_execution.censored_mark_return.sample_count === 0 ? "—" : pct(latestReport.virtual_execution.censored_mark_return.average_pct)} · 집계 {count(latestReport.virtual_execution.censored_mark_return.sample_count)}건</p>
+            </details>
           </>
         ) : (
           <div className="sim-prospective-empty">
