@@ -8,6 +8,7 @@ import {
   type FeedbackCohort,
   type FeedbackCohortListItem,
   type FeedbackReport,
+  type FeedbackMetric,
   type FeedbackSelector,
   type FeedbackSourceType,
 } from "../services/feedbackApi";
@@ -50,6 +51,15 @@ function evidenceStateLabel(value: string) {
 function dimensionText(value: unknown) {
   if (value == null || value === "") return "미지정";
   return String(value);
+}
+
+function FeedbackMetricValue({ metric, total }: { metric?: FeedbackMetric; total: number }) {
+  return <div className="sim-feedback-metric-value">
+    <strong>{metric?.sample_count === 0 ? "—" : pct(metric?.average_pct)}</strong>
+    <small>{count(metric?.sample_count)} / {count(total)}건</small>
+    {metric?.sample_count === 0 && <small>집계 표본 없음</small>}
+    {metric == null && <small>자료 미확인</small>}
+  </div>;
 }
 
 export default function FeedbackPanel({ selectedValidationId }: Props) {
@@ -222,82 +232,15 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
       <div className="sim-feedback-head">
         <div>
           <span className="sim-section-kicker">Feedback / Validation</span>
-          <h4>기존 근거를 같은 기준끼리 비교</h4>
-          <p>Tracking 관찰, VAL.1 가격 관찰, VAL.2 가상 실행, Backtest와 실제 탐색의 고정 평가를 원본 의미를 유지한 채 연결합니다.</p>
+          <h4>성과 근거 비교</h4>
+          <p>가격 관찰과 가상 실행 결과를 구분해 비교합니다.</p>
         </div>
         <button className="sim-secondary" disabled={busy || listState === "loading"} onClick={() => void loadCohorts()}>
           목록 새로고침
         </button>
       </div>
 
-      <div className="sim-feedback-builder">
-        <div className="sim-feedback-quick">
-          {selectedValidationId && (
-            <button
-              className="sim-secondary"
-              disabled={selectorKeySet.has(`VALIDATION:${selectedValidationId}`)}
-              onClick={() => addSelector({ source_type: "VALIDATION", source_id: selectedValidationId })}
-            >
-              현재 VAL.1 추가
-            </button>
-          )}
-          <button
-            className="sim-secondary"
-            disabled={selectorKeySet.has("TRACKING:ALL")}
-            onClick={() => addSelector({ source_type: "TRACKING", source_id: "ALL" })}
-          >
-            Scanner Tracking 전체 추가
-          </button>
-        </div>
-
-        <div className="sim-feedback-source-form">
-          <select aria-label="평가 근거 종류" value={sourceType} onChange={(event) => {setSourceType(event.target.value as FeedbackSourceType);setSourceId("");}}>
-            <option value="VALIDATION">VAL.1</option>
-            <option value="EXECUTION">VAL.2</option>
-            <option value="TRACKING">Tracking</option>
-            <option value="BACKTEST">Backtest</option>
-            <option value="PROSPECTIVE">실제 탐색 고정 평가</option>
-          </select>
-          {sourceType==="PROSPECTIVE" ? <select aria-label="완료된 평가 run" value={sourceId} onChange={e=>setSourceId(e.currentTarget.value)}>
-            <option value="">완료된 평가 선택</option>
-            {prospectiveRuns.map(r=><option key={r.id} value={r.id}>{r.completed_at??r.created_at} · {r.source_sample_count}건 · {r.id.slice(0,8)}</option>)}
-          </select> : <input
-            value={sourceId}
-            onChange={(event) => setSourceId(event.target.value)}
-            placeholder={sourceType === "TRACKING" ? "ALL 또는 Tracking ID" : "원본 ID"}
-          />}
-          {sourceType==="PROSPECTIVE"&&prospectiveError&&<small role="alert">{prospectiveError}</small>}
-          <button className="sim-secondary" disabled={!sourceId.trim() || (sourceType==="PROSPECTIVE" && !prospectiveRuns.some(r=>r.id===sourceId))} onClick={() => addSelector({ source_type: sourceType, source_id: sourceId })}>
-            원본 추가
-          </button>
-        </div>
-
-        {selectors.length > 0 && (
-          <div className="sim-feedback-source-list">
-            {selectors.map((item, index) => (
-              <div key={`${item.source_type}:${item.source_id}`}>
-                <span>{sourceLabel(item.source_type)}</span>
-                <strong>{item.source_id}</strong>
-                <button
-                  className="sim-text-button"
-                  onClick={() => setSelectors((rows) => rows.filter((_, rowIndex) => rowIndex !== index))}
-                >
-                  제거
-                </button>
-              </div>
-            ))}
-          </div>
-        )}
-
-        <div className="sim-feedback-create">
-          <input value={name} onChange={(event) => setName(event.target.value)} maxLength={160} />
-          <button className="sim-primary" disabled={busy || selectors.length === 0} onClick={() => void makeCohort()}>
-            {busy ? "처리 중…" : "Cohort 만들기"}
-          </button>
-        </div>
-      </div>
-
-      {message && <p className="sim-feedback-message">{message}</p>}
+      {message && <p className="sim-feedback-message" role="status">{message}</p>}
 
       <div className="sim-feedback-layout">
         <aside className="sim-feedback-cohorts">
@@ -377,7 +320,7 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
                       <strong>{count(report.summary.counts.comparison_group_count)}</strong>
                     </div>
                     <div>
-                      <span>성과 집계 표본 수</span>
+                      <span>지표 집계 표본 수</span>
                       <strong>{count(report.summary.counts.metric_sample_count)}</strong>
                     </div>
                     <div>
@@ -388,7 +331,7 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
 
                   <p className="sim-feedback-guardrail">
                     최소 표본 기준은 아직 정해지지 않았으므로 이 화면은 전략 우수·승격 결론을 내리지 않습니다.
-                    미종료 가상 평가(CENSORED)는 실현수익 0%로 계산하지 않습니다. 성과 집계 표본은 지표별로 다르며, 독립 거래 횟수나 실제 보유 손익이 아닙니다.
+                    미종료 가상 평가는 실현수익 0%가 아닙니다. 지표별 집계 수는 독립 거래 횟수나 실제 보유 손익이 아닙니다.
                   </p>
 
                   {(report.summary.prospective_references?.length??0)>0&&<section aria-label="전향 평가 고정 근거">
@@ -403,7 +346,7 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
                   <p className="sim-feedback-note">포함 근거 {count(report.summary.counts.included_count)} / 전체 {count(report.summary.counts.member_count)}건 · 제외 {count(report.summary.counts.excluded_count)}건</p>
                   {report.summary.comparison.groups.length === 0 && <p role="status">비교 가능한 성과 그룹이 없습니다.</p>}
                   <div className="sim-breakdown-scroll" role="region" aria-label="그룹별 성과 비교 표" tabIndex={0}>
-                    <table className="sim-breakdown-table">
+                    <table className="sim-breakdown-table sim-feedback-comparison-table">
                       <thead>
                         <tr>
                           <th>근거 종류</th>
@@ -424,19 +367,24 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
                             <tr key={group.comparison_key}>
                               <td>{dimensionText(d.origin_kind)}</td>
                               <td>{dimensionText(d.market)}</td>
-                              <td>{dimensionText(d.strategy)}</td>
+                              <td>
+                                {dimensionText(d.strategy)}
+                                <details className="sim-feedback-group-details">
+                                  <summary>관측 기간·상태 상세</summary>
+                                  <dl>
+                                    <div><dt>5거래일 가격 관찰</dt><dd><FeedbackMetricValue metric={group.metrics.return_5d} total={group.member_count}/></dd></div>
+                                    <div><dt>10거래일 가격 관찰</dt><dd><FeedbackMetricValue metric={group.metrics.return_10d} total={group.member_count}/></dd></div>
+                                    <div><dt>미종료 평가 관측 수익</dt><dd><FeedbackMetricValue metric={group.metrics.censored_mark_return} total={group.member_count}/></dd></div>
+                                  </dl>
+                                  <small>원본 상태별 건수 · {Object.entries(group.maturity ?? {}).map(([key,value])=>`${key} ${count(value)}건`).join(" · ") || "미확인"}</small>
+                                </details>
+                              </td>
                               <td>{dimensionText(d.horizon_intent)}</td>
                               <td>{dimensionText(d.exit_policy_token ?? d.execution_policy_version)}</td>
                               <td>{count(group.member_count)}</td>
-                              <td>
-                                {pct(group.metrics.return_20d.average_pct)}
-                                <small> · {count(group.metrics.return_20d.sample_count)} / {count(group.member_count)}건</small>
-                              </td>
-                              <td>
-                                {pct(group.metrics.realized_net_return.average_pct)}
-                                <small> · {count(group.metrics.realized_net_return.sample_count)} / {count(group.member_count)}건</small>
-                              </td>
-                              <td>{count(group.maturity.CENSORED ?? 0)}</td>
+                              <td><FeedbackMetricValue metric={group.metrics.return_20d} total={group.member_count}/></td>
+                              <td><FeedbackMetricValue metric={group.metrics.realized_net_return} total={group.member_count}/></td>
+                              <td>{count(group.maturity ? group.maturity.CENSORED ?? 0 : null)}</td>
                             </tr>
                           );
                         })}
@@ -455,6 +403,77 @@ export default function FeedbackPanel({ selectedValidationId }: Props) {
           )}
         </div>
       </div>
+      <details className="sim-feedback-builder-disclosure">
+        <summary>+ 새 비교 묶음 만들기</summary>
+        <p className="sim-feedback-note">Tracking·VAL.1 가격 관찰, VAL.2 가상 실행, Backtest 및 실제 탐색 고정 평가를 원본별로 선택합니다.</p>
+      <div className="sim-feedback-builder">
+        <div className="sim-feedback-quick">
+          {selectedValidationId && (
+            <button
+              className="sim-secondary"
+              disabled={selectorKeySet.has(`VALIDATION:${selectedValidationId}`)}
+              onClick={() => addSelector({ source_type: "VALIDATION", source_id: selectedValidationId })}
+            >
+              현재 VAL.1 추가
+            </button>
+          )}
+          <button
+            className="sim-secondary"
+            disabled={selectorKeySet.has("TRACKING:ALL")}
+            onClick={() => addSelector({ source_type: "TRACKING", source_id: "ALL" })}
+          >
+            Scanner Tracking 전체 추가
+          </button>
+        </div>
+
+        <div className="sim-feedback-source-form">
+          <select aria-label="평가 근거 종류" value={sourceType} onChange={(event) => {setSourceType(event.target.value as FeedbackSourceType);setSourceId("");}}>
+            <option value="VALIDATION">VAL.1</option>
+            <option value="EXECUTION">VAL.2</option>
+            <option value="TRACKING">Tracking</option>
+            <option value="BACKTEST">Backtest</option>
+            <option value="PROSPECTIVE">실제 탐색 고정 평가</option>
+          </select>
+          {sourceType==="PROSPECTIVE" ? <select aria-label="완료된 평가 run" value={sourceId} onChange={e=>setSourceId(e.currentTarget.value)}>
+            <option value="">완료된 평가 선택</option>
+            {prospectiveRuns.map(r=><option key={r.id} value={r.id}>{r.completed_at??r.created_at} · {r.source_sample_count}건 · {r.id.slice(0,8)}</option>)}
+          </select> : <input
+            aria-label="평가 원본 ID"
+            value={sourceId}
+            onChange={(event) => setSourceId(event.target.value)}
+            placeholder={sourceType === "TRACKING" ? "ALL 또는 Tracking ID" : "원본 ID"}
+          />}
+          {sourceType==="PROSPECTIVE"&&prospectiveError&&<small role="alert">{prospectiveError}</small>}
+          <button className="sim-secondary" disabled={!sourceId.trim() || (sourceType==="PROSPECTIVE" && !prospectiveRuns.some(r=>r.id===sourceId))} onClick={() => addSelector({ source_type: sourceType, source_id: sourceId })}>
+            원본 추가
+          </button>
+        </div>
+
+        {selectors.length > 0 && (
+          <div className="sim-feedback-source-list">
+            {selectors.map((item, index) => (
+              <div key={`${item.source_type}:${item.source_id}`}>
+                <span>{sourceLabel(item.source_type)}</span>
+                <strong>{item.source_id}</strong>
+                <button
+                  className="sim-text-button"
+                  onClick={() => setSelectors((rows) => rows.filter((_, rowIndex) => rowIndex !== index))}
+                >
+                  제거
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+
+        <div className="sim-feedback-create">
+          <input aria-label="비교 묶음 이름" value={name} onChange={(event) => setName(event.target.value)} maxLength={160} />
+          <button className="sim-primary" disabled={busy || selectors.length === 0} onClick={() => void makeCohort()}>
+            {busy ? "처리 중…" : "Cohort 만들기"}
+          </button>
+        </div>
+      </div>
+      </details>
     </section>
   );
 }
