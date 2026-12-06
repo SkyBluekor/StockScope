@@ -3604,3 +3604,16 @@ button.holdings-direct-value:hover { border-bottom-color: var(--accent-primary);
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* UX-R05: no hidden account valuation columns on narrow detail panels. */
+.holdings-pnl-position-table-wrap:focus-visible { outline: 2px solid var(--accent-primary); outline-offset: -2px; }
+@container holdings-detail (max-width: 680px) {
+  .holdings-pnl-position-table-wrap { position: relative; min-width: 0; max-width: 100%; }
+  .holdings-pnl-position-table, .holdings-pnl-position-table tbody { display: block; width: 100%; min-width: 0; }
+  .holdings-pnl-position-table thead { position: absolute; inset: 0 auto auto 0; display: block; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .holdings-pnl-position-table thead tr, .holdings-pnl-position-table thead th { display: block; max-width: 1px; min-width: 0; padding: 0; border: 0; }
+  .holdings-pnl-position-table tbody tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border: 1px solid var(--border-subtle); margin-bottom: 8px; }
+  .holdings-pnl-position-table tbody td { display: block; min-width: 0; text-align: left; white-space: normal; overflow-wrap: anywhere; padding: 8px 10px; }
+  .holdings-pnl-position-table tbody td::before { content: attr(data-label); display: block; color: var(--text-muted); font-size: var(--font-meta); margin-bottom: 3px; }
+  .holdings-pnl-position-table tbody td:nth-child(5) { grid-column: 1 / -1; }
+}
