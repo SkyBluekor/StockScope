@@ -1453,7 +1453,13 @@ test("UX-R06 saved research and calendar plans precede creation and never imply 
       await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
     for(const width of [1920,1440,1280,1024,768,390]){
       await page.setViewportSize({width,height:900});
-      for(const target of [ops,wf,table])expect(await target.evaluate(el=>el.scrollWidth-el.clientWidth),theme+" "+width).toBeLessThanOrEqual(2);
+      for(const [key,target] of [["operations",ops],["walk-forward",wf],["fold-table",table]]){
+        const layout=await target.evaluate(el=>({overflow:el.scrollWidth-el.clientWidth,client:el.clientWidth,scroll:el.scrollWidth,offenders:[...el.querySelectorAll("table,tbody tr,tbody td,tbody th")].filter(n=>n.getBoundingClientRect().right>el.getBoundingClientRect().right+2).map(n=>n.tagName+":"+n.className).slice(0,10)}));
+        expect(layout.overflow,key+" "+theme+" "+width+" "+JSON.stringify(layout)).toBeLessThanOrEqual(2);
+      }
+      for(const cell of await table.locator("tbody tr > :is(th,td)").all()){
+        expect(await cell.evaluate(el=>{const b=el.getBoundingClientRect(),p=el.closest(".sim-breakdown-scroll").getBoundingClientRect();return b.left>=p.left-1&&b.right<=p.right+1;})).toBe(true);
+      }
       await ops.scrollIntoViewIfNeeded();
       await page.screenshot({path:test.info().outputPath("ux-r06-operations-"+theme+"-"+width+".png"),animations:"disabled"});
       await table.scrollIntoViewIfNeeded();
@@ -1551,7 +1557,13 @@ test("UX-R06 saved data task separates running progress and unavailable status w
     reads++;
     return available?fulfill(route,{job_id:id,status:"running",stage:"collecting",progress:{message:"검증용 시장 자료 준비",current:25,total:100,percent:25},updated_at:"2026-12-04T15:40:00+09:00"}):fulfill(route,{detail:"작업 상태 조회 실패"},503);
   });
+  // This task test intentionally has no available market overview. Never return
+  // the generic success stub as MarketDashboard or MacroReference data.
+  await page.route("**/api/market/dashboard",route=>fulfill(route,{detail:"검증용 시장 조회 불가"},503));
+  await page.route("**/api/market/history?**",route=>fulfill(route,{detail:"검증용 시장 이력 조회 불가"},503));
+  await page.route("**/api/macro/reference-diagnostic**",route=>fulfill(route,{detail:"검증용 거시 자료 조회 불가"},503));
   await page.getByRole("button",{name:"시장 현황",exact:true}).click();
+  await expect(page.getByRole("region",{name:"시장 현황",exact:true})).toBeVisible();
   await page.evaluate(id=>{
     sessionStorage.setItem("stockscope-active-data-task",JSON.stringify({kind:"scanner",jobId:id,scope:"ALL",allowLargeSync:true,status:"running",stage:"collecting",message:"작업 조회 중",current:null,total:null,percent:null,updatedAt:null,startedAt:Date.now()}));
     window.dispatchEvent(new CustomEvent("stockscope:data-task"));
