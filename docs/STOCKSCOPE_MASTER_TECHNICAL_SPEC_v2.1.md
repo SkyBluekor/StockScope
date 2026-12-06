@@ -603,6 +603,14 @@ LG생활건강      6/6     [원 상태] │ 조건 6/6        종가 244,000원
 - [de24c7dd](https://github.com/SkyBluekor/StockScope/commit/de24c7dda73de24bd4a1383efa322085116c9a0d) 운영 헤더·구간 표의 캡처 앵커를 각각 지정하고 고정 헤더 아래에 실제로 보이는 위치를 검사. 충돌 날짜 캡처는 해당 날짜 기준. 예정된 38장의 최종 증거 및 최신 CI는 아직 확인되지 않았음.
 - 다음: 최신 CI와 정상 캡처 검토 및 R06 게이트 판정. 개발 검증이 끝나면 R07 실제 사용자 PC(운영 DB 보존, 실제 Windows 및 확대/판단 동선) 인수 준비. 현 단계에서 R06 완료로 표시하지 않음. API/DB/계산·운영 승인 정책 변경 없음, PR #170 Draft 유지.
 
+##### UX-R06 마지막 진행률 보존 / UX-R07 일괄 인수 준비 — 2026-12-06 KST
+
+- [e7b736f0](https://github.com/SkyBluekor/StockScope/commit/e7b736f0940e786e5a9b483b27e82233c8d3c3cb) [CI 47648985332](https://github.com/SkyBluekor/StockScope/actions/runs/47648985332): Python 3.11/3.14, Windows, P004 9/9 통과. P003 29/30 통과, 순차 검증 768px overflow 및 캡처 앵커, 상태 확인 6폭×2테마 통과. 마지막 실패는 전역 작업 상태의 25/100 확인 후 GET 실패에서 이전 수치 미표시.
+- 원인: App의 전역 poll effect는 동일 job ID/status 동안 최초 activeDataTask를 closure로 유지해, 성공 조회 이후 catch에서도 최초의 빈 수치를 다시 저장했다. [f8f20081](https://github.com/SkyBluekor/StockScope/commit/f8f200813185bb5bd8bc72f19fd33388f9afd326) 동일 작업 ID이며 조회 진행 중인 최신 저장 snapshot을 응답/실패 시 다시 확인, 최근 진행률 보존 및 제거·교체·종료된 작업의 늦은 응답 무시. [ce2abe45](https://github.com/SkyBluekor/StockScope/commit/ce2abe45ced316f4b030de8a3447681f6be91cc5) 합성 25/100→60/100→조회 실패 시 60/100 보존·Scanner GET 재조회·무 POST 검증 강화. 이전 CI에서 실패한 동작의 수정이며 신규 검증 미완료.
+- [artifact 15987675959](https://github.com/SkyBluekor/StockScope/actions/runs/47648985332/artifacts/15987675959) 신규 37장 직접 검토(운영/구간/데이터 상태 각 12장 접촉 시트 및 달력 충돌 390px 원본). 운영 헤더/잠금/실제 정책 전략 수, 6폭 구간 표 전체 항목, 설정/시장일 불일치와 조치, 충돌 날짜 표시 확인. 768/390px 카드의 2열 빈 공간을 [a4ab38e9](https://github.com/SkyBluekor/StockScope/commit/a4ab38e9502d4c67b3ed27c603c4663a53a2031f)에서 원래 항목 순서를 유지한 2열 3행으로 압축. 260px 이하는 1열 유지. 마지막 작업 미확인 캡처 미생성, 압축 후 시각 검증 미완료.
+- 사용자 요청: R07 개발 측 검증까지 진행 후 실제 사용자 Windows 점검을 한 번에 수행. [R07 일괄 인수 체크리스트](audits/STOCKSCOPE_UX_R07_WINDOWS_ACCEPTANCE.md) ([855221f9](https://github.com/SkyBluekor/StockScope/commit/855221f919ba6b2c6df6519e0f866ee6f7f1c233)) 작성. U1~U8 대표 동선, 후보 SHA 및 CI 고정, 백업/복원 안전 경계, 실제 확대·3/10/30초 및 PASS/HOLD 기록. 인수 준비 문서이며 아직 R07 실행 또는 PASS 아님.
+- 다음: 최신 CI 4/4 및 구간 압축/작업 미확인 캡처 검토로 R06 게이트 판정. 통과 이후 R07 통합 자동·시각 검증과 단일 후보 SHA 확정 후 사용자 일괄 점검. R07의 실제 Windows 운영 자료·125/150%·판단 시간 미확정 유지. PR #170 Draft, API/DB/전략 계산·운영 정책 미변경.
+
 ##### E. 구현 전·후 판단 기준 및 단계 전이
 
 - 현행 정보 인벤토리 기준은 실제 컴포넌트의 상태/정보 영역 단위다. 모든 조건 분기의 실제 렌더링까지 점검했다는 뜻은 아니다. 구현 단계에서는 해당 파일의 동작 계약과 기존 테스트를 다시 확인한다.
