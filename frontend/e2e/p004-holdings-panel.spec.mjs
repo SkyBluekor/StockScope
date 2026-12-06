@@ -423,3 +423,49 @@ test("UX-05 walk-forward calendar conflicts remain separate from actual performa
   expect(writes).toEqual([]);
   expect(unexpected).toEqual([]);
 });
+
+
+test("UX-R05 prospective completed evidence keeps maturity, empty metrics and execution status separate",async({page})=>{
+  const base="/api/simulation/prospective",writes=[],unexpected=[];
+  const run={id:"r05-prospective",protocol_id:"protocol-synthetic",status:"COMPLETED",source_sample_count:10,mature_count:4,immature_count:3,purged_count:2,excluded_count:1,completed_at:"2026-12-02T16:00:00+09:00"};
+  const metric=(sample_count,average_pct)=>({sample_count,average_pct,median_pct:average_pct});
+  const summary={evidence_state:"SAMPLE_SIZE_POLICY_UNDEFINED",candidate_observation:{"5d":metric(7,1.25),"10d":metric(4,0),"20d":metric(0,null)},virtual_execution:{realized_net_return:metric(0,null),censored_mark_return:metric(2,-1.25),censored_is_realized_return:false},strategy_breakdown:[{strategy:"합성 전략",sample_count:10,mature_count:4,return_20d:metric(0,null),realized_net_return:metric(0,null),execution_status:{CENSORED:2,NOT_EXECUTED:3}}]};
+  await page.route("**/*",route=>{
+    const url=route.request().url();
+    if(!url.startsWith(host+"/")&&!url.startsWith("data:")){unexpected.push(url);return route.abort("blockedbyclient");}
+    return route.continue();
+  });
+  await page.route("**/api/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const reply=(body,status=200)=>route.fulfill({status,contentType:"application/json",body:JSON.stringify(body)});
+    if(req.method()!=="GET"){writes.push(path);return reply({detail:"blocked"},405);}
+    if(path===base+"/status")return reply({sample_count:10,capture_counts:{COMPLETE:1}});
+    if([base+"/captures",base+"/protocols"].includes(path))return reply([]);
+    if(path===base+"/evaluation-runs")return reply([run]);
+    if(path===base+"/evaluation-runs/"+run.id)return reply({run,report:{id:"r05-prospective-report",evaluation_run_id:run.id,summary},protocol:null,units:[]});
+    if(path==="/api/simulation/strategy-governance/evidence/eligibility")return reply({strategies:[]});
+    unexpected.push(path);return reply({detail:"blocked"},503);
+  });
+  await page.goto("/p004-test.html?ux04=prospective");
+  const result=page.locator(".sim-prospective-result");
+  await expect(result).toContainText("저장된 평가 결과");
+  await expect(result).toContainText("4 / 10건");
+  const metrics=result.locator(".sim-prospective-metrics > div");
+  await expect(metrics.nth(0)).toContainText("7 / 전체 10건");
+  await expect(metrics.nth(1)).toContainText("+0.00%");
+  await expect(metrics.nth(2)).toContainText("집계 표본 없음");
+  await expect(metrics.nth(2).locator("strong")).toHaveText("—");
+  await expect(metrics.nth(3).locator("strong")).toHaveText("—");
+  await expect(result).toContainText("관측 성숙은 가상 체결을 의미하지 않습니다.");
+  const evidence=result.locator(".sim-prospective-execution-evidence");
+  await evidence.locator("summary").click();
+  await expect(evidence).toContainText("NOT_EXECUTED 3건");
+  await expect(evidence).toContainText("CENSORED 2건");
+  await expect(evidence).toContainText("-1.25%");
+  await page.setViewportSize({width:390,height:900});
+  expect(await result.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+  await result.scrollIntoViewIfNeeded();
+  await page.screenshot({path:test.info().outputPath("ux-r05-prospective-completed-390.png"),animations:"disabled"});
+  expect(writes).toEqual([]);
+  expect(unexpected).toEqual([]);
+});
