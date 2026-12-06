@@ -494,6 +494,8 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
   const [stockListError, setStockListError] = useState<string | null>(null);
   const [stockListLoaded, setStockListLoaded] = useState(false);
   const [loadingDetail, setLoadingDetail] = useState(false);
+  const [detailLoadError, setDetailLoadError] = useState<{ stockId: string; message: string } | null>(null);
+  const selectedDetailError = detailLoadError?.stockId === selectedStockId ? detailLoadError.message : null;
   const [refreshingAnalysis, setRefreshingAnalysis] = useState(false);
   const [verifyingAnalysisInput, setVerifyingAnalysisInput] = useState(false);
   const [preparingHistory, setPreparingHistory] = useState(false);
@@ -779,7 +781,9 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
     detailAbortRef.current = controller;
 
     setLoadingDetail(true);
+    setDetailLoadError(null);
     if (detail?.stock_id !== stockId) {
+      setWorkspaceContext(null);
       setDetail(null);
       setTimeline([]);
       setPerformance(null);
@@ -804,7 +808,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
     } catch (loadError) {
       if (isAbortError(loadError)) return;
       if (requestId !== detailRequestIdRef.current || selectedStockIdRef.current !== stockId) return;
-      setError(readableError(loadError, "선택한 종목 정보를 불러오지 못했습니다."));
+      setDetailLoadError({ stockId, message: readableError(loadError, "선택한 종목 정보를 불러오지 못했습니다.") });
     } finally {
       if (requestId === detailRequestIdRef.current) {
         if (detailAbortRef.current === controller) detailAbortRef.current = null;
@@ -1914,6 +1918,13 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
         </div>
 
         <div className="holdings-detail-pane">
+          {selectedStockId && selectedDetailError && (
+            <div className="holdings-notice error" role="alert">
+              <strong>{detail?.stock_id === selectedStockId ? "상세 재조회 실패 · 이전 조회 결과" : "선택 종목 상세 조회 실패"}</strong>
+              <p>{selectedDetailError}</p>
+              <button type="button" className="holdings-secondary" disabled={loadingDetail} onClick={() => void loadSelected(selectedStockId)}>상세 다시 조회</button>
+            </div>
+          )}
           {!selectedStockId ? (
             <div className="holdings-empty detail">왼쪽에서 종목을 선택해주세요.</div>
           ) : loadingDetail && !detail ? (
@@ -2782,6 +2793,8 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
               </details>
 
             </>
+          ) : selectedDetailError ? (
+            <div className="holdings-empty detail">보유 손익·분석·적용 계획을 확인할 수 없습니다.</div>
           ) : null}
         </div>
       </section>
@@ -2798,6 +2811,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
             <button className={timelineFilter === "position" ? "active" : ""} onClick={() => setTimelineFilter("position")}>보유 기록</button>
           </div>
         </div>
+        {selectedStockId && selectedDetailError && visibleTimeline.length > 0 && <p className="holdings-summary-stale" role="status">이전 조회 기준 변화 기록 · 최신 조회 실패</p>}
         {selectedStockId && visibleTimeline.length > 0 ? (
           <div className="holdings-timeline-table-wrap">
             <table className="holdings-timeline-table">
@@ -2816,7 +2830,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
           </div>
         ) : (
           <div className="holdings-empty compact">
-            {selectedStockId ? "아직 표시할 변화 기록이 없습니다." : "종목을 선택하면 변화 기록을 확인할 수 있습니다."}
+            {!selectedStockId ? "종목을 선택하면 변화 기록을 확인할 수 있습니다." : loadingDetail ? "변화 기록 조회 중입니다." : selectedDetailError ? "변화 기록을 확인할 수 없습니다." : "아직 표시할 변화 기록이 없습니다."}
           </div>
         )}
       </section>
