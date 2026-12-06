@@ -1301,3 +1301,73 @@ test("UX-R05 Holdings saved rows are keyboard selectable without writes",async({
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
 });
+
+
+test("UX-R05 Holdings separates actual recorded quantities, valuation and applied plan",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  const pos={position_id:"r05-position",account_id:"r05-account",account_name:"합성 수동 계좌",account_kind:"MANUAL",provider:"MANUAL",status:"OPEN",quantity:"10",average_price:"12000",cost_basis:"120000"};
+  const stock={stock_id:"r05-complete",ticker:"000001",market:"KOSPI",name:"가상 보유 상세 종목",watch_enabled:true,is_held:true,positions:[pos],current_analysis:{market_date:"2026-11-30",revision_id:"r05-revision",revision_no:1,strategy_key:"BREAKOUT",action_state:"WATCH",risk_state:"REVIEW",reference_price:"13000",stop_price:"11800",target1_price:"14500",target2_price:"15500",horizon_context:null},decision_context:null};
+  const valuation={available:true,market_date:"2026-12-02",price:"12500",source:"CONFIRMED_EOD",message:null};
+  const pnl={...pos,market_value:"125000",unrealized_pnl:"5000",unrealized_return_pct:"4.1667",confirmed_realized_pnl:null,tracked_pnl:null,recorded_sell_count:0,calculable_sell_count:0,calculation_status:"VALUATION_ONLY",calculation_message:"합성 평가 · 실현손익 미확인",warnings:[]};
+  const plan={position_id:pos.position_id,plan_id:"r05-plan",status:"ACTIVE",version:1,applied_at:"2026-11-30T15:30:00+09:00",reference_price:"12000",stop_price:"11000",target1_price:"13500",target2_price:"15000",horizon_context:null};
+  const mgmt={position_id:pos.position_id,account_id:pos.account_id,account_name:pos.account_name,provider:pos.provider,management_state:"WITHIN_PLAN",active_plan:plan,distances:{stop:{amount:"1500",pct:"12"},target1:{amount:"1000",pct:"8"},target2:{amount:"2500",pct:"20"}},proposal:{state:"NEW_REVISION",can_apply:false,reason:"합성 제안 · 적용 불가",analysis_revision_id:stock.current_analysis.revision_id,stop_price:"11800",target1_price:"14500",target2_price:"15500"}};
+  const performance={stock_id:stock.stock_id,market:stock.market,ticker:stock.ticker,valuation,positions:[pnl],aggregate:{available:true,mode:"SINGLE",position_count:1,potential_overlap:false},calculation_status:"VALUATION_ONLY",warnings:[]};
+  const management={stock_id:stock.stock_id,market:stock.market,ticker:stock.ticker,valuation,positions:[mgmt]};
+  const status=(status)=>({status,reason_code:null});
+  const source_status={ledger:status("VALID"),analysis:status("AVAILABLE"),performance:status("AVAILABLE"),management:status("AVAILABLE"),decision:status("AVAILABLE"),recovery:status("AVAILABLE"),watch:status("UNAVAILABLE")};
+  let mode="complete";
+  const writes=[];
+  await page.route("**/api/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(req.method()!=="GET"){writes.push(path);return fulfill(route,{detail:"blocked"},405);}
+    if(path==="/api/holdings/stocks")return fulfill(route,[stock]);
+    if(path==="/api/holdings/stocks/"+stock.stock_id+"/workspace-context"){
+      const missing=mode==="missing";
+      return fulfill(route,{context_version:"HOLDINGS_WORKSPACE_CONTEXT_V1",checked_at:"2026-12-02T16:00:00+09:00",stock,context_identity:{stock_id:stock.stock_id,market:stock.market,ticker:stock.ticker,market_confirmed_date:valuation.market_date},source_status:missing?{...source_status,performance:status("UNAVAILABLE"),management:status("UNAVAILABLE")}:source_status,current_state:{held:true,analysis_status:"VALID",analysis_current_use_allowed:true,valuation,attention_required:false,review_conditions:[]},data_contract:{resources:{analysis_result:{status:"VALID"},ledger:{status:"VALID",open_position_count:1}},actions:[]},performance:missing?null:performance,management:missing?null:management,positions:[{position:pos,performance:missing?null:pnl,management:missing?null:mgmt,decision:null,recovery:null,recovery_status:status("AVAILABLE"),watch:null,review_conditions:[]}]});
+    }
+    if(path==="/api/holdings/stocks/"+stock.stock_id+"/timeline")return fulfill(route,[]);
+    if(path.startsWith("/api/holdings/") || path.includes("/quote") || path.startsWith("/api/watch/"))return fulfill(route,{detail:"합성 보조 데이터 미확인"},503);
+    return route.fallback();
+  });
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목 관리",exact:true}).click();
+  const detail=page.locator(".holdings-detail-pane");
+  const pnlBlock=detail.locator(".holdings-pnl-block");
+  const managementBlock=detail.locator(".holdings-management-block");
+  await expect(detail.locator(".holdings-position-quickbar")).toContainText("10주");
+  await expect(detail.locator(".holdings-position-quickbar")).toContainText("12,000원");
+  await expect(pnlBlock).toContainText("2026.12.02 확정 종가 기준");
+  await expect(pnlBlock).toContainText("+5,000원");
+  await expect(pnlBlock).toContainText("+4.17%");
+  await expect(pnlBlock).toContainText("미확인");
+  await expect(managementBlock.locator(".holdings-management-plan-grid")).toContainText("11,000원");
+  await expect(managementBlock.locator(".holdings-management-plan-grid")).not.toContainText("11,800원");
+  await expect(managementBlock.locator(".holdings-management-proposal")).toContainText("11,800원");
+  await expect(managementBlock.locator(".holdings-management-proposal")).toContainText("현재 적용할 수 없는 제안입니다.");
+  const disclosure=detail.locator(".holdings-analysis-disclosure");
+  await expect(disclosure).not.toHaveAttribute("open","");
+  await disclosure.locator("summary").click();
+  await expect(disclosure).toContainText("기존 보유분의 매도 판단이나 적용 중인 관리 기준을 변경하지 않습니다.");
+  await disclosure.locator("summary").click();
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1920,1440,1280,1024,768,390]){
+      await page.setViewportSize({width,height:900});
+      for(const [key,target] of [["pnl",pnlBlock],["plan",managementBlock]]){
+        expect(await target.evaluate(el=>el.scrollWidth-el.clientWidth),theme+" "+width+" "+key).toBeLessThanOrEqual(2);
+        await target.scrollIntoViewIfNeeded();
+        await page.screenshot({path:test.info().outputPath("ux-r05-holdings-"+key+"-"+theme+"-"+width+".png"),animations:"disabled"});
+      }
+    }
+  }
+  mode="missing";
+  await page.reload();
+  await expect(detail).toContainText("보유 손익 미확인");
+  await expect(detail).toContainText("적용 계획 미확인");
+  await expect(pnlBlock).toHaveCount(0);
+  await expect(managementBlock).toHaveCount(0);
+  await expect(detail.locator(".holdings-position-quickbar")).toContainText("10주");
+  expect(writes).toEqual([]);
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
