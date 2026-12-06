@@ -508,16 +508,24 @@ export default function App() {
     let cancelled = false;
     let timer: number | null = null;
 
+    // The effect stays alive while the same job is running. Its initial
+    // snapshot is not necessarily the latest successful progress response.
+    const currentTask = () => {
+      const saved = readActiveDataTask();
+      return !cancelled && saved?.jobId === activeDataTask.jobId && dataTaskIsRunning(saved) ? saved : null;
+    };
     const pollGlobalTask = async () => {
+      if (!currentTask()) return;
       try {
         const latest = await fetchBacktestJob(activeDataTask.jobId);
-        if (cancelled) return;
+        const current = currentTask();
+        if (!current) return;
         const total = latest.progress?.total ?? null;
         const next: DataTaskSnapshot = {
-          ...activeDataTask,
+          ...current,
           status: latest.status,
           stage: latest.stage,
-          message: latest.error || latest.progress?.message || activeDataTask.message,
+          message: latest.error || latest.progress?.message || current.message,
           current: latest.progress?.current ?? null,
           total,
           percent: total != null && total > 0 ? latest.progress?.percent ?? null : null,
@@ -529,9 +537,10 @@ export default function App() {
           timer = window.setTimeout(() => void pollGlobalTask(), 1200);
         }
       } catch {
-        if (cancelled) return;
+        const current = currentTask();
+        if (!current) return;
         const next: DataTaskSnapshot = {
-          ...activeDataTask,
+          ...current,
           status: "unknown",
           message: "진행 상태를 확인하지 못했습니다. 새 작업을 시작하지 말고 상태를 다시 확인하세요.",
         };
