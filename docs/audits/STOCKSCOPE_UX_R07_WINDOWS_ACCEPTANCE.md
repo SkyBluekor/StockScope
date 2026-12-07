@@ -28,6 +28,10 @@
 
 최신 검증 후보는 [`fa6a428efd988a99d05003480d0600b585e80e8c`](https://github.com/SkyBluekor/StockScope/commit/fa6a428efd988a99d05003480d0600b585e80e8c) / [CI 47749614625](https://github.com/SkyBluekor/StockScope/actions/runs/47749614625) 4/4 PASS이다. N01은 기존 전략 원본 안내와 AI 제한 문구·상태 구분을 수정했으며 직전 UI 캡처 7장 확인(af43b093), 후속 테스트/문서 변경 이후 Python 각각 3,017, frontend 129, P003 31, P004 9, Windows 통과. U2/U7에서는 간결한 경고와 상세 접근, AI 검증 대기/조회 실패/꺼짐 차이도 확인한다. 이전 R07 CI·캡처는 역사적 증거로 유지한다. 사용자 실제 인수는 미완료.
 
+### A·B·C 통합 검증 후보 갱신 (2026-12-07)
+
+최신 검증 코드 [`36c28b3d9cdd1c4d2aad3c425855b3ee9394f1e9`](https://github.com/SkyBluekor/StockScope/commit/36c28b3d9cdd1c4d2aad3c425855b3ee9394f1e9) / [push CI 47758254680](https://github.com/SkyBluekor/StockScope/actions/runs/47758254680): 4/4 PASS. Python 두 환경 각각 3,028 passed / 2 skipped / 1 warning, frontend 129/129 및 build, P003 31/31, P004 9/9, Windows Fresh Clone PASS. B4의 저장과 Choice 조회 실패 분리, 이전 승인 해제, 재확인 회복 테스트 포함. 이 SHA에 대해 모든 PNG를 새로 직접 검토한 것으로 주장하지 않는다. 이후 문서 전용 커밋은 코드 후보를 바꾸지 않는다. 실제 Windows 종합 인수는 아래 기존 U1~U8 및 §5를 한 번에 확인한다.
+
 ## 1. 인수 후보 확정 및 안전 경계
 
 - PR #170의 통합 브랜치에 대해 최신 후보 SHA와 GitHub Actions 4개 job 성공, P003/P004 결과 및 R01~R06 캡처 검토 기록을 확인한다. 변경이 생기면 후보 SHA를 다시 고정한다.
@@ -61,7 +65,7 @@
 
 | 항목 | 실제 확인값 |
 |---|---|
-| 후보 commit SHA / CI run | `fa6a428efd988a99d05003480d0600b585e80e8c` / 47749614625 |
+| 후보 commit SHA / CI run | `36c28b3d9cdd1c4d2aad3c425855b3ee9394f1e9` / 47758254680 |
 | Windows / 브라우저 / 해상도 / 배율 / 테마 | 미확인 |
 | 원본 보존·격리 여부 / 복구 점검 | 미확인 |
 | U1~U8 통과·실패·HOLD | 미수행 |
@@ -69,3 +73,47 @@
 | 결론/근거/행동 시간, 클릭 수, 혼동 내용 | 미측정 |
 
 문제 재현 시: 화면 ID / 모드·해상도·배율 / 동작 / 기대 / 실제 / 개인 정보 제거 캡처 / 후보 SHA. 실거래·외부 호출·키·개인 원장 내용은 공유하지 않는다. 치명적 상태 오인·실제 자료 훼손·의도치 않은 쓰기·핵심 잘림은 실패이며 재작업한다. 단순 미관은 실제 이해·동선에 영향을 주는 경우만 수정한다. 원격 개발 CI 완료와 사용자 인수 완료를 별도 상태로 유지한다.
+
+## 5. A·B·C 일괄 인수 실행 (2026-12-07)
+
+기존 도구를 재사용한다. 아래는 현재 프로젝트의 기존 데이터에 대한 **읽기 전용** 검증이고 연구 결과 파일만 새로운 로컬 폴더에 저장한다. 데이터 경로는 기존 환경 설정을 따른다. 실제 작업 폴더에서 서버·예약 수집·동기화·복원·정책 writer가 중지되었는지 먼저 확인한다. 중지되지 않았거나 복원 경고가 있으면 운영 점검을 보류한다. 원본 DB를 덮어쓰거나 신규 다운로드·유료 호출·정책 활성화하지 않는다.
+
+**후보 확인 및 업데이트:** 기존 작업 브랜치가 `codex/p0-01-mvp-c1-c2-integration-20261022`이고 작업 트리가 깨끗할 때만 `git fetch origin codex/p0-01-mvp-c1-c2-integration-20261022` 후 변경 내역을 확인하여 fast-forward 업데이트한다. 다른 브랜치나 미커밋 변경이면 중단하며 reset/stash/강제 전환하지 않는다. `git rev-parse HEAD`와 `git diff --name-only 36c28b3d9cdd1c4d2aad3c425855b3ee9394f1e9 HEAD`로 후보 코드와 동일한지 확인한다. 이후 문서 전용 변경만 있으면 동일 코드 후보로 기록한다. 다른 코드라면 해당 SHA의 CI를 먼저 확인한다.
+
+### 기존 CLI 한 번의 실행 묶음
+
+프로젝트 루트에서 기존 .venv를 사용한다. `2026-12-04`, 120/120일, 시장별 5종목, 5/10/20거래일, 왕복 비용 0.3%는 기존 B 묶음의 **기술적 연구 가정**이며 현재 최종 확정 일봉이나 승인된 비용·Horizon 정책이 아니다. 이 소표본으로 정식 추천 성능·승격 가능성을 단정하지 않는다.
+
+```powershell
+$py = ".\.venv\Scripts\python.exe"
+if (-not (Test-Path -LiteralPath $py)) { throw "기존 Python 환경 확인 필요" }
+$env:PYTHONUTF8 = "1"
+$env:PYTHONIOENCODING = "utf-8"
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+$reportDir = Join-Path $env:LOCALAPPDATA ("StockScope-Acceptance-" + [guid]::NewGuid().ToString("N"))
+New-Item -ItemType Directory -Path $reportDir -ErrorAction Stop | Out-Null
+
+& $py tools/data/restore_recovery.py --check
+if ($LASTEXITCODE -ne 0) { throw "복원 상태 확인 필요. 나머지 실행 중단." }
+
+& $py tools/data/doctor.py
+if ($LASTEXITCODE -ne 0) { throw "환경/원본 데이터 상태 확인 필요. 연구 중단." }
+
+$report = Join-Path $reportDir "strategy10-periods.json"
+& $py tools/data/analyze_strategy01_existing10.py --end 2026-12-04 --days 120 --warmup 120 --per-market 5 --holding-periods 5 10 20 --cost-pct 0.3 --include-prospective |
+    Set-Content -LiteralPath $report -Encoding UTF8
+$researchExit = $LASTEXITCODE
+$result = Get-Content -LiteralPath $report -Raw | ConvertFrom-Json
+$result | Select-Object status,reason,as_of,network_requests,db_writes
+if ($result.calendar) {
+    $result.calendar | Select-Object status,markets_aligned,common_session_count
+}
+Write-Host "Research exit: $researchExit"
+Write-Host "Full local report: $report"
+```
+
+- A: 기존 U1~U8/두 테마/확대 및 3·10·30초 확인을 같은 인수 세션에서 수행한다. 기존 안전한 실제 화면 또는 승인된 격리 환경만 사용하며 이 명령이 서버를 시작하지 않는다. 의도하지 않은 외부 호출·원장 쓰기가 필요한 항목은 HOLD/N/A.
+- B: `GROUPED_DESCRIPTIVE_ONLY`는 같은 표본 기술 비교가 실행되었다는 의미다. `CALENDAR_UNRESOLVED`, `DATA_INSUFFICIENT`, `UNAVAILABLE` 등은 차단 사유이며 실패한 결과를 승인 가능한 성능으로 바꾸지 않는다. `--allow-unresolved-calendar`는 기본 인수에 사용하지 않는다. Prospective inventory는 별도 읽기이며 공통 원자 스냅샷이 아니다. 원본 JSON에는 종목 식별자·로컬 자료가 포함될 수 있으므로 전체를 외부에 업로드하지 않는다. 달력 미확인 날짜와 aggregate 수치 등 필요한 부분만 공유한다.
+- C: 기존 U7에서 실제 운영 policy source/fallback, 등록 연구와 승인 차단 상태를 확인한다. doctor의 P4 manifest 상태는 준비도일 뿐 성과/승격이 아니다. 실제 저장된 연구 manifest, Shadow 관측 및 독립 holdout은 기존 도구의 명시 입력과 적격 증거가 있을 때만 다음 연구에 사용한다. U2 AI 탭에서 미제공/조회 오류/준비 상태를 확인한다. B4 실제 메모 저장·모델 확인·전송 preview는 별도 선택과 허용된 로컬 입력/격리 환경이 있을 때만 확인하며, AI 호출/정책 적용/운영 migration은 이 묶음으로 승인되지 않는다.
+
+**한 번에 전달할 결과:** 후보 SHA, restore guard와 doctor의 요약(개인 종목/키 제외), B status/reason/calendar 및 집계 결과, U1~U8 중 실제 문제만 화면 ID/배율/기대·실제와 함께 기록. 확인하지 못한 항목은 미수행/HOLD로 명시한다. 다음 작업은 이 실제 증거에서 발생한 문제 또는 자료 부족을 해결하는 것이며 반복적인 합성 CI나 신규 하위 명세로 대체하지 않는다.
