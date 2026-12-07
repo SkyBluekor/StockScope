@@ -5,27 +5,15 @@
 > **중요:** StockScope는 실제 매수·매도·정정·취소 주문을 수행하지 않습니다. 증권사 주문 API를 구현하지 않으며, 모든 가격·전략·손절·목표 값은 분석/시뮬레이션 참고용입니다.
 
 
-## 현재 최우선 작업 — JEV 실제 연동 (2026-10-28)
+## 현재 개발 기준 — 2026-12-07
 
-**G2-05 과거 추천 변화 UI는 보류하고, TypeSafe JEV System One을 Scanner의 보조 Decision Reviewer로 실사용 연결하는 개발을 우선합니다.** 기존 JEV provider와 V4 reviewer를 재사용하며, 합성 데이터의 유료 모델 E2E부터 시작하고 실 시장 유래 데이터의 외부 전송은 S7.4 권한·시점 증거가 확인된 입력에만 허용합니다. 작업 상태는 다음 고정 문서가 기준입니다.
+**[StockScope 통합 마스터 기술서](docs/STOCKSCOPE_MASTER_TECHNICAL_SPEC.md)** 한 문서에서 제품 목표, 기술 계약, 실제 구현 상태, 남은 개발, 검증·운영 경계를 확인합니다. 개발 순서는 기술서 §11을 따릅니다. 과거 JEV·R5R·vNext·버전별 명세 및 감사 기록은 상세 근거로 보존하되 이전의 "현재 최우선 작업" 지시는 더 이상 독립 실행 지시가 아닙니다.
 
-- **[JEV 마스터 단계별 개발계획](docs/JEV_LIVE_INTEGRATION_MASTER_PLAN.md)** — JEV-LIVE-00~06, 가장 먼저 할 코드·완료 조건·진행 기록
-- **[다음 ChatGPT/Codex 채팅 HANDOFF](docs/JEV_NEXT_CHAT_HANDOFF.md)** — 정확한 코드/브랜치/Windows 경로·이어가기 지시
-- [Codex 진입 안내](AGENTS.md)
+- 검증된 개인판 코드: `00671fd25ba579760e26c8adef823faa3b6fb5c9` · [CI 4/4](https://github.com/SkyBluekor/StockScope/actions/runs/47650492351)
+- 통합 PR #170 Draft, main 미병합. UX 개발 검증 완료, 실제 사용자 PC 최종 인수 대기.
+- [개발자 진입 안내](AGENTS.md) · [최종 인수 체크리스트](docs/audits/STOCKSCOPE_UX_R07_WINDOWS_ACCEPTANCE.md)
 
-## 문서 읽기 순서
-
-현재 설계/개발 상태를 확인할 때 과거 task spec을 순서대로 읽지 않습니다.
-
-1. [Master Architecture](docs/StockScope_MASTER_ARCHITECTURE_vNext.md)
-2. [Implementation Baseline](docs/StockScope_IMPLEMENTATION_BASELINE_vNext.md)
-3. 현재 작업 기준
-   - [R5R 통합 기준](docs/설계/StockScope_NEXT6E_R5R_통합설계기준_2026-10-05.md)
-   - [JEV 통합설계 v2](docs/설계/StockScope_JEV_통합설계_v2_2026-10-06.md)
-4. [Development Roadmap](docs/StockScope_DEVELOPMENT_ROADMAP_vNext.md)
-5. 필요할 때만 [R4/R5/R5R 설계변경이력](docs/history/StockScope_R4_R5_R5R_설계변경이력.md)
-
-R5R actual evaluation은 `NEXT-6E-R5R-EVALUATION`, AI Decision Reviewer 평가는 `JEV-REVIEWER-EVALUATION`으로 구분합니다.
+아래 기능/버전별 설명은 구현 참고·변경 이력이며 현재 작업 상태와 우선순위는 마스터 기술서 §11을 기준으로 합니다.
 
 ## 현재 구현 범위
 
@@ -546,4 +534,4 @@ Roadmap after v0.16:
 - Pullback 계열이 아닌 전략에서는 눌림 지지 실패가 현재 상위 전략의 행동을 잘못 차단하지 않도록 분리했습니다.
 - 조건 확인 개수와 스타일/전략 점수는 상승확률이 아닙니다.
 
-현재 구현 기준: **v0.18.2 완료 → 다음 큰 단계 v0.19 Backtest**
+과거 버전 이력 당시 기준: **v0.18.2 완료 → v0.19 Backtest**
