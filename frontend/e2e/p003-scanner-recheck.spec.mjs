@@ -513,7 +513,27 @@ test("B3 stored Choice is bound to selected capture, never leaked on stock switc
 
 test("B4 optional authored note stays local until explicit one-time model approval",async({page})=>{
   const {calls,violations,pageErrors}=await setup(page);
-  let savedNote=null, authoredPosts=0, modelChecks=0;
+  let savedNote=null, authoredPosts=0, modelChecks=0, previewMismatch=false, failModelCheck=false, paidCalls=0;
+  await page.route("**/api/simulation/jev/stock-choice/preview?**",route=>{
+    const query=new URL(route.request().url()).searchParams;
+    const ready=Boolean(savedNote && modelChecks && !failModelCheck && !previewMismatch);
+    return fulfill(route,{
+      version:"JEV_STOCK_REVIEW_ROUTING_V1",status:ready?"PREVIEW_READY":"NOT_READY",
+      reason_code:savedNote?"B4_MODEL_NOT_DISCOVERED":"B4_NOTE_NOT_REGISTERED",
+      approved_for_paid_call:false,approved_for_market_decision:false,real_model_calls:0,
+      model_requested:"jev-1.14.0",latest_review:null,
+      candidate:{capture_id:query.get("capture_id"),sample_index:Number(query.get("sample_index")),
+        market:"KOSPI",ticker:previewMismatch?"999999":"145720",snapshot_hash:"fixture-snapshot",horizon_intent:"SHORT"},
+      preview:ready?{state:{strategy_intent:"합성 가설",review_notes:savedNote,horizon_intent:"SHORT",
+        internal_risk_rule_description:"검토 전용"},model:"jev-1.14.0",cost_policy:null,
+        request_body_sha256:"fixture-request",review_identity:"fixture-review",question_hash:"fixture-question",
+        cost_status:"UNKNOWN",expires_at_utc:"2026-12-31T00:00:00Z"}:null,
+      approval_token:ready?"fixture-token":null,
+    });
+  });
+  await page.route("**/api/simulation/jev/stock-choice/reviews",route=>{
+    paidCalls++;return fulfill(route,{detail:"Paid execution forbidden in this test"},503);
+  });
   await page.route("**/api/simulation/jev/stock-choice/authored?**",route=>{
     const query=new URL(route.request().url()).searchParams;
     return fulfill(route,{
@@ -541,8 +561,8 @@ test("B4 optional authored note stays local until explicit one-time model approv
   });
   await page.route("**/api/simulation/jev/stock-choice/models/verify",route=>{
     modelChecks++;
-    return fulfill(route,{status:"VERIFIED",model:"jev-1.14.0",
-      expires_in_seconds:3600,model_count:1,paid_model_calls:0});
+    return fulfill(route,failModelCheck?{status:"UNVERIFIED",model:null,paid_model_calls:0}:
+      {status:"VERIFIED",model:"jev-1.14.0",expires_in_seconds:3600,model_count:1,paid_model_calls:0});
   });
   await page.getByRole("tab",{name:"AI 검토"}).click();
   const section=page.locator('[data-jev-b4-authored="true"]');
@@ -554,14 +574,34 @@ test("B4 optional authored note stays local until explicit one-time model approv
   await section.getByRole("checkbox",{name:/내가 직접 처음 작성/}).check();
   await section.getByRole("checkbox",{name:/외부 시세/}).check();
   await section.getByRole("checkbox",{name:/이 의견을 이번 종목/}).check();
+  // Saving is independent of a later read-only Choice refresh.
+  previewMismatch=true;
   await section.getByRole("button",{name:"로컬 의견 저장"}).click();
-  await expect(section.getByText("로컬에 저장했어요.")).toBeVisible();
+  await expect(section.getByText(/로컬에 저장했어요.*검토 준비 상태 조회에 실패/)).toBeVisible();
   await expect(section.locator('[data-jev-b4-version="true"]')).toContainText("버전 1");
+  await expect(section.getByRole("checkbox",{name:/내가 직접 처음 작성/})).not.toBeChecked();
+  const approval=page.locator('[data-jev-choice-approval="true"]');
+  await expect(approval).toHaveCount(0);
   expect(authoredPosts).toBe(1);
   expect(modelChecks).toBe(0);
+  previewMismatch=false;
   await section.getByRole("button",{name:/TypeSafe 사용 모델 확인/}).click();
   await expect(section.getByText(/모델 jev-1.14.0 확인 완료/)).toBeVisible();
-  expect(modelChecks).toBe(1);
+  await expect(approval).toBeVisible();
+  const consent=approval.getByRole("checkbox");
+  await expect(consent).not.toBeChecked();
+  await consent.check();
+  failModelCheck=true;
+  await section.getByRole("button",{name:/TypeSafe 사용 모델 확인/}).click();
+  await expect(section.getByText(/모델 확인 실패.*이전 실행 준비가 해제/)).toBeVisible();
+  await expect(approval).toHaveCount(0);
+  failModelCheck=false;
+  await section.getByRole("button",{name:/TypeSafe 사용 모델 확인/}).click();
+  await expect(section.getByText(/모델 jev-1.14.0 확인 완료/)).toBeVisible();
+  await expect(approval.getByRole("checkbox")).not.toBeChecked();
+  await expect(approval.getByRole("button",{name:"승인한 JEV 검토 1회 실행"})).toBeDisabled();
+  expect(modelChecks).toBe(3);
+  expect(paidCalls).toBe(0);
   expect(calls.filter(x=>x.method==="POST"&&x.path.includes("/jev/"))).toHaveLength(0);
   expect(violations).toEqual([]);
   expect(pageErrors).toEqual([]);

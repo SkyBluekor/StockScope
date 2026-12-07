@@ -541,8 +541,10 @@ export default function ScannerAiReview(props: Props) {
   const [authoredEntry, setAuthoredEntry] = useState<{
     key: string; data: JevStockChoiceAuthored;
   } | null>(null);
-  const authoredSelection = useRef(selectedKey);
-  authoredSelection.current = selectedKey;
+  const authoredSelection = useRef({key: selectedKey});
+  if (authoredSelection.current.key !== selectedKey)
+    authoredSelection.current = {key: selectedKey};
+  const choiceGeneration = useRef(0);
   const [authoredNote, setAuthoredNote] = useState("");
   const [authoredOriginal, setAuthoredOriginal] = useState(false);
   const [authoredNoExternal, setAuthoredNoExternal] = useState(false);
@@ -553,8 +555,26 @@ export default function ScannerAiReview(props: Props) {
   const [choiceSubmitting, setChoiceSubmitting] = useState(false);
   const [choiceSubmitError, setChoiceSubmitError] = useState(false);
   const currentChoice = choiceQuery?.key === selectedKey ? choiceQuery.value : null;
+  function matchesChoice(value: JevStockChoicePreview) {
+    const identity = value.candidate;
+    const saved = value.latest_review;
+    return identity?.capture_id === captureId && identity?.sample_index === sampleIndex
+      && identity?.market === candidate.market && identity?.ticker === candidate.code
+      && Boolean(identity?.snapshot_hash)
+      && (!saved || (saved.canonical_capture_id === captureId
+        && saved.sample_index === sampleIndex && saved.market === candidate.market
+        && saved.ticker === candidate.code && saved.snapshot_hash === identity.snapshot_hash));
+  }
+  function clearChoicePreparation() {
+    choiceGeneration.current++;
+    setChoiceQuery(null);
+    setChoiceConsent(false);
+    setChoiceLookupErrorKey(null);
+    setChoiceSubmitError(false);
+  }
   useEffect(() => {
     let active = true;
+    const generation = ++choiceGeneration.current;
     setChoiceQuery(null);
     setAuthoredEntry(null);
     setAuthoredBusy(false);
@@ -569,113 +589,123 @@ export default function ScannerAiReview(props: Props) {
     setChoiceSubmitError(false);
     if (!captureId || sampleIndex < 0) return () => { active = false; };
     void getJevStockChoicePreview(captureId, sampleIndex).then(value => {
-      if (!active) return;
-      if (!value.candidate || value.candidate.capture_id !== captureId
-          || value.candidate.sample_index !== sampleIndex
-          || value.candidate.market !== candidate.market
-          || value.candidate.ticker !== candidate.code
-          || !value.candidate.snapshot_hash) {
-        setChoiceLookupErrorKey(selectedKey);
-        return;
-      }
-      const review = value.latest_review;
-      if (review && (review.canonical_capture_id !== captureId
-          || review.sample_index !== sampleIndex || review.market !== candidate.market
-          || review.ticker !== candidate.code
-          || review.snapshot_hash !== value.candidate.snapshot_hash)) {
+      if (!active || generation !== choiceGeneration.current) return;
+      if (!matchesChoice(value)) {
         setChoiceLookupErrorKey(selectedKey);
         return;
       }
       setChoiceQuery({key: selectedKey, value});
     }).catch(() => {
-      if (active) setChoiceLookupErrorKey(selectedKey);
+      if (active && generation === choiceGeneration.current) setChoiceLookupErrorKey(selectedKey);
     });
     return () => { active = false; };
   }, [selectedKey, captureId, sampleIndex, candidate.market, candidate.code]);
   const currentAuthored = authoredEntry?.key === selectedKey ? authoredEntry.data : null;
   async function reloadChoiceForThisStock() {
-    if (!captureId) return;
-    const item = await getJevStockChoicePreview(captureId, sampleIndex);
-    if (authoredSelection.current !== selectedKey) return;
-    if (item.candidate?.capture_id === captureId
-        && item.candidate?.sample_index === sampleIndex
-        && item.candidate?.market === candidate.market
-        && item.candidate?.ticker === candidate.code
-        && item.candidate?.snapshot_hash) {
+    if (!captureId) return false;
+    const selection = authoredSelection.current;
+    const generation = ++choiceGeneration.current;
+    try {
+      const item = await getJevStockChoicePreview(captureId, sampleIndex);
+      if (authoredSelection.current !== selection || generation !== choiceGeneration.current) return false;
+      if (!matchesChoice(item)) throw new Error("B4_CHOICE_IDENTITY_MISMATCH");
       setChoiceLookupErrorKey(null);
       setChoiceQuery({key: selectedKey, value: item});
-    } else {
-      setChoiceQuery(null);
-      setChoiceLookupErrorKey(selectedKey);
-      throw new Error("B4_CHOICE_IDENTITY_MISMATCH");
+      return true;
+    } catch {
+      if (authoredSelection.current === selection && generation === choiceGeneration.current) {
+        setChoiceQuery(null);
+        setChoiceLookupErrorKey(selectedKey);
+      }
+      return false;
     }
   }
   async function loadAuthoredNote() {
-    if (!captureId) return;
-    const key = selectedKey;
+    if (!captureId) return null;
+    const selection = authoredSelection.current;
     try {
       const item = await getJevStockChoiceAuthored(captureId, sampleIndex);
-      if (authoredSelection.current !== key) return;
+      if (authoredSelection.current !== selection) return null;
       if (item.available && (item.candidate?.capture_id !== captureId
           || item.candidate?.sample_index !== sampleIndex
           || item.candidate?.market !== candidate.market
           || item.candidate?.ticker !== candidate.code)) {
         throw new Error("B4_AUTHORED_IDENTITY_MISMATCH");
       }
-      setAuthoredEntry({key, data: item});
+      setAuthoredEntry({key: selectedKey, data: item});
       setAuthoredNote(item.note ?? "");
       setAuthoredMessage(null);
+      return item;
     } catch {
-      if (authoredSelection.current === key) setAuthoredMessage("직접 작성 입력 조회 실패 · 로컬 서버와 DB를 확인하세요.");
+      if (authoredSelection.current === selection) setAuthoredMessage("직접 작성 입력 조회 실패 · 로컬 서버와 DB를 확인하세요.");
+      return null;
     }
   }
   async function saveAuthoredNote() {
     if (!captureId || !currentAuthored?.available || !authoredOriginal || !authoredNoExternal || !authoredTransfer
-        || authoredBusy || authoredNote.trim().length < 24) return;
+        || authoredBusy || choiceSubmitting || authoredNote.trim().length < 24) return;
+    const selection = authoredSelection.current;
+    const note = authoredNote.trim();
     setAuthoredBusy(true);
     setAuthoredMessage(null);
+    clearChoicePreparation();
     try {
-      await saveJevStockChoiceAuthored({
+      const saved = await saveJevStockChoiceAuthored({
         capture_id: captureId, sample_index: sampleIndex,
-        note: authoredNote.trim(), original_authorship_attested: true,
+        note, original_authorship_attested: true,
         no_third_party_material_attested: true, external_ai_transfer_attested: true,
       });
-      await loadAuthoredNote();
-      await reloadChoiceForThisStock();
-      setAuthoredMessage("로컬에 저장했어요. 아직 유료 모델을 호출하지 않았습니다.");
+      if (authoredSelection.current !== selection) return;
+      if (!["STORED", "UNCHANGED"].includes(saved.status)
+          || !Number.isInteger(saved.note_version) || saved.note_version < 1)
+        throw new Error("B4_AUTHORED_SAVE_UNCONFIRMED");
       setAuthoredOriginal(false);
       setAuthoredNoExternal(false);
       setAuthoredTransfer(false);
+      const stored = await loadAuthoredNote();
+      if (authoredSelection.current !== selection) return;
+      if (stored?.status !== "STORED" || stored.note_version !== saved.note_version || stored.note !== note) {
+        setAuthoredEntry(null);
+        setAuthoredMessage("로컬 저장 응답은 확인했지만 저장된 의견을 재확인하지 못했습니다. 다시 확인하세요.");
+        return;
+      }
+      const refreshed = await reloadChoiceForThisStock();
+      if (authoredSelection.current !== selection) return;
+      setAuthoredMessage(refreshed
+        ? "로컬에 저장했어요. 아직 유료 모델을 호출하지 않았습니다."
+        : "로컬에 저장했어요. 검토 준비 상태 조회에 실패했습니다. 유료 모델은 호출하지 않았습니다.");
     } catch {
-      setAuthoredMessage("등록 실패 · 원문 인용·가격 수치·개인정보 없이 독자 작성한 의견인지 확인하세요.");
+      if (authoredSelection.current === selection)
+        setAuthoredMessage("등록 결과를 확인하지 못했습니다. 저장된 의견을 먼저 확인하세요.");
     } finally {
-      setAuthoredBusy(false);
+      if (authoredSelection.current === selection) setAuthoredBusy(false);
     }
   }
   async function verifyChoiceModel() {
-    if (authoredBusy) return;
-    const key = selectedKey;
+    if (authoredBusy || choiceSubmitting) return;
+    const selection = authoredSelection.current;
     setAuthoredBusy(true);
     setAuthoredMessage(null);
-    // The backend revokes old readiness before refreshing discovery.
-    // Hide the old execution preview and consent until a new result arrives.
-    setChoiceQuery(null);
-    setChoiceConsent(false);
-    setChoiceLookupErrorKey(null);
+    // A new model check invalidates earlier approval, even if discovery fails.
+    clearChoicePreparation();
     try {
       const info = await verifyJevStockChoiceModels();
-      if (authoredSelection.current !== key) return;
-      await reloadChoiceForThisStock();
-      if (authoredSelection.current === key)
-        setAuthoredMessage("모델 " + info.model + " 확인 완료 · 유료 Choice 호출은 실행하지 않았습니다.");
+      if (authoredSelection.current !== selection) return;
+      if (info.status !== "VERIFIED" || !info.model || info.paid_model_calls !== 0)
+        throw new Error("B4_MODEL_VERIFICATION_UNCONFIRMED");
+      const refreshed = await reloadChoiceForThisStock();
+      if (authoredSelection.current === selection)
+        setAuthoredMessage(refreshed
+          ? "모델 " + info.model + " 확인 완료 · 유료 Choice 호출은 실행하지 않았습니다."
+          : "모델 " + info.model + " 확인 완료 · 검토 준비 상태 조회 실패. 유료 Choice 호출은 실행하지 않았습니다.");
     } catch {
-      if (authoredSelection.current === key) {
+      if (authoredSelection.current === selection) {
         setChoiceQuery(null);
-        setChoiceLookupErrorKey(key);
+        setChoiceLookupErrorKey(selectedKey);
         setAuthoredMessage("모델 확인 실패 · 이전 실행 준비가 해제됐습니다. API 키와 연결을 확인하세요.");
       }
     } finally {
-      if (authoredSelection.current === key) setAuthoredBusy(false);
+      if (authoredSelection.current === selection) setAuthoredBusy(false);
     }
   }
   const choiceSaved = currentChoice?.latest_review ?? null;
@@ -711,8 +741,8 @@ export default function ScannerAiReview(props: Props) {
   };
   async function submitChoice() {
     if (!captureId || !currentChoice || !canSubmitChoice || !choiceConsent
-        || choiceSubmitting || !currentChoice.approval_token || !currentChoice.preview) return;
-    const originalKey = selectedKey;
+        || choiceSubmitting || authoredBusy || !currentChoice.approval_token || !currentChoice.preview) return;
+    const selection = authoredSelection.current;
     setChoiceSubmitting(true);
     setChoiceSubmitError(false);
     try {
@@ -723,18 +753,16 @@ export default function ScannerAiReview(props: Props) {
         request_body_sha256: currentChoice.preview.request_body_sha256,
         explicit_approval: true,
       });
-      const refreshed = await getJevStockChoicePreview(captureId, sampleIndex);
-      if (refreshed.candidate?.capture_id === captureId
-          && refreshed.candidate?.sample_index === sampleIndex
-          && refreshed.candidate?.market === candidate.market
-          && refreshed.candidate?.ticker === candidate.code) {
-        setChoiceQuery({key: originalKey, value: refreshed});
-      }
+      if (authoredSelection.current !== selection) return;
       setChoiceConsent(false);
+      await reloadChoiceForThisStock();
     } catch {
-      setChoiceSubmitError(true);
+      if (authoredSelection.current === selection) {
+        setChoiceConsent(false);
+        setChoiceSubmitError(true);
+      }
     } finally {
-      setChoiceSubmitting(false);
+      if (authoredSelection.current === selection) setChoiceSubmitting(false);
     }
   }
   const hasVerifiedReview = !loading && !loadError && state.source === "STORED_JEV";
@@ -812,7 +840,7 @@ export default function ScannerAiReview(props: Props) {
               위 정보의 외부 전송과 이번 1회 유료 호출을 승인합니다.
             </label>
             <button type="button" onClick={() => void submitChoice()}
-              disabled={!choiceConsent || choiceSubmitting}>
+              disabled={!choiceConsent || choiceSubmitting || authoredBusy}>
               {choiceSubmitting ? "실제 검토 요청 중" : "승인한 JEV 검토 1회 실행"}
             </button>
             {choiceSubmitError && <p role="alert">실행 요청이 완료되지 않았습니다. 요청 기록을 먼저 확인하세요.</p>}
@@ -888,11 +916,11 @@ export default function ScannerAiReview(props: Props) {
               이 의견을 이번 종목의 AI 검토에 전송하는 데 동의합니다. (저장만으로 모델은 실행되지 않습니다.)</label>
             <div>
               <button type="button" onClick={() => void saveAuthoredNote()}
-                disabled={authoredBusy || authoredNote.trim().length < 24
+                disabled={authoredBusy || choiceSubmitting || authoredNote.trim().length < 24
                   || !authoredOriginal || !authoredNoExternal || !authoredTransfer}>
                 로컬 의견 저장
               </button>
-              <button type="button" disabled={authoredBusy}
+              <button type="button" disabled={authoredBusy || choiceSubmitting}
                 onClick={() => void verifyChoiceModel()}>
                 TypeSafe 사용 모델 확인 (읽기 전용)
               </button>

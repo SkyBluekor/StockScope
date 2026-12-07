@@ -479,6 +479,9 @@ A의 사용자 인수 대기 중에도 B의 읽기 전용 준비·코드 검토�
 
 ### 11.4 진행 기록 및 변경 관리
 
+**C B4 브라우저 회귀 수정 — 2026-12-07 KST.** [76d50cd CI 47752580646](https://github.com/SkyBluekor/StockScope/actions/runs/47752580646)에서 Python 두 환경과 Windows PASS, Frontend P003 30 PASS/1 FAIL (B4 로컬 저장 완료 문구), P004 9 PASS. 기존 B4 fixture에 저장 이후 Choice preview 응답이 없어서 generic GET의 잘못된 identity가 오류로 처리되었고 UI가 이미 성공한 로컬 저장을 등록 실패로 표시할 수 있었다. 실제 저장 응답과 재조회, Choice 준비 조회를 분리하고 저장/모델 재확인 시작 시 이전 승인·preview를 해제한다. 선택 세대와 preview 요청 세대를 확인하여 이전 응답이 새 선택 또는 재확인 상태를 덮지 않게 하고 저장/모델 재확인/유료 요청의 중첩을 차단한다. 기존 B4 브라우저 fixture를 정상 DTO와 잘못된 identity, 재확인 실패/복구 및 승인 초기화, 실제 호출 0회 검사로 보완한다. 변경 범위는 Scanner AI UI·격리 브라우저 테스트·본 기록만이며 동결 파일·운영 DB·정책·외부 호출은 변경하지 않는다. **후속 CI 미확정, 실제 Windows 인수 및 AI 효용 미검증.**
+
+
 **C 기준선 보존 재작업 — 2026-12-07 KST.** 첫 C [ee51461d CI 47752156397](https://github.com/SkyBluekor/StockScope/actions/runs/47752156397)에서 Python 두 환경 각각 3,023 PASS / 3 FAIL, Windows 선택 회귀 1 FAIL(16 PASS): 모두 동결 `production_selection_policy.py` 파일 변경에 따른 production fingerprint 불일치 및 PRODUCTION_BASELINE_STALE가 원인. 연구 기록 무효화나 기준선 재동결로 우회하지 않는다. [B 기준 7e55438e](https://github.com/SkyBluekor/StockScope/commit/7e55438e8c34b7fa415468614399c9d63857669d)의 동결 파일 원본을 그대로 복원하고 신규 `backend/app/simulation/selection_policy_management.py`의 governance 관리 계층으로 OS 쓰기 잠금 및 동일 reference 조회를 이동했다. 기존 Scanner pin/production fingerprint/정책 선택 계산은 변경하지 않는다. 운영 상태 조회는 한 reference의 읽기 전용 사본으로 동결 resolver를 재사용한다. API 활성화/복귀만 공통 관리 계층을 사용하며 잠금 전·내부 기존 승인 검증, expected active ID 및 원자적 게시 유지. 동결 Scanner의 직접 읽기 내부와 이전 도구·복원/동기화 writer를 변경하지 않았으므로 모든 writer나 분산 트랜잭션을 보장한다고 주장하지 않는다. 별도 프로세스/Windows 회귀와 AI 준비 상태 테스트 유지. 최신 CI 미확정. 기존 실제 연구/정책의 승인 및 유료 AI 호출은 여전히 미실행.
 
 
