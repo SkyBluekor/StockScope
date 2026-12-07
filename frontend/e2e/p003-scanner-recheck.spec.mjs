@@ -497,14 +497,14 @@ test("B3 stored Choice is bound to selected capture, never leaked on stock switc
     "추가 자료를 먼저 확인",
   );
   await expect(page.locator('[data-jev-unavailable-reason="true"]'))
-    .toContainText("새 Choice: 실제 저장된 추가 검토 있음");
+    .toContainText("별도 의견 검토: 실제 저장된 추가 검토 있음");
   await page.getByRole("button",{name:"이 후보 최신 확정 일봉으로 다시 판단"}).click();
   await page.getByRole("button",{name:/가상 다른 후보 선택/}).click();
   await expect(page.locator(".scanner-selected-detail")).toContainText("가상 다른 후보");
   await page.getByRole("tab",{name:"AI 검토"}).click();
   await expect(page.locator('[data-jev-choice-stored="true"]')).toHaveCount(0);
   await expect(page.locator('[data-jev-unavailable-reason="true"]'))
-    .toContainText("새 Choice: 실제 종목 입력의 외부 AI 전송 권한 미확인");
+    .toContainText("별도 의견 검토: 실제 종목 입력의 외부 AI 전송 권한 미확인");
   expect(calls.filter(x=>x.method==="POST"&&x.path.includes("/jev/"))).toHaveLength(0);
   expect(violations).toEqual([]);
   expect(pageErrors).toEqual([]);
@@ -1644,7 +1644,8 @@ test("N01 compact policy limitation and actual disabled AI reason are distinct a
   await page.getByRole("tab",{name:"AI 검토"}).click();
   const compact=page.locator('[data-jev-primary-summary="true"]');
   await expect(compact.locator('[data-jev-primary-status]')).toHaveAttribute("data-jev-primary-status","FEATURE_PENDING");
-  await expect(compact).toContainText("AI 검토 미제공 · 서버 비활성");
+  await expect(compact).toContainText("AI 검토 미제공 · 검증 대기");
+  await expect(compact).toContainText("실제 종목 AI 검토의 검증 및 외부 전송 조건 확인 전입니다.");
   await expect(compact.getByRole("button",{name:"JEV 검토 실행 (사용 불가)"})).toBeDisabled();
   const fit=compact.locator('[data-jev-b-fit-check="true"]');
   const prior=calls.filter(x=>x.path==="/api/simulation/jev/review-feature").length;

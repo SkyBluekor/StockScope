@@ -57,7 +57,7 @@ export function scannerPolicyReadiness(
       return {
         status: "PINNED_IDENTITY_INCOMPLETE",
         label: "전략 식별 정보 확인 필요",
-      headline: "일부 후보의 전략 근거 확인 필요",
+        headline: "일부 후보의 전략 근거 확인 필요",
         message: "승인 또는 롤백 정책으로 실행됐지만 일부 진입 후보의 원본 전략 버전·정의 해시가 없습니다. S7 검증이 필요하며, 누락된 원본 정보를 현재 시점 값으로 채워 넣지 않습니다.",
         ...info,
       };
@@ -75,7 +75,7 @@ export function scannerPolicyReadiness(
   return {
     status: "POLICY_UNKNOWN",
     label: "전략 식별 근거 미확인",
-      headline: "사용한 전략 정책 확인 필요",
+    headline: "사용한 전략 정책 확인 필요",
     message: "이번 실행의 Selection Policy 연결 정보를 확인할 수 없습니다. 결과 표시만으로 S7 분류나 실제 성과를 확정할 수 없습니다.",
     ...info,
   };

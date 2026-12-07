@@ -728,7 +728,7 @@ export default function ScannerAiReview(props: Props) {
     : hasVerifiedReview ? state.outcome
     : isRunning ? state.label
     : state.state === "OFF" ? "사용 안 함"
-    : state.state === "FEATURE_PENDING" ? "AI 검토 미제공 · 서버 비활성"
+    : state.state === "FEATURE_PENDING" ? (featureStatus === "DISABLED_VALIDATION_PENDING" ? "AI 검토 미제공 · 검증 대기" : "AI 검토 미제공 · 서버 비활성")
     : state.state === "FEATURE_LOADING" ? "AI 제공 상태 확인 중"
     : state.state === "FEATURE_ERROR" ? "AI 기능 상태 확인 실패"
     : isError ? "JEV 결과 확인 불가"
@@ -739,7 +739,7 @@ export default function ScannerAiReview(props: Props) {
   const unavailableReason = state.state === "FEATURE_ERROR"
     ? "서버 연결을 확인한 뒤 새로고침하세요."
     : state.state === "FEATURE_LOADING" ? "서버의 AI 제공 여부 확인 중입니다."
-    : state.state === "FEATURE_PENDING" ? "서버에서 기본 AI 검토를 제공하지 않습니다. 기본 분석은 유지됩니다."
+    : state.state === "FEATURE_PENDING" ? (featureStatus === "DISABLED_VALIDATION_PENDING" ? "실제 종목 AI 검토의 검증 및 외부 전송 조건 확인 전입니다." : "서버에서 기본 AI 검토를 제공하지 않습니다.")
     : !enabled ? "AI 사용 설정이 꺼져 있습니다."
     : "이 종목의 허용된 입력과 별도 실행 승인이 필요합니다.";
   return (
@@ -802,6 +802,7 @@ export default function ScannerAiReview(props: Props) {
         ) : (
           <button type="button" disabled title={unavailableReason}>JEV 검토 실행 (사용 불가)</button>
         )}
+        {state.state === "FEATURE_PENDING" && <small className="scanner-jev-compact-note">{unavailableReason}</small>}
         {!hasVerifiedReview && (
           <details key={selectedKey} data-jev-b-fit-check="true"
             onToggle={event => {
@@ -823,13 +824,13 @@ export default function ScannerAiReview(props: Props) {
             {loading ? "결과 확인 중…" : "저장된 결과 새로고침"}
           </button>
         )}
-        {(!hasVerifiedReview || currentChoice?.status === "NOT_READY"
+        {((!hasVerifiedReview && state.state !== "FEATURE_PENDING") || currentChoice?.status === "NOT_READY"
           || choiceLookupErrorKey === selectedKey) && (
           <small className="scanner-jev-compact-note" data-jev-unavailable-reason="true">
             {choiceLookupErrorKey === selectedKey
               ? "별도 의견 검토 조회 실패 · 서버 연결 확인 필요"
               : currentChoice?.status === "NOT_READY"
-                ? "새 Choice: " + choiceStatus
+                ? "별도 의견 검토: " + choiceStatus
                 : state.state === "FEATURE_ERROR" || state.state === "FEATURE_PENDING" || state.state === "FEATURE_LOADING"
                   ? unavailableReason
                   : isError
