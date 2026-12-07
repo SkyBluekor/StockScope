@@ -48,7 +48,15 @@ def test_scanner_ai_uses_local_evidence_distinct_from_model() -> None:
     assert 'scannerAiReviewStatus' in progress
     assert 'progress.provider_required === 0' not in progress
     assert 'AI 분석 완료' not in progress
-    assert 'AI 검토 기능 준비 중' in ai
+    # N01 replaces the old generic "preparing" copy with the confirmed
+    # disabled-validation state, without treating local evidence as AI output.
+    assert 'featureStatus === "DISABLED_VALIDATION_PENDING"' in ai
+    assert 'state: "FEATURE_PENDING", label: "AI 검토 미제공"' in ai
+    assert '실제 종목 AI 검토의 검증 및 외부 전송 조건 확인 전입니다.' in ai
+    assert 'state: "FEATURE_ERROR", label: "AI 기능 상태 확인 실패"' in ai
+    assert 'outcome: "AI 판단 없음"' in ai
+    assert 'AI 검토 미제공 · 검증 대기' in panel
+    assert '이 종목의 AI 검토 제한 확인' in panel
 
 
 def test_scanner_summary_news_has_two_article_limit() -> None:
