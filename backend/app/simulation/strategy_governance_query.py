@@ -270,13 +270,9 @@ class StrategyGovernanceQueryService:
         if self.runtime_dir is not None:
             kwargs["runtime_dir"] = self.runtime_dir
         registry = ProductionStrategySelectionRegistry(**kwargs)
-        resolution = registry.resolve_active_selection_policy()
-        pin = registry.pin_active_selection_policy()
-
-        # _load_reference performs the same validation used by activation and
-        # resolution. The effective Production state below comes from the same
-        # baseline-aware pin used by Scanner runs, never from a latest DB row.
-        reference, reference_reason = registry._load_reference()  # noqa: SLF001
+        # One validated reference generation supplies both the effective
+        # Scanner pin and the displayed active/rollback metadata.
+        pin, resolution, reference, reference_reason = registry.read_policy_state()
         operating = [
             {
                 "strategy_version_id": strategy_version_id,

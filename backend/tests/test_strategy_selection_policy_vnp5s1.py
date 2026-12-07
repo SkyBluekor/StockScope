@@ -611,3 +611,55 @@ def test_s14_non_test_approval_artifact_cannot_bypass_q7_authority(
     assert exc.value.code == "Q7_APPROVAL_PROTOCOL_UNAPPROVED"
     assert not registry.active_path.exists()
     assert not registry.policies_dir.exists()
+
+
+def test_policy_read_uses_one_reference_generation(tmp_path, monkeypatch):
+    registry = _registry(tmp_path, service=_FakeChangeService(_fake_rows()))
+    first = registry.activate_approved_policy(
+        approval_artifact_id="approval-1", expected_active_policy_id=None,
+    )
+    reference = first["active_reference"]
+    calls = []
+    def read():
+        calls.append(1)
+        if len(calls) > 1:
+            raise AssertionError("mixed active reference generations")
+        return reference, None
+    monkeypatch.setattr(registry, "_load_reference", read)
+    monkeypatch.setattr(registry, "baseline_identity_provider", lambda: {
+        "scanner_baseline_id":"BASELINE-A", "production_fingerprint":"PROD-A",
+        "production_policy_fingerprint":"POLICY-A",
+    })
+    pin, resolution, returned, reason = registry.read_policy_state()
+    assert len(calls) == 1
+    assert returned["generation"] == reference["generation"]
+    assert pin.policy_id == reference["active_policy_id"]
+    assert resolution.policy_hash_valid and reason is None
+
+
+def test_activation_and_rollback_share_local_writer_lock(tmp_path):
+    first = _registry(tmp_path, service=_FakeChangeService(_fake_rows()))
+    second = _registry(tmp_path, service=_FakeChangeService(_fake_rows()))
+    published = first.activate_approved_policy(
+        approval_artifact_id="approval-1", expected_active_policy_id=None,
+    )
+    active = published["active_reference"]["active_policy_id"]
+    original = first.active_path.read_bytes()
+    with first._writer_lock():
+        with pytest.raises(SelectionPolicyError) as busy:
+            second.activate_approved_policy(
+                approval_artifact_id="approval-2", expected_active_policy_id=active,
+            )
+        assert busy.value.code == "SELECTION_POLICY_WRITER_BUSY"
+        with pytest.raises(SelectionPolicyError) as busy:
+            second.rollback_selection_policy(expected_active_policy_id=active)
+        assert busy.value.code == "SELECTION_POLICY_WRITER_BUSY"
+        assert first.active_path.read_bytes() == original
+        assert second.resolve_active_selection_policy().policy["policy_id"] == active
+    changed = second.activate_approved_policy(
+        approval_artifact_id="approval-2", expected_active_policy_id=active,
+    )
+    assert changed["active_reference"]["generation"] == 2
+    with pytest.raises(SelectionPolicyError) as stale:
+        first.rollback_selection_policy(expected_active_policy_id=active)
+    assert stale.value.code == "ACTIVE_POLICY_CONFLICT"

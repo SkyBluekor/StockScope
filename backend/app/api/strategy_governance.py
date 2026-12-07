@@ -86,6 +86,8 @@ def _http_error(error: Exception) -> None:
         status = 409
     elif code in {
         "ACTIVE_POLICY_CONFLICT",
+        "SELECTION_POLICY_WRITER_BUSY",
+        "SELECTION_POLICY_LOCK_UNAVAILABLE",
         "PROPOSAL_STALE",
         "Q7_APPROVAL_PROTOCOL_UNAPPROVED",
         "Q7_APPROVAL_PROTOCOL_NOT_PRECOMMITTED",

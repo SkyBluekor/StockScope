@@ -304,3 +304,26 @@ def test_local_feature_disabled_never_records_note_or_calls_models(tmp_path,monk
         assert blocked.status_code==403
         assert client.post("/api/simulation/jev/stock-choice/models/verify").status_code==403
         assert db.read_bytes()==old
+
+
+def test_empty_model_refresh_revokes_previous_preview_readiness(tmp_path, monkeypatch):
+    db,p,identity=fixture(tmp_path,monkeypatch)
+    store=AuthoredEvidenceStore(db)
+    save(store,identity)
+    reg=registry()
+    service=StockChoiceService(db,resolver=store.resolver,model_id=DEFAULT_MODEL,
+                               cost_policy=ChoiceCostPolicy(reg))
+    preview=service.preflight(p["capture_id"],p["sample_index"])
+    assert preview["status"]=="PREVIEW_READY"
+    with pytest.raises(StockChoiceExecutionError) as error:
+        reg.confirm_from_provider([])
+    assert error.value.code=="B4_MODELS_EMPTY"
+    assert reg.active() is None
+    assert service.preflight(p["capture_id"],p["sample_index"])["reason_code"]=="B4_MODEL_NOT_DISCOVERED"
+    with pytest.raises(StockChoiceExecutionError) as rejected:
+        asyncio.run(service.execute_once(
+            capture_id=p["capture_id"],sample_index=p["sample_index"],
+            approval_token=preview["approval_token"],
+            request_body_sha256=preview["preview"]["request_body_sha256"],
+            explicit_approval=True))
+    assert rejected.value.code=="B4_MODEL_NOT_DISCOVERED"

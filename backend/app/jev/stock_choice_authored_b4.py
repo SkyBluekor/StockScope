@@ -256,6 +256,11 @@ class LocalModelRegistry:
         self._name: str | None = None
         self._verified_at: datetime | None = None
 
+    def invalidate(self) -> None:
+        with self._lock:
+            self._name = None
+            self._verified_at = None
+
     def confirm_from_provider(self, models: list[dict[str, str]]) -> dict[str, Any]:
         candidates = sorted({
             row["name"] for row in models
@@ -264,6 +269,7 @@ class LocalModelRegistry:
             and row["name"].startswith("jev-")
         })
         if not candidates:
+            self.invalidate()
             raise StockChoiceExecutionError("B4_MODELS_EMPTY")
         name = "jev-1.14.0" if "jev-1.14.0" in candidates else candidates[-1]
         with self._lock:

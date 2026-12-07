@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from pathlib import Path
@@ -274,7 +275,21 @@ class ProductionStrategySelectionRegistry:
         )
 
     def pin_active_selection_policy(self) -> SelectionPolicyPin:
-        resolution = self.resolve_active_selection_policy()
+        pin, _, _, _ = self.read_policy_state()
+        return pin
+
+    def read_policy_state(self):
+        """Read one reference generation for both Scanner pin and status.
+
+        Snapshot files are immutable. A later activation must not mix its
+        reference metadata with a pin derived from an earlier generation.
+        """
+        reference, reason = self._load_reference()
+        resolution = self._resolve_reference(reference, reason)
+        pin = self._pin_effective_resolution(resolution, reference)
+        return pin, resolution, reference, reason
+
+    def _pin_effective_resolution(self, resolution, reference) -> SelectionPolicyPin:
         if resolution.policy_source == "LEGACY_CURRENT_10_FALLBACK":
             return self._pin_from_resolution(resolution)
 
@@ -296,7 +311,6 @@ class ProductionStrategySelectionRegistry:
         if self._baseline_matches(resolution.policy, current):
             return self._pin_from_resolution(resolution)
 
-        reference, _ = self._load_reference()
         if reference is not None:
             rollback, rollback_reason = self._load_snapshot(
                 reference.get("rollback_policy_id"),
@@ -711,6 +725,9 @@ class ProductionStrategySelectionRegistry:
         self,
     ) -> SelectionPolicyResolution:
         reference, reference_reason = self._load_reference()
+        return self._resolve_reference(reference, reference_reason)
+
+    def _resolve_reference(self, reference, reference_reason) -> SelectionPolicyResolution:
         if reference is None:
             legacy = legacy_selection_policy()
             return SelectionPolicyResolution(
@@ -952,11 +969,63 @@ class ProductionStrategySelectionRegistry:
             created_at=str(proposal["created_at"]),
         )
 
+    @contextmanager
+    def _writer_lock(self):
+        """Local, OS-owned exclusive lock shared by activation and rollback.
+
+        Never delete the lock file: replacing its inode can split writers.
+        The OS releases the lock on process exit. This is not a distributed
+        lock and must not be used as one on a cloud-sync/network filesystem.
+        Ordinary read/pin operations never create the file.
+        """
+        try:
+            self.runtime_dir.mkdir(parents=True, exist_ok=True)
+            handle = (self.runtime_dir / ".selection-writer.lock").open("a+b")
+        except OSError as exc:
+            raise SelectionPolicyError("SELECTION_POLICY_LOCK_UNAVAILABLE",
+                                       "운영 정책 변경 잠금을 열 수 없습니다.") from exc
+        with handle:
+            locked = False
+            try:
+                try:
+                    handle.seek(0)
+                    if os.name == "nt":
+                        import msvcrt
+                        # Windows byte-range locks permit locking beyond EOF.
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    else:
+                        import fcntl
+                        fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    locked = True
+                except OSError as exc:
+                    raise SelectionPolicyError("SELECTION_POLICY_WRITER_BUSY",
+                                               "다른 운영 정책 변경 작업이 진행 중입니다.") from exc
+                yield
+            finally:
+                if locked:
+                    handle.seek(0)
+                    if os.name == "nt":
+                        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+                    else:
+                        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
     def activate_approved_policy(
         self,
         *,
         approval_artifact_id: str,
         expected_active_policy_id: str | None,
+    ) -> dict[str, Any]:
+        # Reject unapproved operations before creating a lock directory. Then
+        # repeat the full approval/source check inside the exclusive boundary.
+        self._validated_approval(approval_artifact_id)
+        with self._writer_lock():
+            return self._activate_locked(
+                approval_artifact_id=approval_artifact_id,
+                expected_active_policy_id=expected_active_policy_id,
+            )
+
+    def _activate_locked(
+        self, *, approval_artifact_id: str, expected_active_policy_id: str | None,
     ) -> dict[str, Any]:
         approval, proposal = self._validated_approval(
             approval_artifact_id
@@ -1058,6 +1127,14 @@ class ProductionStrategySelectionRegistry:
         *,
         expected_active_policy_id: str,
     ) -> dict[str, Any]:
+        # A read-only rejection when there is nothing to roll back.
+        if not self.active_path.exists():
+            raise SelectionPolicyError("ACTIVE_REFERENCE_NOT_AVAILABLE",
+                                       "Rollback할 active reference가 없습니다.")
+        with self._writer_lock():
+            return self._rollback_locked(expected_active_policy_id=expected_active_policy_id)
+
+    def _rollback_locked(self, *, expected_active_policy_id: str) -> dict[str, Any]:
         current_ref, reason = self._load_reference()
         if current_ref is None:
             raise SelectionPolicyError(

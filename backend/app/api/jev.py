@@ -833,10 +833,13 @@ async def verify_stock_choice_model() -> dict[str, object]:
             "code": "B4_LOCAL_AUTHORING_DISABLED",
             "message": "로컬 직접 작성 경로가 활성화되지 않았습니다.",
         })
+    # A failed explicit refresh cannot keep the previous model marked ready.
+    MODEL_REGISTRY.invalidate()
     try:
         models = await discover_typesafe_models()
         return MODEL_REGISTRY.confirm_from_provider(models)
     except (TypeSafeJevProviderError, StockChoiceExecutionError) as exc:
+        MODEL_REGISTRY.invalidate()
         raise HTTPException(status_code=422, detail={
             "code": exc.code,
             "message": "TypeSafe 계정의 사용 가능한 모델을 확인하지 못했습니다.",
