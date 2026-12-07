@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from tools.data.analyze_strategy01_existing10 import (
-    ReadOnlyExitRegistry, _summary, checked_rows, open_readonly, study,
+    ReadOnlyExitRegistry, _summary, checked_rows, open_readonly, study, study_bundle,
 )
 
 
@@ -177,3 +177,61 @@ def test_strategy01_reuses_ten_strategy_engine_on_existing_data(tmp_path: Path):
     assert result["assumptions"]["round_trip_cost_pct_assumed"] == .3
     assert result["strategy_results"][0]["temporal_split"]["status"] == "DESCRIPTIVE_NOT_OOS"
     assert (path.stat().st_size, path.stat().st_mtime_ns) == previous
+
+
+def test_grouped_research_freezes_sample_and_compares_all_ten_without_writes(tmp_path):
+    path, end, dates = _db(tmp_path, sessions=140)
+    # Provide the actual index identity required by the stricter calendar
+    # reader. Deliberately keep an unrecorded weekday in the local history.
+    missing=dates[125]
+    with sqlite3.connect(path) as conn:
+        for market,name in (("KOSPI","코스피"),("KOSDAQ","코스닥")):
+            for day,raw in conn.execute("SELECT bas_dd,row_json FROM main_index_daily WHERE market=?",(market,)).fetchall():
+                row=json.loads(raw)
+                row["name"]=name
+                conn.execute("UPDATE main_index_daily SET row_json=? WHERE market=? AND bas_dd=?",
+                             (json.dumps(row),market,day))
+        for table in ("day_status","main_index_daily","stock_daily"):
+            conn.execute(f"DELETE FROM {table} WHERE bas_dd=?",(missing,))
+    # Retain sufficient common sessions after the gap.
+    # 139 available; choose the existing minimum window with one added day.
+    extra=(date.fromisoformat(f"{end[:4]}-{end[4:6]}-{end[6:]}")+timedelta(days=1))
+    while extra.weekday()>=5:
+        extra+=timedelta(days=1)
+    raw=extra.strftime("%Y%m%d")
+    with sqlite3.connect(path) as conn:
+        for market,name,code in (("KOSPI","코스피","005930"),("KOSDAQ","코스닥","171090")):
+            for kind in ("stock","index"):
+                conn.execute("INSERT INTO day_status VALUES(?,?,?,?)",(market,raw,kind,"data"))
+            conn.execute("INSERT INTO main_index_daily VALUES(?,?,?)",(market,raw,json.dumps({"date":raw,"name":name,"close":2500,"change_rate":0.1})))
+            conn.execute("INSERT INTO stock_daily VALUES(?,?,?,?)",(market,raw,code,json.dumps({"date":raw,"code":code,"open":115,"high":117,"low":114,"close":116,"trade_value":2000000000,"volume":200000})))
+    runtime=tmp_path/"no_policy"
+    before=path.read_bytes()
+    with open_readonly(path) as conn:
+        result=study_bundle(conn,end=extra.isoformat(),holding_periods=[20,5,10],cost=.3,
+                            days=20,warmup=120,per_market=1,runtime_dir=runtime)
+        assert not conn.in_transaction
+    assert result["status"]=="GROUPED_DESCRIPTIVE_ONLY"
+    assert result["research_holding_limits"]==[5,10,20]
+    assert len(result["comparisons"])==10
+    assert all(len(r["scenarios"])==3 for r in result["comparisons"])
+    assert result["calendar"]["status"]=="UNRESOLVED"
+    assert f"{missing[:4]}-{missing[4:6]}-{missing[6:]}" in result["calendar"]["unresolved"]["KOSPI"]
+    assert result["horizon_policy_approved"] is False
+    assert result["production_decision_approved"] is False
+    assert result["network_requests"]==result["db_writes"]==0
+    assert not runtime.exists()
+    assert path.read_bytes()==before
+
+
+def test_grouped_check_only_preserves_insufficient_data_and_rejects_duplicate_limits(tmp_path):
+    path,end,_=_db(tmp_path,sessions=125)
+    iso=f"{end[:4]}-{end[4:6]}-{end[6:]}"
+    with open_readonly(path) as conn:
+        result=study_bundle(conn,end=iso,holding_periods=[5,20],cost=.3,days=20,
+                            warmup=120,per_market=1,check_only=True)
+        assert result["status"]=="DATA_INSUFFICIENT"
+        assert result["scenario_reports"]==[]
+        assert result["comparisons"]==[]
+        with pytest.raises(ValueError):
+            study_bundle(conn,end=iso,holding_periods=[5,5],cost=.3,check_only=True)

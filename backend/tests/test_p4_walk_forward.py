@@ -110,3 +110,36 @@ def test_baseline_change_blocks_even_missing_database(tmp_path):
     result=plan_walk_forward(m,tmp_path/"absent.db",current_baseline=b,today=date(2026,12,3))
     assert result["status"]=="BASELINE_CHANGED"
     assert result["folds"]==[]
+
+
+def test_verified_closure_empty_markers_do_not_block_but_actual_rows_do(tmp_path):
+    db,m,b=source(tmp_path)
+    with sqlite3.connect(db) as conn:
+        for market in ("KOSPI","KOSDAQ"):
+            for kind in ("stock","index"):
+                conn.execute("INSERT INTO day_status VALUES(?,?,?,?)",
+                             (market,"20261009",kind,"empty"))
+    before=db.read_bytes()
+    result=plan_walk_forward(m,db,current_baseline=b,today=date(2026,12,3))
+    assert result["development_status"]=="CALENDAR_SPLIT_READY"
+    assert result["development_calendar"]["conflicts"]==[]
+    assert db.read_bytes()==before
+    with sqlite3.connect(db) as conn:
+        conn.execute("INSERT INTO stock_daily VALUES(?,?,?,?)",
+                     ("KOSPI","20261009","005930","{}"))
+    blocked=plan_walk_forward(m,db,current_baseline=b,today=date(2026,12,3))
+    assert blocked["development_status"]=="CALENDAR_UNRESOLVED"
+    assert blocked["development_calendar"]["conflicts"]==["KOSPI"]
+    assert blocked["folds"]==[]
+
+
+def test_empty_marker_on_unverified_weekday_does_not_prove_closure(tmp_path):
+    db,m,b=source(tmp_path)
+    with sqlite3.connect(db) as conn:
+        conn.execute("UPDATE day_status SET status='empty' WHERE bas_dd='20261130'")
+        conn.execute("DELETE FROM main_index_daily WHERE bas_dd='20261130'")
+        conn.execute("DELETE FROM stock_daily WHERE bas_dd='20261130'")
+    result=plan_walk_forward(m,db,current_baseline=b,today=date(2026,12,3))
+    assert result["development_status"]=="CALENDAR_UNRESOLVED"
+    assert result["development_calendar"]["unresolved"]=={
+        "KOSPI":["2026-11-30"],"KOSDAQ":["2026-11-30"]}

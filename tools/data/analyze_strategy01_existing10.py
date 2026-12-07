@@ -13,7 +13,7 @@ import statistics
 import sys
 from collections import defaultdict
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,7 +25,7 @@ from app.backtest.models import BacktestConfig
 from app.backtest.multi_strategy import MultiStrategyBacktestEngine, SUPPORTED_STRATEGIES
 from app.backtest.production_exit_policy import ProductionExitPolicyEngine, ProductionExitPolicyRegistry
 from app.horizon import EXPLICIT_HORIZONS, resolve_horizon_context
-from tools.data.common import market_db_path
+from tools.data.common import market_db_path, simulation_db_path
 
 MARKETS = ("KOSPI", "KOSDAQ")
 CONTRACT = "STOCKSCOPE_STRATEGY01_READONLY_V1"
@@ -123,7 +123,8 @@ def _summary(trades: list[dict]) -> dict:
 
 def study(conn, *, end: str, days: int = 40, warmup: int = 120,
           per_market: int = 2, cost: float = 0.3, max_hold: int = 20,
-          check_only: bool = False, market: str = "ALL", ticker: str | None = None) -> dict:
+          check_only: bool = False, market: str = "ALL", ticker: str | None = None,
+          exit_reference: dict | None = None) -> dict:
     if not 20 <= days <= 240 or not 120 <= warmup <= 300 or not 1 <= per_market <= 10:
         raise ValueError("days=20..240, warmup=120..300, per-market=1..10")
     if not 1 <= max_hold <= 120 or not math.isfinite(cost) or not 0 <= cost <= 5:
@@ -205,10 +206,16 @@ def study(conn, *, end: str, days: int = 40, warmup: int = 120,
         result["status"] = "READY_TO_RESEARCH"
         return result
     engine = MultiStrategyBacktestEngine()
-    engine.production_exit = ProductionExitPolicyEngine(engine.base, ReadOnlyExitRegistry())
-    registry = engine.production_exit.registry
+    if exit_reference is None:
+        registry = ReadOnlyExitRegistry()
+        result["exit_mapping_present"] = registry.load_mapping() is not None
+    else:
+        from app.simulation.research_trade import FrozenExitRegistry
+        registry = FrozenExitRegistry(exit_reference["mapping"])
+        result["exit_mapping_present"] = exit_reference["mapping"] is not None
+        result["exit_mapping_hash"] = exit_reference["mapping_hash"]
+    engine.production_exit = ProductionExitPolicyEngine(engine.base, registry)
     result["exit_policy_cache_token"] = registry.cache_token()
-    result["exit_mapping_present"] = registry.load_mapping() is not None
     by_strategy = defaultdict(list)
     evaluated = []
     split = common[warmup + days // 2 - 1]
@@ -262,6 +269,10 @@ def study(conn, *, end: str, days: int = 40, warmup: int = 120,
                 else "DESCRIPTIVE_ONLY"
             ),
             "exit_policies_used": sorted({r["exit_policy"]["policy_id"] for _, r in records}),
+            "configured_holding_policies": sorted({r["exit_policy"]["holding_policy"] for _, r in records}),
+            "simulated_trades_over_configured_holding_days": sum(
+                float(t["holding_days"]) > max_hold for _, t in trades
+            ),
             "max_single_stock_consecutive_losses": max(
                 (int(r["historical_metrics"]["max_consecutive_losses"])
                  for _, r in records), default=0,
@@ -299,25 +310,163 @@ def study(conn, *, end: str, days: int = 40, warmup: int = 120,
     return result
 
 
+def study_bundle(conn, *, end: str, holding_periods: list[int], cost: float,
+                 days: int = 120, warmup: int = 120, per_market: int = 5,
+                 check_only: bool = False, market: str = "ALL",
+                 ticker: str | None = None, runtime_dir: Path | None = None) -> dict:
+    """Run the existing ten-strategy engine on one stable local read snapshot.
+
+    Holding limits are research scenarios, never SHORT/MEDIUM/LONG policy
+    definitions. A sourced calendar failure is reported separately from the
+    descriptive, biased sample; it cannot certify independent performance.
+    """
+    from app.simulation.research_manifest import KST
+    from app.simulation.research_trade import read_exit_mapping
+    from app.simulation.research_walk_forward import _calendar
+    from app.jev.prospective_incremental_s22 import IncrementalObservationError
+    end_date = date.fromisoformat(end)
+    if end_date >= datetime.now(KST).date():
+        raise ValueError("grouped study requires an already-ended KST date")
+    if not 2 <= len(holding_periods) <= 5 or len(set(holding_periods)) != len(holding_periods) or any(
+        type(n) is not int or not 1 <= n <= 120 for n in holding_periods
+    ):
+        raise ValueError("specify 2..5 distinct research holding limits in 1..120 trading days")
+    if conn.in_transaction or conn.execute("PRAGMA query_only").fetchone()[0] != 1:
+        raise ValueError("grouped study requires a read-only connection outside a transaction")
+    periods = sorted(holding_periods)
+    result = {
+        "contract": "STOCKSCOPE_STRATEGY01_GROUPED_V1",
+        "status": "DATA_INSUFFICIENT",
+        "as_of": end_date.isoformat(),
+        "research_holding_limits": periods,
+        "horizon_intent_policy": "EVALUATION_PENDING",
+        "same_local_read_snapshot": True,
+        "calendar": None, "preflight": None, "scenario_reports": [],
+        "comparisons": [],
+        "horizon_policy_approved": False, "production_decision_approved": False,
+        "network_requests": 0, "db_writes": 0, "policy_activation": False,
+        "limitations": ["EX_POST_COVERAGE_BIASED", "PIT_VINTAGES_UNVERIFIED",
+                        "CORPORATE_ACTION_AND_COST_UNVERIFIED",
+                        "HOLDING_LIMIT_NOT_HORIZON_INTENT",
+                        "TRAILING_EXIT_CAN_EXTEND_CONFIGURED_LIMIT",
+                        "NOT_INDEPENDENT_OOS", "NOT_PORTFOLIO_RETURN"],
+    }
+    args = dict(end=end_date.strftime("%Y%m%d"), days=days, warmup=warmup,
+                per_market=per_market, cost=cost, market=market, ticker=ticker)
+    conn.execute("BEGIN")
+    try:
+        preflight = study(conn, **args, max_hold=periods[0], check_only=True)
+        result["preflight"] = preflight
+        # Missing all four markers is invisible to the older descriptive
+        # study. Reuse the stricter P4 sourced-calendar contract; don't
+        # convert a missing or 'empty' weekday into a confirmed holiday.
+        if preflight.get("window"):
+            start = datetime.strptime(preflight["window"]["warmup_start"], "%Y%m%d").date()
+            try:
+                cal = _calendar(conn, start, end_date)
+                result["calendar"] = {k: v for k, v in cal.items() if k != "days"} | {
+                    "common_session_count": len(cal["days"]),
+                    "through_requested_date": end_date.isoformat(),
+                }
+            except (IncrementalObservationError, sqlite3.Error, ValueError) as exc:
+                result["calendar"] = {"status": "UNAVAILABLE", "reason": type(exc).__name__}
+        if preflight["status"] != "READY_TO_RESEARCH":
+            result["reason"] = preflight["reason"]
+            return result
+        if check_only:
+            result["status"] = "READY_FOR_DESCRIPTIVE_RESEARCH"
+            return result
+        # One copied exit mapping for every arm, not a live policy read for
+        # every strategy or holding limit. Never initialize a production file.
+        from app.simulation.research_manifest import ResearchError
+        try:
+            reference = read_exit_mapping(runtime_dir or ProductionExitPolicyRegistry().runtime_dir)
+        except ResearchError as exc:
+            result["reason"] = exc.code
+            return result
+        result["exit_mapping_hash"] = reference["mapping_hash"]
+        result["exit_mapping_basis"] = reference["basis"]
+        for period in periods:
+            arm = study(conn, **args, max_hold=period, exit_reference=reference)
+            if arm["status"] != "RESEARCH_DESCRIPTIVE_ONLY":
+                result["reason"] = arm["reason"]
+                result["scenario_reports"].append(arm)
+                return result
+            if result["scenario_reports"]:
+                first = result["scenario_reports"][0]
+                if (arm["sample"]["selected"] != first["sample"]["selected"]
+                        or arm["sample"]["evaluated"] != first["sample"]["evaluated"]
+                        or arm["window"] != first["window"]
+                        or arm["exit_mapping_hash"] != first["exit_mapping_hash"]):
+                    result["reason"] = "RESEARCH_ARMS_NOT_COMPARABLE"
+                    return result
+            result["scenario_reports"].append(arm)
+        # No ranking or recommendation: compare like-named strategies with
+        # each arm's closed/censored counts and its own cost-adjusted metrics.
+        for strategy in SUPPORTED_STRATEGIES:
+            comparison = {"strategy": strategy.value, "scenarios": []}
+            for period, arm in zip(periods, result["scenario_reports"]):
+                row = next(r for r in arm["strategy_results"] if r["strategy"] == strategy.value)
+                comparison["scenarios"].append({
+                    "configured_holding_days": period, "status": row["status"],
+                    "signals": row["signals"], "risk_blocked_signals": row["risk_blocked_signals"],
+                    "end_of_data_censored": row["end_of_data_censored"],
+                    "closed_metrics": row["closed_metrics"],
+                    "configured_holding_policies": row["configured_holding_policies"],
+                    "simulated_trades_over_configured_holding_days": row["simulated_trades_over_configured_holding_days"],
+                    "worst_single_stock_engine_mtm_mdd_pct": row["worst_single_stock_engine_mtm_mdd_pct"],
+                })
+            result["comparisons"].append(comparison)
+        result["status"] = "GROUPED_DESCRIPTIVE_ONLY"
+        result["reason"] = "VERIFIED_EFFECT_AND_HORIZON_POLICY_UNAPPROVED"
+        return result
+    finally:
+        conn.rollback()
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Offline read-only STRATEGY-01 existing ten strategies")
-    parser.add_argument("--end", default="2026-10-30", help="YYYY-MM-DD")
+    parser.add_argument("--end", help="YYYY-MM-DD (required for grouped research; legacy default 2026-10-30)")
     parser.add_argument("--days", type=int, default=40)
     parser.add_argument("--warmup", type=int, default=120)
     parser.add_argument("--per-market", type=int, default=2)
     parser.add_argument("--market", choices=("ALL", *MARKETS), default="ALL")
     parser.add_argument("--ticker", default=None)
-    parser.add_argument("--cost-pct", type=float, default=0.3)
+    parser.add_argument("--cost-pct", type=float)
+    parser.add_argument("--market-db", type=Path, default=None)
+    parser.add_argument("--simulation-db", type=Path, default=None,
+                        help="optional independent read-only Prospective inventory (grouped mode)")
+    parser.add_argument("--holding-periods", type=int, nargs="+",
+                        help="2..5 explicit research holding limits, not approved investment horizons")
+    parser.add_argument("--exit-runtime-dir", type=Path, default=None)
     parser.add_argument("--max-holding-days", type=int, default=20)
     parser.add_argument("--check-only", action="store_true")
     args = parser.parse_args()
     try:
-        date.fromisoformat(args.end)
-        with closing(open_readonly(market_db_path())) as conn:
-            report = study(conn, end=args.end.replace("-", ""), days=args.days,
-                           warmup=args.warmup, per_market=args.per_market,
-                           cost=args.cost_pct, max_hold=args.max_holding_days,
-                           check_only=args.check_only, market=args.market, ticker=args.ticker)
+        if args.holding_periods and (args.end is None or args.cost_pct is None):
+            raise ValueError("grouped research requires explicit --end and --cost-pct")
+        if not args.holding_periods and (args.simulation_db is not None or args.exit_runtime_dir is not None):
+            raise ValueError("--simulation-db and --exit-runtime-dir require --holding-periods")
+        cutoff = args.end or "2026-10-30"
+        date.fromisoformat(cutoff)
+        source = args.market_db or market_db_path()
+        with closing(open_readonly(source)) as conn:
+            if args.holding_periods:
+                report = study_bundle(conn, end=cutoff, holding_periods=args.holding_periods,
+                                      days=args.days, warmup=args.warmup, per_market=args.per_market,
+                                      cost=args.cost_pct, check_only=args.check_only,
+                                      market=args.market, ticker=args.ticker,
+                                      runtime_dir=args.exit_runtime_dir)
+            else:
+                report = study(conn, end=cutoff.replace("-", ""), days=args.days,
+                               warmup=args.warmup, per_market=args.per_market,
+                               cost=args.cost_pct if args.cost_pct is not None else 0.3,
+                               max_hold=args.max_holding_days,
+                               check_only=args.check_only, market=args.market, ticker=args.ticker)
+        if args.holding_periods and args.simulation_db is not None:
+            from tools.data.p0_05_prospective_readonly_audit import inspect
+            report["prospective_inventory"] = inspect(args.simulation_db, source, as_of=date.fromisoformat(cutoff))
+            report["prospective_inventory_scope"] = "SEPARATE_READ_ONLY_INVENTORY_NOT_ATOMIC_WITH_RESEARCH"
     except (ValueError, FileNotFoundError, sqlite3.Error) as exc:
         print(json.dumps({"contract": CONTRACT, "status": "UNAVAILABLE",
                           "reason": type(exc).__name__,
@@ -325,7 +474,8 @@ def main() -> int:
                           "network_requests": 0, "db_writes": 0}, ensure_ascii=False, indent=2))
         return 2
     print(json.dumps(report, ensure_ascii=False, indent=2))
-    return 0 if report["status"] in {"READY_TO_RESEARCH", "RESEARCH_DESCRIPTIVE_ONLY"} else 2
+    return 0 if report["status"] in {"READY_TO_RESEARCH", "RESEARCH_DESCRIPTIVE_ONLY",
+                                    "READY_FOR_DESCRIPTIVE_RESEARCH", "GROUPED_DESCRIPTIVE_ONLY"} else 2
 
 
 if __name__ == "__main__":

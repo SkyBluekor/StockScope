@@ -197,7 +197,11 @@ def _closure_conflicts(
         if closure_evidence(day):
             d = day.strftime("%Y%m%d")
             if (c.execute(
-                "SELECT 1 FROM day_status WHERE market=? AND bas_dd=? LIMIT 1",
+                # The store explicitly records checked dates without rows as
+                # 'empty'. On a sourced closure this is consistent evidence,
+                # not a trading-session conflict. Unexpected markers fail closed.
+                "SELECT 1 FROM day_status WHERE market=? AND bas_dd=? "
+                "AND (status IS NULL OR status <> 'empty') LIMIT 1",
                 (market, d),
             ).fetchone() or c.execute(
                 "SELECT 1 FROM stock_daily WHERE market=? AND bas_dd=? LIMIT 1",
