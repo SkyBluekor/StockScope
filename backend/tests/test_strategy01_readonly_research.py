@@ -208,8 +208,13 @@ def test_grouped_research_freezes_sample_and_compares_all_ten_without_writes(tmp
     runtime=tmp_path/"no_policy"
     before=path.read_bytes()
     with open_readonly(path) as conn:
+        blocked=study_bundle(conn,end=extra.isoformat(),holding_periods=[20,5,10],cost=.3,
+                             days=20,warmup=120,per_market=1,runtime_dir=runtime)
+        assert blocked["reason"]=="CALENDAR_UNRESOLVED"
+        assert blocked["scenario_reports"]==[]
         result=study_bundle(conn,end=extra.isoformat(),holding_periods=[20,5,10],cost=.3,
-                            days=20,warmup=120,per_market=1,runtime_dir=runtime)
+                            days=20,warmup=120,per_market=1,runtime_dir=runtime,
+                            allow_unresolved_calendar=True)
         assert not conn.in_transaction
     assert result["status"]=="GROUPED_DESCRIPTIVE_ONLY"
     assert result["research_holding_limits"]==[5,10,20]
@@ -235,3 +240,22 @@ def test_grouped_check_only_preserves_insufficient_data_and_rejects_duplicate_li
         assert result["comparisons"]==[]
         with pytest.raises(ValueError):
             study_bundle(conn,end=iso,holding_periods=[5,5],cost=.3,check_only=True)
+
+
+def test_grouped_research_rejects_wrong_stock_identity_and_one_market_sample(tmp_path):
+    path,end,_=_db(tmp_path,sessions=140)
+    with sqlite3.connect(path) as conn:
+        day,raw=conn.execute("SELECT bas_dd,row_json FROM stock_daily WHERE market='KOSPI' ORDER BY bas_dd LIMIT 1").fetchone()
+        row=json.loads(raw)
+        row["code"]="999999"
+        conn.execute("UPDATE stock_daily SET row_json=? WHERE market='KOSPI' AND bas_dd=?",
+                     (json.dumps(row),day))
+    iso=f"{end[:4]}-{end[4:6]}-{end[6:]}"
+    before=path.read_bytes()
+    with open_readonly(path) as conn:
+        report=study_bundle(conn,end=iso,holding_periods=[5,20],cost=.3,
+                            days=20,warmup=120,per_market=1,check_only=True,
+                            allow_unresolved_calendar=True)
+    assert report["reason"]=="BOTH_MARKETS_NOT_COVERED"
+    assert report["scenario_reports"]==[]
+    assert path.read_bytes()==before

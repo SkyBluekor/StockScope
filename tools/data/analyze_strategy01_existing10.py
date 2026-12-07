@@ -80,6 +80,8 @@ def checked_rows(conn, *, market: str, days: list[str],
             dd = str(row["date"]).replace("-", "")
             if dd != raw_row["bas_dd"]:
                 return None
+            if code and str(row.get("code")) != code:
+                return None
             date.fromisoformat(dd[:4] + "-" + dd[4:6] + "-" + dd[6:])
             keys = ("open", "high", "low", "close", "trade_value") if code else ("close", "change_rate")
             values = {k: float(row[k]) for k in keys}
@@ -313,7 +315,8 @@ def study(conn, *, end: str, days: int = 40, warmup: int = 120,
 def study_bundle(conn, *, end: str, holding_periods: list[int], cost: float,
                  days: int = 120, warmup: int = 120, per_market: int = 5,
                  check_only: bool = False, market: str = "ALL",
-                 ticker: str | None = None, runtime_dir: Path | None = None) -> dict:
+                 ticker: str | None = None, runtime_dir: Path | None = None,
+                 allow_unresolved_calendar: bool = False) -> dict:
     """Run the existing ten-strategy engine on one stable local read snapshot.
 
     Holding limits are research scenarios, never SHORT/MEDIUM/LONG policy
@@ -341,6 +344,7 @@ def study_bundle(conn, *, end: str, holding_periods: list[int], cost: float,
         "research_holding_limits": periods,
         "horizon_intent_policy": "EVALUATION_PENDING",
         "same_local_read_snapshot": True,
+        "allow_unresolved_calendar_for_descriptive_only": allow_unresolved_calendar,
         "calendar": None, "preflight": None, "scenario_reports": [],
         "comparisons": [],
         "horizon_policy_approved": False, "production_decision_approved": False,
@@ -373,6 +377,19 @@ def study_bundle(conn, *, end: str, holding_periods: list[int], cost: float,
         if preflight["status"] != "READY_TO_RESEARCH":
             result["reason"] = preflight["reason"]
             return result
+        if market == "ALL" and {row["market"] for row in preflight["sample"]["selected"]} != set(MARKETS):
+            result["reason"] = "BOTH_MARKETS_NOT_COVERED"
+            return result
+        calendar = result["calendar"] or {}
+        if calendar.get("status") == "UNAVAILABLE":
+            result["reason"] = "CALENDAR_SOURCE_UNAVAILABLE"
+            return result
+        if calendar.get("conflicts") or calendar.get("markets_aligned") is not True:
+            result["reason"] = "CALENDAR_CONFLICT_OR_MARKET_MISALIGNMENT"
+            return result
+        if calendar.get("status") != "CONFIRMED" and not allow_unresolved_calendar:
+            result["reason"] = "CALENDAR_UNRESOLVED"
+            return result
         if check_only:
             result["status"] = "READY_FOR_DESCRIPTIVE_RESEARCH"
             return result
@@ -391,6 +408,9 @@ def study_bundle(conn, *, end: str, holding_periods: list[int], cost: float,
             if arm["status"] != "RESEARCH_DESCRIPTIVE_ONLY":
                 result["reason"] = arm["reason"]
                 result["scenario_reports"].append(arm)
+                return result
+            if market == "ALL" and not arm["sample"]["both_markets_covered"]:
+                result["reason"] = "BOTH_MARKETS_NOT_EVALUATED"
                 return result
             if result["scenario_reports"]:
                 first = result["scenario_reports"][0]
@@ -436,6 +456,10 @@ def main() -> int:
     parser.add_argument("--market-db", type=Path, default=None)
     parser.add_argument("--simulation-db", type=Path, default=None,
                         help="optional independent read-only Prospective inventory (grouped mode)")
+    parser.add_argument("--include-prospective", action="store_true",
+                        help="include existing default local Simulation DB inventory (grouped mode)")
+    parser.add_argument("--allow-unresolved-calendar", action="store_true",
+                        help="descriptive-only exploration of aligned, non-conflicting but unverified weekdays")
     parser.add_argument("--holding-periods", type=int, nargs="+",
                         help="2..5 explicit research holding limits, not approved investment horizons")
     parser.add_argument("--exit-runtime-dir", type=Path, default=None)
@@ -445,8 +469,9 @@ def main() -> int:
     try:
         if args.holding_periods and (args.end is None or args.cost_pct is None):
             raise ValueError("grouped research requires explicit --end and --cost-pct")
-        if not args.holding_periods and (args.simulation_db is not None or args.exit_runtime_dir is not None):
-            raise ValueError("--simulation-db and --exit-runtime-dir require --holding-periods")
+        if not args.holding_periods and (args.simulation_db is not None or args.exit_runtime_dir is not None
+                                        or args.include_prospective or args.allow_unresolved_calendar):
+            raise ValueError("grouped-only arguments require --holding-periods")
         cutoff = args.end or "2026-10-30"
         date.fromisoformat(cutoff)
         source = args.market_db or market_db_path()
@@ -456,16 +481,18 @@ def main() -> int:
                                       days=args.days, warmup=args.warmup, per_market=args.per_market,
                                       cost=args.cost_pct, check_only=args.check_only,
                                       market=args.market, ticker=args.ticker,
-                                      runtime_dir=args.exit_runtime_dir)
+                                      runtime_dir=args.exit_runtime_dir,
+                                      allow_unresolved_calendar=args.allow_unresolved_calendar)
             else:
                 report = study(conn, end=cutoff.replace("-", ""), days=args.days,
                                warmup=args.warmup, per_market=args.per_market,
                                cost=args.cost_pct if args.cost_pct is not None else 0.3,
                                max_hold=args.max_holding_days,
                                check_only=args.check_only, market=args.market, ticker=args.ticker)
-        if args.holding_periods and args.simulation_db is not None:
+        if args.holding_periods and (args.simulation_db is not None or args.include_prospective):
             from tools.data.p0_05_prospective_readonly_audit import inspect
-            report["prospective_inventory"] = inspect(args.simulation_db, source, as_of=date.fromisoformat(cutoff))
+            report["prospective_inventory"] = inspect(args.simulation_db or simulation_db_path(),
+                                                       source, as_of=date.fromisoformat(cutoff))
             report["prospective_inventory_scope"] = "SEPARATE_READ_ONLY_INVENTORY_NOT_ATOMIC_WITH_RESEARCH"
     except (ValueError, FileNotFoundError, sqlite3.Error) as exc:
         print(json.dumps({"contract": CONTRACT, "status": "UNAVAILABLE",
