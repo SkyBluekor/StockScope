@@ -15,6 +15,9 @@ from app.strategy.production_selection_policy import (
 )
 
 
+from app.simulation.selection_policy_management import ManagedSelectionRegistry
+
+
 NOW = "2026-09-28T01:30:00+00:00"
 
 
@@ -613,8 +616,16 @@ def test_s14_non_test_approval_artifact_cannot_bypass_q7_authority(
     assert not registry.policies_dir.exists()
 
 
+def _managed_registry(tmp_path):
+    return ManagedSelectionRegistry(
+        runtime_dir=tmp_path/"selection",
+        change_service=_FakeChangeService(_fake_rows()),
+        allow_test_activation=True, clock=lambda: NOW,
+    )
+
+
 def test_policy_read_uses_one_reference_generation(tmp_path, monkeypatch):
-    registry = _registry(tmp_path, service=_FakeChangeService(_fake_rows()))
+    registry = _managed_registry(tmp_path)
     first = registry.activate_approved_policy(
         approval_artifact_id="approval-1", expected_active_policy_id=None,
     )
@@ -638,8 +649,8 @@ def test_policy_read_uses_one_reference_generation(tmp_path, monkeypatch):
 
 
 def test_activation_and_rollback_share_local_writer_lock(tmp_path):
-    first = _registry(tmp_path, service=_FakeChangeService(_fake_rows()))
-    second = _registry(tmp_path, service=_FakeChangeService(_fake_rows()))
+    first = _managed_registry(tmp_path)
+    second = _managed_registry(tmp_path)
     published = first.activate_approved_policy(
         approval_artifact_id="approval-1", expected_active_policy_id=None,
     )
@@ -670,12 +681,13 @@ def test_local_writer_lock_is_exclusive_across_processes_and_released_on_exit(tm
     import sys
 
     runtime=tmp_path/"selection"
-    registry=ProductionStrategySelectionRegistry(runtime_dir=runtime)
+    registry=ManagedSelectionRegistry(runtime_dir=runtime)
     child_code=(
         "from pathlib import Path\n"
         "import sys\n"
-        "from app.strategy.production_selection_policy import ProductionStrategySelectionRegistry, SelectionPolicyError\n"
-        "r=ProductionStrategySelectionRegistry(runtime_dir=Path(sys.argv[1]))\n"
+        "from app.strategy.production_selection_policy import SelectionPolicyError\n"
+        "from app.simulation.selection_policy_management import ManagedSelectionRegistry\n"
+        "r=ManagedSelectionRegistry(runtime_dir=Path(sys.argv[1]))\n"
         "try:\n"
         "    with r._writer_lock():\n"
         "        print('ACQUIRED')\n"

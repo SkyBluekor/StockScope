@@ -20,8 +20,10 @@ from app.simulation.strategy_governance_query import (
 )
 from app.strategy.production_selection_policy import (
     DEFAULT_RUNTIME_DIR,
-    ProductionStrategySelectionRegistry,
     SelectionPolicyError,
+)
+from app.simulation.selection_policy_management import (
+    ManagedSelectionRegistry as ProductionStrategySelectionRegistry,
 )
 
 

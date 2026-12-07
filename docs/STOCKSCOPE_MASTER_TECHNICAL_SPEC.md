@@ -479,6 +479,9 @@ A의 사용자 인수 대기 중에도 B의 읽기 전용 준비·코드 검토�
 
 ### 11.4 진행 기록 및 변경 관리
 
+**C 기준선 보존 재작업 — 2026-12-07 KST.** 첫 C [ee51461d CI 47752156397](https://github.com/SkyBluekor/StockScope/actions/runs/47752156397)에서 Python 두 환경 각각 3,023 PASS / 3 FAIL, Windows 선택 회귀 1 FAIL(16 PASS): 모두 동결 `production_selection_policy.py` 파일 변경에 따른 production fingerprint 불일치 및 PRODUCTION_BASELINE_STALE가 원인. 연구 기록 무효화나 기준선 재동결로 우회하지 않는다. [B 기준 7e55438e](https://github.com/SkyBluekor/StockScope/commit/7e55438e8c34b7fa415468614399c9d63857669d)의 동결 파일 원본을 그대로 복원하고 신규 `backend/app/simulation/selection_policy_management.py`의 governance 관리 계층으로 OS 쓰기 잠금 및 동일 reference 조회를 이동했다. 기존 Scanner pin/production fingerprint/정책 선택 계산은 변경하지 않는다. 운영 상태 조회는 한 reference의 읽기 전용 사본으로 동결 resolver를 재사용한다. API 활성화/복귀만 공통 관리 계층을 사용하며 잠금 전·내부 기존 승인 검증, expected active ID 및 원자적 게시 유지. 동결 Scanner의 직접 읽기 내부와 이전 도구·복원/동기화 writer를 변경하지 않았으므로 모든 writer나 분산 트랜잭션을 보장한다고 주장하지 않는다. 별도 프로세스/Windows 회귀와 AI 준비 상태 테스트 유지. 최신 CI 미확정. 기존 실제 연구/정책의 승인 및 유료 AI 호출은 여전히 미실행.
+
+
 **B 검증 및 C 묶음 — 2026-12-07 KST.** [7e55438e](https://github.com/SkyBluekor/StockScope/commit/7e55438e8c34b7fa415468614399c9d63857669d) [CI 47751625998](https://github.com/SkyBluekor/StockScope/actions/runs/47751625998) 4/4 PASS; Python 3.11/3.14 각각 3,023 passed, 2 skipped, 1 warning. B 개발 검증 통과, 실제 DB 평가 미수행. 사용자 요청으로 독립 C 개발 병행.
 
 - [ee51461d](https://github.com/SkyBluekor/StockScope/commit/ee51461dbc69e049ebfcd3e34e0bf636baab8f1c) 및 후속 코드: 기존 Production Selection Policy 활성화/복귀 경로에 동일 로컬 OS 배타 잠금 추가. 정책 승인 검증을 잠금 전 및 내부에서 다시 수행, expected active ID 확인 및 기존 원자적 게시 계약 유지. 잠금 경쟁/실패는 명시 409, 읽기는 잠금 파일 생성 없음. 잠금은 Windows byte range/POSIX flock이며 로컬 파일 시스템에 한정; Drive/네트워크/이전 실행 파일 등 비협조 writer 또는 분산 CAS 보장 아님. 잠금 파일은 삭제하지 않고 OS가 프로세스 종료 시 잠금을 해제. 정책 변경/복귀 중 동일 reference generation으로 Scanner pin과 운영 조회를 구성하도록 공통 경로를 재사용. 기존 fallback 및 기준선·원본 version/hash 유지. 실제 정책 승격·복귀는 실행하지 않음. 동일 프로세스 및 별도 프로세스 경쟁/해제, 오래된 expected ID, 상태 일관성 회귀와 Windows 선택 검사를 추가.

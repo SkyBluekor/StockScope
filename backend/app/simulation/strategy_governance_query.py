@@ -16,8 +16,8 @@ from app.simulation.strategy_evidence import (
     StrategyEvidenceService,
 )
 from app.simulation.strategy_governance import STRATEGY_GOVERNANCE_SCHEMA_VERSION
-from app.strategy.production_selection_policy import (
-    ProductionStrategySelectionRegistry,
+from app.simulation.selection_policy_management import (
+    ManagedSelectionRegistry as ProductionStrategySelectionRegistry,
 )
 
 
@@ -270,8 +270,8 @@ class StrategyGovernanceQueryService:
         if self.runtime_dir is not None:
             kwargs["runtime_dir"] = self.runtime_dir
         registry = ProductionStrategySelectionRegistry(**kwargs)
-        # One validated reference generation supplies both the effective
-        # Scanner pin and the displayed active/rollback metadata.
+        # One validated reference generation supplies the effective
+        # policy via the frozen Scanner pin logic and active/rollback metadata.
         pin, resolution, reference, reference_reason = registry.read_policy_state()
         operating = [
             {
