@@ -9,8 +9,8 @@ import pytest
 
 from app.market.session_calendar_s21 import closure_evidence
 from tools.data.analyze_strategy01_existing10 import (
-    ReadOnlyExitRegistry, _summary, checked_rows, coverage_hash_candidates,
-    open_readonly, study, study_bundle, summary_view,
+    ReadOnlyExitRegistry, _summary, _loss_diagnostics, checked_rows, coverage_hash_candidates,
+    open_readonly, study, study_bundle, summary_view, write_json_report,
 )
 
 
@@ -291,7 +291,7 @@ def test_fixed_coverage_hash_cohort_is_disjoint_and_never_uses_returns(tmp_path)
         assert pool==coverage_hash_candidates(conn,"KOSPI",days,20261207)
         args=dict(end=iso,holding_periods=[5,10],cost=.3,days=20,warmup=120,
                   per_market=2,sample_seed=20261207,exclude_legacy_prefix=2)
-        result=study_bundle(conn,**args,runtime_dir=tmp_path/"no-policy")
+        result=study_bundle(conn,**args,runtime_dir=tmp_path/"no-policy",diagnostics=True)
         assert result["status"]=="GROUPED_DESCRIPTIVE_ONLY"
         cohort=result["preflight"]["sample"]
         new_keys={(r["market"],r["code"]) for r in cohort["selected"]}
@@ -301,6 +301,12 @@ def test_fixed_coverage_hash_cohort_is_disjoint_and_never_uses_returns(tmp_path)
         assert all(arm["sample"]["selected"]==cohort["selected"] for arm in result["scenario_reports"])
         assert len(result["comparisons"])==10
         assert result["production_decision_approved"] is False
+        for arm in result["scenario_reports"]:
+            for row in arm["strategy_results"]:
+                diag=row["loss_diagnostics"]
+                assert all(diag["aggregate"][k]==v for k,v in row["closed_metrics"].items())
+                assert sum(x["closed_trades"] for x in diag["by_symbol"])==row["closed_metrics"]["closed_trades"]
+                assert sum(x["censored"] for x in diag["by_symbol"])==row["end_of_data_censored"]
         view=summary_view(result)
         assert view["comparisons"]==result["comparisons"]
         assert view["scenario_reports"][0]["partitions"][0]["by_market"]==result["scenario_reports"][0]["strategy_results"][0]["by_market"]
@@ -312,3 +318,42 @@ def test_fixed_coverage_hash_cohort_is_disjoint_and_never_uses_returns(tmp_path)
             study(conn,end=end,days=20,warmup=120,exclude_legacy_prefix=2)
     assert path.read_bytes()==before
     assert not (tmp_path/"no-policy").exists()
+
+
+def test_loss_diagnostics_reconcile_and_exclude_censored_trades():
+    def trade(net, gross, reason, day):
+        return {"net_return_pct": net, "gross_return_pct": gross, "exit_reason": reason,
+                "holding_days": 2, "entry_date": day, "market_regime": "RANGE",
+                "entry_timing_state": "READY"}
+    rows = [("KOSPI", {"research_symbol": "005930", "risk_blocked_signals": 1,
+                      "trade_history": [trade(2, 2.3, "TARGET_1", "20260601"),
+                                        trade(-4, -3.7, "STOP_GAP", "20260603"),
+                                        trade(-100, -99.7, "END_OF_DATA", "20260605")]}),
+            ("KOSDAQ", {"research_symbol": "171090", "risk_blocked_signals": 0,
+                       "trade_history": [trade(0, .3, "TIME_STOP", "20260601")]})]
+    diag = _loss_diagnostics(rows)
+    agg = diag["aggregate"]
+    assert agg["closed_trades"] == 3
+    assert agg["winning_trades"] == agg["losing_trades"] == agg["flat_trades"] == 1
+    assert agg["mean_win_pct"] == 2 and agg["mean_loss_pct"] == -4
+    assert agg["net_return_sum_pct"] == -2 and agg["mean_cost_drag_pct"] == .3
+    assert {g["group"] for g in diag["groups"]["exit_reason"]} == {"TARGET_1", "STOP_GAP", "TIME_STOP"}
+    for group in diag["groups"].values():
+        assert sum(g["closed_trades"] for g in group) == 3
+        assert sum(g["net_return_sum_pct"] for g in group) == -2
+    assert diag["by_symbol"][0]["censored"] == 1
+    assert len(diag["worst_losing_trades"]) == 1
+    assert diag["worst_losing_trades"][0]["exit_reason"] == "STOP_GAP"
+
+
+def test_research_report_output_utf8_no_overwrite(tmp_path):
+    path = tmp_path / "report.json"
+    payload = {"status": "검증", "db_writes": 0}
+    write_json_report(path, payload)
+    assert json.loads(path.read_text(encoding="utf-8")) == payload
+    with pytest.raises(FileExistsError):
+        write_json_report(path, {"status": "changed"})
+    assert json.loads(path.read_text(encoding="utf-8")) == payload
+    with pytest.raises(ValueError):
+        write_json_report(tmp_path / "market.db", payload)
+    assert not (tmp_path / "market.db").exists()

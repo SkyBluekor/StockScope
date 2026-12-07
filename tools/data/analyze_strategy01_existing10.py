@@ -144,11 +144,72 @@ def _summary(trades: list[dict]) -> dict:
     }
 
 
+def _diagnostic_metrics(trades: list[dict]) -> dict:
+    net = [float(t["net_return_pct"]) for t in trades]
+    gross = [float(t["gross_return_pct"]) for t in trades]
+    wins = [v for v in net if v > 0]
+    losses = [v for v in net if v < 0]
+    return _summary(trades) | {
+        "winning_trades": len(wins),
+        "losing_trades": len(losses),
+        "flat_trades": len(net) - len(wins) - len(losses),
+        "mean_win_pct": round(statistics.fmean(wins), 4) if wins else None,
+        "mean_loss_pct": round(statistics.fmean(losses), 4) if losses else None,
+        "gross_expectancy_pct": round(statistics.fmean(gross), 4) if gross else None,
+        "mean_cost_drag_pct": round(statistics.fmean(gross) - statistics.fmean(net), 4) if net else None,
+        "positive_return_sum_pct": round(math.fsum(wins), 4),
+        "negative_return_sum_pct": round(math.fsum(losses), 4),
+        "net_return_sum_pct": round(math.fsum(net), 4),
+        "worst_trade_pct": min(net) if net else None,
+    }
+
+
+def _loss_diagnostics(records: list[tuple[str, dict]]) -> dict:
+    """Describe executed simulations, not all potential entries or causal effects."""
+    closed = []
+    by_symbol = []
+    for market, row in records:
+        code = row["research_symbol"]
+        trades = [t for t in row["trade_history"] if t["exit_reason"] != "END_OF_DATA"]
+        closed.extend((market, code, t) for t in trades)
+        by_symbol.append({"market": market, "code": code, **_diagnostic_metrics(trades),
+                          "censored": len(row["trade_history"]) - len(trades),
+                          "risk_blocked_signals": int(row["risk_blocked_signals"])})
+    groups = {}
+    for field in ("exit_reason", "market_regime", "entry_timing_state"):
+        buckets = defaultdict(list)
+        for _, _, trade in closed:
+            value = trade.get(field)
+            buckets[str(value) if value is not None and value != "" else "UNKNOWN"].append(trade)
+        groups[field] = [{"group": key, **_diagnostic_metrics(buckets[key])}
+                         for key in sorted(buckets)]
+    worst = sorted(closed, key=lambda x: (float(x[2]["net_return_pct"]), x[0], x[1],
+                                         str(x[2]["entry_date"])))[:10]
+    fields = ("signal_date", "entry_date", "exit_date", "entry_price", "exit_price",
+              "stop_price", "target1_price", "exit_reason", "gross_return_pct",
+              "net_return_pct", "market_regime", "entry_timing_state", "strategy_score")
+    return {
+        "contract": "STRATEGY01_EXECUTED_TRADE_DIAGNOSTICS_V1",
+        "scope": "CLOSED_SIMULATED_TRADES_ONLY",
+        "aggregate": _diagnostic_metrics([t for _, _, t in closed]),
+        "groups": groups,
+        "by_symbol": by_symbol,
+        "worst_losing_trades": [
+            {"market": m, "code": c, **{k: t.get(k) for k in fields}}
+            for m, c, t in worst if float(t["net_return_pct"]) < 0
+        ],
+        "limitations": ["SUM_IS_UNWEIGHTED_NOT_PORTFOLIO_RETURN",
+                        "OBSERVATIONAL_GROUPS_NOT_CAUSAL_EFFECTS",
+                        "BLOCKED_AND_CENSORED_TRADES_EXCLUDED",
+                        "CORPORATE_ACTIONS_AND_PIT_UNVERIFIED"],
+    }
+
+
 def study(conn, *, end: str, days: int = 40, warmup: int = 120,
           per_market: int = 2, cost: float = 0.3, max_hold: int = 20,
           check_only: bool = False, market: str = "ALL", ticker: str | None = None,
           exit_reference: dict | None = None, sample_seed: int | None = None,
-          exclude_legacy_prefix: int = 0) -> dict:
+          exclude_legacy_prefix: int = 0, diagnostics: bool = False) -> dict:
     if not 20 <= days <= 240 or not 120 <= warmup <= 300 or not 1 <= per_market <= 10:
         raise ValueError("days=20..240, warmup=120..300, per-market=1..10")
     if not 1 <= max_hold <= 120 or not math.isfinite(cost) or not 0 <= cost <= 5:
@@ -307,6 +368,8 @@ def study(conn, *, end: str, days: int = 40, warmup: int = 120,
                 strategy=strategy, snapshots=snapshots,
                 stock_rows=item["stock"], config=cfg, include_trade_history=True,
             )
+            if diagnostics:
+                row = {**row, "research_symbol": item["code"]}
             by_strategy[strategy.value].append((item["market"], row))
     result["sample"]["evaluated"] = evaluated
     result["sample"]["markets_evaluated"] = sorted({x["market"] for x in evaluated})
@@ -361,6 +424,8 @@ def study(conn, *, end: str, days: int = 40, warmup: int = 120,
                 "status": "DESCRIPTIVE_NOT_OOS",
             },
         })
+        if diagnostics:
+            output[-1]["loss_diagnostics"] = _loss_diagnostics(records)
     result["status"] = "RESEARCH_DESCRIPTIVE_ONLY"
     result["reason"] = "PIT_AND_INDEPENDENT_OUT_OF_SAMPLE_UNVERIFIED"
     result["strategy_results"] = output
@@ -379,7 +444,7 @@ def study_bundle(conn, *, end: str, holding_periods: list[int], cost: float,
                  check_only: bool = False, market: str = "ALL",
                  ticker: str | None = None, runtime_dir: Path | None = None,
                  allow_unresolved_calendar: bool = False, sample_seed: int | None = None,
-                 exclude_legacy_prefix: int = 0) -> dict:
+                 exclude_legacy_prefix: int = 0, diagnostics: bool = False) -> dict:
     """Run the existing ten-strategy engine on one stable local read snapshot.
 
     Holding limits are research scenarios, never SHORT/MEDIUM/LONG policy
@@ -420,7 +485,8 @@ def study_bundle(conn, *, end: str, holding_periods: list[int], cost: float,
     }
     args = dict(end=end_date.strftime("%Y%m%d"), days=days, warmup=warmup,
                 per_market=per_market, cost=cost, market=market, ticker=ticker,
-                sample_seed=sample_seed, exclude_legacy_prefix=exclude_legacy_prefix)
+                sample_seed=sample_seed, exclude_legacy_prefix=exclude_legacy_prefix,
+                diagnostics=diagnostics)
     conn.execute("BEGIN")
     try:
         preflight = study(conn, **args, max_hold=periods[0], check_only=True)
@@ -533,6 +599,15 @@ def summary_view(report: dict) -> dict:
     return compact
 
 
+def write_json_report(path: Path, report: dict) -> None:
+    """Explicit, exclusive creation of a UTF-8 research report, never a DB."""
+    if path.suffix.lower() != ".json":
+        raise ValueError("output must be a new .json file")
+    payload = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False)
+    with path.open("x", encoding="utf-8", newline="\n") as out:
+        out.write(payload + "\n")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Offline read-only STRATEGY-01 existing ten strategies")
     parser.add_argument("--end", help="YYYY-MM-DD (required for grouped research; legacy default 2026-10-30)")
@@ -560,14 +635,20 @@ def main() -> int:
                         help="exclude the first N valid legacy selections per market (requires sample-seed)")
     parser.add_argument("--summary-only", action="store_true",
                         help="compact grouped JSON without duplicated detailed arm reports")
+    parser.add_argument("--diagnostics", action="store_true",
+                        help="include loss attribution and closed-trade diagnostics (full grouped JSON)")
+    parser.add_argument("--output", type=Path,
+                        help="write a new UTF-8 .json report without overwriting an existing file")
     args = parser.parse_args()
     try:
+        if args.diagnostics and (args.summary_only or args.check_only):
+            raise ValueError("diagnostics requires a full grouped evaluation")
         if args.holding_periods and (args.end is None or args.cost_pct is None):
             raise ValueError("grouped research requires explicit --end and --cost-pct")
         if not args.holding_periods and (args.simulation_db is not None or args.exit_runtime_dir is not None
                                         or args.include_prospective or args.allow_unresolved_calendar
                                         or args.sample_seed is not None or args.exclude_legacy_prefix
-                                        or args.summary_only):
+                                        or args.summary_only or args.diagnostics):
             raise ValueError("grouped-only arguments require --holding-periods")
         cutoff = args.end or "2026-10-30"
         date.fromisoformat(cutoff)
@@ -581,7 +662,8 @@ def main() -> int:
                                       runtime_dir=args.exit_runtime_dir,
                                       allow_unresolved_calendar=args.allow_unresolved_calendar,
                                       sample_seed=args.sample_seed,
-                                      exclude_legacy_prefix=args.exclude_legacy_prefix)
+                                      exclude_legacy_prefix=args.exclude_legacy_prefix,
+                                      diagnostics=args.diagnostics)
             else:
                 report = study(conn, end=cutoff.replace("-", ""), days=args.days,
                                warmup=args.warmup, per_market=args.per_market,
@@ -599,9 +681,20 @@ def main() -> int:
                           "detail": str(exc) if isinstance(exc, ValueError) else None,
                           "network_requests": 0, "db_writes": 0}, ensure_ascii=False, indent=2))
         return 2
-    print(json.dumps(summary_view(report) if args.summary_only else report,
-                     ensure_ascii=False, indent=None if args.summary_only else 2,
-                     separators=(",", ":") if args.summary_only else None))
+    view = summary_view(report) if args.summary_only else report
+    if args.output:
+        try:
+            write_json_report(args.output, view)
+        except (OSError, ValueError) as exc:
+            print(json.dumps({"status": "REPORT_OUTPUT_FAILED", "reason": type(exc).__name__,
+                              "research_status": report["status"]}, ensure_ascii=False))
+            return 2
+        print(json.dumps({"status": report["status"], "report_saved": True,
+                          "output": str(args.output), "db_writes": report["db_writes"]},
+                         ensure_ascii=False))
+    else:
+        print(json.dumps(view, ensure_ascii=False, indent=None if args.summary_only else 2,
+                         separators=(",", ":") if args.summary_only else None))
     return 0 if report["status"] in {"READY_TO_RESEARCH", "RESEARCH_DESCRIPTIVE_ONLY",
                                     "READY_FOR_DESCRIPTIVE_RESEARCH", "GROUPED_DESCRIPTIVE_ONLY"} else 2
 
