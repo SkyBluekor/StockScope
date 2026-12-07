@@ -6,6 +6,7 @@ This output is retrospective evidence, not a production or horizon decision.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import sqlite3
@@ -109,6 +110,26 @@ def candidates(conn, market: str, days: list[str], limit: int) -> list[str]:
     return [str(r["stock_code"]) for r in rows]
 
 
+def coverage_hash_candidates(conn, market: str, days: list[str], seed: int) -> list[str]:
+    """Deterministic outcome-blind ordering of the whole complete-coverage pool.
+
+    Coverage is still measured ex post: this is not a PIT universe, a random
+    market sample, or an independent temporal holdout.
+    """
+    placeholders = ",".join("?" for _ in days)
+    rows = conn.execute(
+        f"""SELECT stock_code FROM stock_daily
+            WHERE market=? AND bas_dd IN ({placeholders})
+            GROUP BY stock_code HAVING COUNT(*)=?""",
+        [market, *days, len(days)],
+    ).fetchall()
+    codes = [str(row["stock_code"]) for row in rows]
+    return sorted(codes, key=lambda code: (
+        hashlib.sha256(f"STRATEGY01_COVERAGE_HASH_V1|{seed}|{market}|{code}".encode("utf-8")).hexdigest(),
+        code,
+    ))
+
+
 def _summary(trades: list[dict]) -> dict:
     returns = [float(t["net_return_pct"]) for t in trades]
     winners = [x for x in returns if x > 0]
@@ -126,13 +147,19 @@ def _summary(trades: list[dict]) -> dict:
 def study(conn, *, end: str, days: int = 40, warmup: int = 120,
           per_market: int = 2, cost: float = 0.3, max_hold: int = 20,
           check_only: bool = False, market: str = "ALL", ticker: str | None = None,
-          exit_reference: dict | None = None) -> dict:
+          exit_reference: dict | None = None, sample_seed: int | None = None,
+          exclude_legacy_prefix: int = 0) -> dict:
     if not 20 <= days <= 240 or not 120 <= warmup <= 300 or not 1 <= per_market <= 10:
         raise ValueError("days=20..240, warmup=120..300, per-market=1..10")
     if not 1 <= max_hold <= 120 or not math.isfinite(cost) or not 0 <= cost <= 5:
         raise ValueError("max-holding-days=1..120, cost-pct=0..5")
     if ticker and (market == "ALL" or len(ticker) != 6 or not ticker.isdecimal()):
         raise ValueError("--ticker requires one market and six numeric digits")
+    if sample_seed is not None and (type(sample_seed) is not int or not 0 <= sample_seed <= 2**32-1 or ticker):
+        raise ValueError("sample-seed=0..4294967295, not compatible with --ticker")
+    if (type(exclude_legacy_prefix) is not int or not 0 <= exclude_legacy_prefix <= 10
+            or (exclude_legacy_prefix and sample_seed is None)):
+        raise ValueError("exclude-legacy-prefix=0..10 requires a fixed sample seed")
     common = common_sessions(conn, end, days + warmup)
     result = {
         "contract": CONTRACT, "status": "DATA_INSUFFICIENT", "reason": None,
@@ -141,7 +168,8 @@ def study(conn, *, end: str, days: int = 40, warmup: int = 120,
         "assumptions": {"warmup_sessions": warmup, "evaluation_sessions": days,
                         "round_trip_cost_pct_assumed": cost,
                         "max_holding_days_research_only": max_hold,
-                        "candidate_selection": "EX_POST_COVERAGE_BIASED",
+                        "candidate_selection": ("EX_POST_COVERAGE_HASH_V1" if sample_seed is not None
+                                                else "EX_POST_COVERAGE_BIASED"),
                         "entry": "NEXT_TRADING_DAY_OPEN",
                         "same_day_stop_target": "STOP_FIRST_CONSERVATIVE",
                         "source_asof": "KRX_EOD_DATE_ONLY_NOT_PIT_VERIFIED"},
@@ -183,12 +211,31 @@ def study(conn, *, end: str, days: int = 40, warmup: int = 120,
         return result
     selected = []
     excluded = []
-    for m in MARKETS if market == "ALL" else (market,):
+    sampling = {}
+    requested_markets = MARKETS if market == "ALL" else (market,)
+    for m in requested_markets:
         index = checked_rows(conn, market=m, days=common)
         if index is None:
             excluded.append({"market": m, "reason": "INDEX_INCOMPLETE"})
             continue
-        pool = [ticker] if ticker else candidates(conn, m, common, per_market)
+        if sample_seed is None:
+            pool = [ticker] if ticker else candidates(conn, m, common, per_market)
+        else:
+            legacy = []
+            if exclude_legacy_prefix:
+                # Match the original selection contract, including invalid-row
+                # exclusions, instead of assuming the first N codes were used.
+                for code in candidates(conn, m, common, exclude_legacy_prefix):
+                    if checked_rows(conn, market=m, days=common, code=code) is not None:
+                        legacy.append(code)
+                        if len(legacy) == exclude_legacy_prefix:
+                            break
+            pool = coverage_hash_candidates(conn, m, common, sample_seed)
+            legacy_set = set(legacy)
+            sampling[m] = {"complete_coverage_pool_count": len(pool),
+                           "excluded_legacy_codes": legacy,
+                           "requested_count": per_market}
+            pool = [code for code in pool if code not in legacy_set]
         for code in pool:
             if sum(x["market"] == m for x in selected) >= per_market:
                 break
@@ -201,6 +248,18 @@ def study(conn, *, end: str, days: int = 40, warmup: int = 120,
         "selected": [{"market": x["market"], "code": x["code"]} for x in selected],
         "exclusions": excluded[:20], "selection_is_population_representative": False,
     }
+    if sample_seed is not None:
+        result["sample"]["sampling"] = {
+            "method": "SHA256_COMPLETE_COVERAGE_V1", "seed": sample_seed,
+            "exclude_legacy_prefix": exclude_legacy_prefix,
+            "markets": sampling, "independent_temporal_holdout": False,
+        }
+        if any(m not in sampling or
+               len(sampling[m]["excluded_legacy_codes"]) != exclude_legacy_prefix or
+               sum(x["market"] == m for x in selected) != per_market
+               for m in requested_markets):
+            result["reason"] = "HASHED_COHORT_SHORTFALL"
+            return result
     if not selected:
         result["reason"] = "NO_COMPLETE_SYMBOL_SAMPLE"
         return result
@@ -253,6 +312,9 @@ def study(conn, *, end: str, days: int = 40, warmup: int = 120,
     result["sample"]["markets_evaluated"] = sorted({x["market"] for x in evaluated})
     result["sample"]["both_markets_covered"] = {x["market"] for x in evaluated} == set(MARKETS)
     result["sample"]["exclusions"] = excluded[:20]
+    if sample_seed is not None and len(evaluated) != len(selected):
+        result["reason"] = "HASHED_COHORT_EVALUATION_INCOMPLETE"
+        return result
     if not evaluated:
         result["reason"] = "NO_EVALUABLE_STOCK"
         return result
@@ -316,7 +378,8 @@ def study_bundle(conn, *, end: str, holding_periods: list[int], cost: float,
                  days: int = 120, warmup: int = 120, per_market: int = 5,
                  check_only: bool = False, market: str = "ALL",
                  ticker: str | None = None, runtime_dir: Path | None = None,
-                 allow_unresolved_calendar: bool = False) -> dict:
+                 allow_unresolved_calendar: bool = False, sample_seed: int | None = None,
+                 exclude_legacy_prefix: int = 0) -> dict:
     """Run the existing ten-strategy engine on one stable local read snapshot.
 
     Holding limits are research scenarios, never SHORT/MEDIUM/LONG policy
@@ -356,7 +419,8 @@ def study_bundle(conn, *, end: str, holding_periods: list[int], cost: float,
                         "NOT_INDEPENDENT_OOS", "NOT_PORTFOLIO_RETURN"],
     }
     args = dict(end=end_date.strftime("%Y%m%d"), days=days, warmup=warmup,
-                per_market=per_market, cost=cost, market=market, ticker=ticker)
+                per_market=per_market, cost=cost, market=market, ticker=ticker,
+                sample_seed=sample_seed, exclude_legacy_prefix=exclude_legacy_prefix)
     conn.execute("BEGIN")
     try:
         preflight = study(conn, **args, max_hold=periods[0], check_only=True)
@@ -412,6 +476,9 @@ def study_bundle(conn, *, end: str, holding_periods: list[int], cost: float,
             if market == "ALL" and not arm["sample"]["both_markets_covered"]:
                 result["reason"] = "BOTH_MARKETS_NOT_EVALUATED"
                 return result
+            if arm["sample"]["selected"] != preflight["sample"]["selected"]:
+                result["reason"] = "RESEARCH_ARMS_NOT_COMPARABLE"
+                return result
             if result["scenario_reports"]:
                 first = result["scenario_reports"][0]
                 if (arm["sample"]["selected"] != first["sample"]["selected"]
@@ -444,6 +511,28 @@ def study_bundle(conn, *, end: str, holding_periods: list[int], cost: float,
         conn.rollback()
 
 
+def summary_view(report: dict) -> dict:
+    """Omit duplicated detailed arm reports from the optional console view.
+
+    Keep preflight, cohort identity, calendar, comparisons, failure reasons,
+    prospective inventory and the market/time partitions needed for review.
+    """
+    compact = dict(report)
+    compact["output_view"] = "SUMMARY_V1"
+    if "scenario_reports" in report:
+        compact["scenario_reports"] = [
+            {k: arm[k] for k in ("status", "reason", "sample", "window") if k in arm}
+            | {"configured_holding_days": arm.get("assumptions", {}).get("max_holding_days_research_only"),
+               "partitions": [
+                   {"strategy": row["strategy"], "by_market": row["by_market"],
+                    "temporal_split": row["temporal_split"]}
+                   for row in arm.get("strategy_results", [])
+               ]}
+            for arm in report["scenario_reports"]
+        ]
+    return compact
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Offline read-only STRATEGY-01 existing ten strategies")
     parser.add_argument("--end", help="YYYY-MM-DD (required for grouped research; legacy default 2026-10-30)")
@@ -465,12 +554,20 @@ def main() -> int:
     parser.add_argument("--exit-runtime-dir", type=Path, default=None)
     parser.add_argument("--max-holding-days", type=int, default=20)
     parser.add_argument("--check-only", action="store_true")
+    parser.add_argument("--sample-seed", type=int,
+                        help="fixed hash order of the full complete-coverage pool (grouped mode)")
+    parser.add_argument("--exclude-legacy-prefix", type=int, default=0,
+                        help="exclude the first N valid legacy selections per market (requires sample-seed)")
+    parser.add_argument("--summary-only", action="store_true",
+                        help="compact grouped JSON without duplicated detailed arm reports")
     args = parser.parse_args()
     try:
         if args.holding_periods and (args.end is None or args.cost_pct is None):
             raise ValueError("grouped research requires explicit --end and --cost-pct")
         if not args.holding_periods and (args.simulation_db is not None or args.exit_runtime_dir is not None
-                                        or args.include_prospective or args.allow_unresolved_calendar):
+                                        or args.include_prospective or args.allow_unresolved_calendar
+                                        or args.sample_seed is not None or args.exclude_legacy_prefix
+                                        or args.summary_only):
             raise ValueError("grouped-only arguments require --holding-periods")
         cutoff = args.end or "2026-10-30"
         date.fromisoformat(cutoff)
@@ -482,7 +579,9 @@ def main() -> int:
                                       cost=args.cost_pct, check_only=args.check_only,
                                       market=args.market, ticker=args.ticker,
                                       runtime_dir=args.exit_runtime_dir,
-                                      allow_unresolved_calendar=args.allow_unresolved_calendar)
+                                      allow_unresolved_calendar=args.allow_unresolved_calendar,
+                                      sample_seed=args.sample_seed,
+                                      exclude_legacy_prefix=args.exclude_legacy_prefix)
             else:
                 report = study(conn, end=cutoff.replace("-", ""), days=args.days,
                                warmup=args.warmup, per_market=args.per_market,
@@ -500,7 +599,9 @@ def main() -> int:
                           "detail": str(exc) if isinstance(exc, ValueError) else None,
                           "network_requests": 0, "db_writes": 0}, ensure_ascii=False, indent=2))
         return 2
-    print(json.dumps(report, ensure_ascii=False, indent=2))
+    print(json.dumps(summary_view(report) if args.summary_only else report,
+                     ensure_ascii=False, indent=None if args.summary_only else 2,
+                     separators=(",", ":") if args.summary_only else None))
     return 0 if report["status"] in {"READY_TO_RESEARCH", "RESEARCH_DESCRIPTIVE_ONLY",
                                     "READY_FOR_DESCRIPTIVE_RESEARCH", "GROUPED_DESCRIPTIVE_ONLY"} else 2
 

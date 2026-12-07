@@ -9,7 +9,8 @@ import pytest
 
 from app.market.session_calendar_s21 import closure_evidence
 from tools.data.analyze_strategy01_existing10 import (
-    ReadOnlyExitRegistry, _summary, checked_rows, open_readonly, study, study_bundle,
+    ReadOnlyExitRegistry, _summary, checked_rows, coverage_hash_candidates,
+    open_readonly, study, study_bundle, summary_view,
 )
 
 
@@ -260,3 +261,54 @@ def test_grouped_research_rejects_wrong_stock_identity_and_one_market_sample(tmp
     assert report["reason"]=="BOTH_MARKETS_NOT_COVERED"
     assert report["scenario_reports"]==[]
     assert path.read_bytes()==before
+
+
+def test_fixed_coverage_hash_cohort_is_disjoint_and_never_uses_returns(tmp_path):
+    path,end,days=_db(tmp_path,sessions=140)
+    with sqlite3.connect(path) as con:
+        for market,name,original in (("KOSPI","코스피","005930"),("KOSDAQ","코스닥","171090")):
+            for day,raw in con.execute("SELECT bas_dd,row_json FROM main_index_daily WHERE market=?",(market,)).fetchall():
+                row=json.loads(raw)
+                row["name"]=name
+                con.execute("UPDATE main_index_daily SET row_json=? WHERE market=? AND bas_dd=?",
+                            (json.dumps(row),market,day))
+            rows=con.execute("SELECT bas_dd,row_json FROM stock_daily WHERE market=? AND stock_code=?",
+                             (market,original)).fetchall()
+            for code in ("000100","000101","000102","000103"):
+                for day,raw in rows:
+                    row=json.loads(raw)
+                    row["code"]=code
+                    con.execute("INSERT INTO stock_daily VALUES(?,?,?,?)",(market,day,code,json.dumps(row)))
+            # An incomplete symbol cannot enter the complete-coverage pool.
+            con.execute("INSERT INTO stock_daily VALUES(?,?,?,?)",(market,days[-1],"000001","{}"))
+    before=path.read_bytes()
+    iso=f"{end[:4]}-{end[4:6]}-{end[6:]}"
+    with open_readonly(path) as conn:
+        old=study(conn,end=end,days=20,warmup=120,per_market=2,check_only=True)
+        old_keys={(r["market"],r["code"]) for r in old["sample"]["selected"]}
+        pool=coverage_hash_candidates(conn,"KOSPI",days,20261207)
+        assert len(pool)==5 and "000001" not in pool
+        assert pool==coverage_hash_candidates(conn,"KOSPI",days,20261207)
+        args=dict(end=iso,holding_periods=[5,10],cost=.3,days=20,warmup=120,
+                  per_market=2,sample_seed=20261207,exclude_legacy_prefix=2)
+        result=study_bundle(conn,**args,runtime_dir=tmp_path/"no-policy")
+        assert result["status"]=="GROUPED_DESCRIPTIVE_ONLY"
+        cohort=result["preflight"]["sample"]
+        new_keys={(r["market"],r["code"]) for r in cohort["selected"]}
+        assert len(new_keys)==4 and new_keys.isdisjoint(old_keys)
+        assert cohort["sampling"]["markets"]["KOSPI"]["complete_coverage_pool_count"]==5
+        assert cohort["sampling"]["independent_temporal_holdout"] is False
+        assert all(arm["sample"]["selected"]==cohort["selected"] for arm in result["scenario_reports"])
+        assert len(result["comparisons"])==10
+        assert result["production_decision_approved"] is False
+        view=summary_view(result)
+        assert view["comparisons"]==result["comparisons"]
+        assert view["scenario_reports"][0]["partitions"][0]["by_market"]==result["scenario_reports"][0]["strategy_results"][0]["by_market"]
+        assert "strategy_results" not in view["scenario_reports"][0]
+        short=study_bundle(conn,**(args|{"per_market":4}),check_only=True)
+        assert short["reason"]=="HASHED_COHORT_SHORTFALL"
+        assert short["comparisons"]==[]
+        with pytest.raises(ValueError):
+            study(conn,end=end,days=20,warmup=120,exclude_legacy_prefix=2)
+    assert path.read_bytes()==before
+    assert not (tmp_path/"no-policy").exists()
