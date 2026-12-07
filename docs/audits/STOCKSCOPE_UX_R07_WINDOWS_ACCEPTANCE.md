@@ -1,6 +1,28 @@
 # UX-R07 — 최종 Windows 인수 체크리스트
 
-상태: 인수 준비 문서. R06 최종 통합 CI/시각 증거 완료 후 단일 후보 커밋을 고정한다. **이 문서의 작성 자체는 R07 PASS가 아니다.** 사용자는 개발 측 검증이 끝난 뒤 한 번에 실제 PC에서 점검하기로 했다. 아직 사용자 PC·운영 DB·브라우저 확대·판단 시간은 확인되지 않았다.
+**2026-12-07 KST 상태: R01~R06 개발 게이트 통과, R07 개발 측 통합 검증 완료, 사용자 Windows 일괄 인수 대기.** 사용자 실제 운영 자료·브라우저 확대·판단 시간은 미검증이며 R07 전체 PASS는 아직 아니다.
+
+## 개발 측 검증 완료 및 후보 고정
+
+인수 코드 후보: [`00671fd25ba579760e26c8adef823faa3b6fb5c9`](https://github.com/SkyBluekor/StockScope/commit/00671fd25ba579760e26c8adef823faa3b6fb5c9) (PR #170 Draft, main 병합 없음). 아래 결과는 이 SHA의 [CI 47650492351](https://github.com/SkyBluekor/StockScope/actions/runs/47650492351)에 한한다. 후속 인수 기록 문서 커밋은 코드 후보를 바꾸지 않는다.
+
+| 검사 | 결과 |
+|---|---|
+| Backend Python 3.11 | 3,017 passed, 2 skipped, 1 warning |
+| Backend Python 3.14 | 3,017 passed, 2 skipped, 1 warning |
+| Frontend Node 22 | 단위/계약 128/128 (15 suites), build 성공 |
+| P003 실제 앱 격리 Chromium | 30/30 |
+| P004 격리 Chromium | 9/9 |
+| Fresh Clone / Windows | 성공(자동화된 별도 Windows runner, 사용자 PC 아님) |
+| CI 전체 | 4/4 PASS |
+
+### 최종 캡처 대조
+
+- [P003 artifact 15988226598](https://github.com/SkyBluekor/StockScope/actions/runs/47650492351/artifacts/15988226598): PNG 149장. [P004 artifact 15987599850](https://github.com/SkyBluekor/StockScope/actions/runs/47650492351/artifacts/15987599850): PNG 14장. 총 163장.
+- R06 38장 전부 직접 검토(운영/구간/상태 각 12장 접촉 시트 및 달력 충돌·작업 미확인 모바일 원본 2장). 구간 768/390px의 2열 3행, 운영 잠금/정책 우선 표시, 시장일 불일치, 마지막 확인 수치 60/100 및 기존 작업 확인 경로 정상. 초기 25/100으로 되돌아가는 현상 없음.
+- 이전 단계/공통 PNG 125장 중 118장은 기존 보관 artifact의 같은 이름 PNG와 SHA-256 일치: R02 시장 12, R03 Scanner 12/과거 근거 8, R04 분석/과거 성과/보조 27, R05 추적 12/보유 25/Feedback 12/전향 1/VAL.2 1, UX07 공통 8. 기존 단계별 시각 검토 기록을 재사용하며 현재 시장/Scanner 접촉 시트도 추가 직접 확인. 기준 보관 artifact: 15940362820, 15960262604, 15978874518, 15979547269, 15978757581.
+- 달라진 7장(UX07 설정 창 6장 및 저장 추적 목록 1장)은 모두 직접 재검토. 신규 가로 잘림/겹침 또는 상태 의미 훼손을 발견하지 않음. 화면 캡처는 합성 자료의 대표 스크롤 위치, 정적 증거이며 모든 실제 데이터/확대/대비/반응 속도 검증으로 확대하지 않음.
+- 결과: 개발 측 코드/CI/캡처 게이트 충족. 새로운 기능 범위 확장이나 미관만을 위한 반복 수정은 하지 않는다. 최종 인수는 아래 실제 PC U1~U8과 확대/시간 측정으로 판단한다.
 
 ## 1. 인수 후보 확정 및 안전 경계
 
@@ -35,7 +57,7 @@
 
 | 항목 | 실제 확인값 |
 |---|---|
-| 후보 commit SHA / CI run | 미확정 |
+| 후보 commit SHA / CI run | `00671fd25ba579760e26c8adef823faa3b6fb5c9` / 47650492351 |
 | Windows / 브라우저 / 해상도 / 배율 / 테마 | 미확인 |
 | 원본 보존·격리 여부 / 복구 점검 | 미확인 |
 | U1~U8 통과·실패·HOLD | 미수행 |
