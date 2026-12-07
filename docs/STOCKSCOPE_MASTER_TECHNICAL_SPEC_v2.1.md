@@ -611,6 +611,14 @@ LG생활건강      6/6     [원 상태] │ 조건 6/6        종가 244,000원
 - 사용자 요청: R07 개발 측 검증까지 진행 후 실제 사용자 Windows 점검을 한 번에 수행. [R07 일괄 인수 체크리스트](audits/STOCKSCOPE_UX_R07_WINDOWS_ACCEPTANCE.md) ([855221f9](https://github.com/SkyBluekor/StockScope/commit/855221f919ba6b2c6df6519e0f866ee6f7f1c233)) 작성. U1~U8 대표 동선, 후보 SHA 및 CI 고정, 백업/복원 안전 경계, 실제 확대·3/10/30초 및 PASS/HOLD 기록. 인수 준비 문서이며 아직 R07 실행 또는 PASS 아님.
 - 다음: 최신 CI 4/4 및 구간 압축/작업 미확인 캡처 검토로 R06 게이트 판정. 통과 이후 R07 통합 자동·시각 검증과 단일 후보 SHA 확정 후 사용자 일괄 점검. R07의 실제 Windows 운영 자료·125/150%·판단 시간 미확정 유지. PR #170 Draft, API/DB/전략 계산·운영 정책 미변경.
 
+##### UX-R06 개발 게이트 통과 / UX-R07 개발 측 통합 검증 완료·사용자 인수 대기 — 2026-12-07 KST
+
+- 인수 후보 코드 [00671fd2](https://github.com/SkyBluekor/StockScope/commit/00671fd25ba579760e26c8adef823faa3b6fb5c9), [CI 47650492351](https://github.com/SkyBluekor/StockScope/actions/runs/47650492351) 4/4 성공. Python 3.11·3.14 각각 3,017 passed / 2 skipped / 1 warning, Frontend Node 22 15개 suite 128/128 및 배포 build 성공, P003 실제 앱 격리 30/30, P004 격리 9/9. Fresh Clone / Windows 성공(원격 runner, 실제 사용자 PC 아님).
+- [P003 artifact 15988226598](https://github.com/SkyBluekor/StockScope/actions/runs/47650492351/artifacts/15988226598) 149 PNG + [P004 artifact 15987599850](https://github.com/SkyBluekor/StockScope/actions/runs/47650492351/artifacts/15987599850) 14 PNG = 163. R06 38장(운영/구간/상태 각 12장 및 달력 충돌·작업 미확인 원본 2장) 전부 직접 확인. 순차 구간 좁은 2열 배치, 운영 정책 및 승인 잠금, 연결 실패 시 마지막 확인 수치 60/100 보존과 종료 미확인 표시·상태 확인 경로 확인. R06 개발 게이트 PASS.
+- R07 통합 개발 검증: 나머지 PNG 125장 중 118장은 같은 파일명 기존 보관본과 SHA-256 일치(단계별 이전 시각 검토 및 현재 시장/Scanner 시트 재확인). 나머지 7장(공통 설정 창 6, 추적 저장 목록 1)은 직접 재검토. 화면별 대표 캡처 범위에서 신규 핵심 잘림/겹침/상태 오인을 발견하지 않음. 전체 163장 중 45장은 이번 최종 시각 검토(추가 확인한 시장/Scanner 시트는 중복 집계하지 않음), 118장 동일성 대조. 실제 사용자의 데이터·배율·판단 시간을 측정한 것은 아님.
+- [R07 일괄 인수 체크리스트](audits/STOCKSCOPE_UX_R07_WINDOWS_ACCEPTANCE.md) 갱신 [594aebbc](https://github.com/SkyBluekor/StockScope/commit/594aebbc2217cf637cec18b7d1125e67d3900519): 동일 후보 SHA·CI 근거 및 사용자 U1~U8, 125/150% 확대, 3/10/30초 측정, 원본 보존 및 HOLD 기준. 사용자가 요청한 일괄 점검 방식에 따라 개발 측 추가 기능 작업을 종료하고 실제 Windows 인수를 한 번 수행한다.
+- 최종 상태: R01~R06 개발 완료, R07 개발 측 통합 검증 완료 / 사용자 인수 대기. R07 전체 PASS 및 PR 병합·배포 승인은 아직 아님. 후속 커밋은 증거 기록 문서만 변경, 인수 코드는 00671fd2로 고정. 실제 사용자 인수에서 문제 발견 시 해당 재현 범위만 수정하고 후보·검증 증거를 다시 고정. 기존 DB, API, 전략 계산, 운영 정책, 복원 및 실거래 권한 변경 없음.
+
 ##### E. 구현 전·후 판단 기준 및 단계 전이
 
 - 현행 정보 인벤토리 기준은 실제 컴포넌트의 상태/정보 영역 단위다. 모든 조건 분기의 실제 렌더링까지 점검했다는 뜻은 아니다. 구현 단계에서는 해당 파일의 동작 계약과 기존 테스트를 다시 확인한다.
