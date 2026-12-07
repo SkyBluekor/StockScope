@@ -257,6 +257,13 @@ export default function App() {
     void getJevReviewFeature()
       .then((feature) => {
         if (cancelled) return;
+        if (!feature || typeof feature.available !== "boolean"
+          || typeof feature.feature_status !== "string" || !feature.feature_status.trim()
+          || typeof feature.reason !== "string"
+          || (feature.feature_status === "ACTIVE" && !feature.available)
+          || (feature.feature_status !== "ACTIVE" && feature.available)) {
+          throw new Error("JEV_FEATURE_STATUS_UNVERIFIED");
+        }
         setJevReviewFeature(feature);
         setJevFeatureError(false);
       })
@@ -1016,7 +1023,7 @@ const strategyName: Record<string, string> = {
             title={jevFeatureLoading ? "서버의 AI 기능 제공 여부를 확인하고 있습니다."
               : jevFeatureError ? "AI 기능 상태를 조회하지 못했습니다. 새로고침해서 다시 확인하세요."
               : jevReviewFeature?.available !== true || jevReviewFeature.feature_status !== "ACTIVE"
-                ? "TypeSafe Jev 사용자 검토 기능은 서버에서 비활성화되어 있습니다. 이 버튼으로 모델을 실행할 수 없습니다."
+                ? "서버에서 기본 AI 검토를 제공하지 않습니다. 종목의 AI 검토 탭에서 제한 사유를 확인하세요."
                 : "AI 검토 사용자 설정입니다. 실제 모델 호출 여부는 종목의 AI 검토 상태에서 확인하세요."}
           >
             <span className="jev-mode-label">AI 보조 검토</span>

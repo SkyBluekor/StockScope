@@ -62,7 +62,7 @@ function fulfill(route,data,status=200) {
   return route.fulfill({status,contentType:"application/json",
     headers:{"cache-control":"no-store"},body:JSON.stringify(data)});
 }
-async function setup(page,{matched=false,additional=false,verifiedHistory=false,richList=false}={}) {
+async function setup(page,{matched=false,additional=false,verifiedHistory=false,richList=false,legacyPolicy=false,featureResponse=null}={}) {
   const calls=[],violations=[],pageErrors=[];
   page.on("pageerror",error=>pageErrors.push(String(error)));
   page.on("console",msg=>{if(msg.type()==="error")pageErrors.push("console: "+msg.text());});
@@ -82,6 +82,7 @@ async function setup(page,{matched=false,additional=false,verifiedHistory=false,
     oldResult.candidates[0].risk={status:"REVIEW",warning:true,warnings:["합성 중요 위험 경고"]};
     oldResult.candidates[0].priority.strengths=["합성 긍정 근거 1","합성 긍정 근거 2","합성 상세 근거 3"];
   }
+  if(legacyPolicy)oldResult.strategy_selection_policy.policy_source="LEGACY_CURRENT_10_FALLBACK";
   const newResult=scanner(nextDate,matched?[candidate("KOSPI","145720",nextDate,"가상 이전 후보"),otherStock]:[otherStock],recheck(matched));
   await page.route("**/*",route=>{
     const url=route.request().url();
@@ -223,6 +224,7 @@ async function setup(page,{matched=false,additional=false,verifiedHistory=false,
         },
       });
     }
+    if(req.method()==="GET"&&path==="/api/simulation/jev/review-feature"&&featureResponse)return fulfill(route,featureResponse);
     if(req.method()==="GET"&&path==="/api/health")return fulfill(route,{status:"ok"});
     if(req.method()==="GET"&&path==="/api/providers/status")return fulfill(route,{krx:{configured:false,role:"MOCK_BLOCKED"},dart:{configured:false,role:"MOCK_BLOCKED"},naver_news:{configured:false,provider_kind:"MOCK",role:"MOCK_BLOCKED"},kis:{enabled:false,role:"MOCK_BLOCKED"},real_trading:false});
     if(req.method()==="GET"&&path==="/api/holdings/stocks")return fulfill(route,[]);
@@ -407,7 +409,7 @@ test("A: compact JEV status renders without hidden diagnostics or model calls; m
   await expect(compact).toContainText("가상 이전 후보 (145720)");
   await expect(compact).toContainText("Scanner 판단");
   await expect(compact).toContainText("관망");
-  await expect(compact).toContainText("JEV 결과 확인 불가");
+  await expect(compact).toContainText("AI 기능 상태 확인 실패");
   await expect(compact.getByRole("button",{name:"JEV 검토 실행 (사용 불가)"})).toBeDisabled();
   await expect(developer).not.toHaveAttribute("open","");
   await expect(page.locator('[data-jev-entry-summary="p5"]')).toHaveCount(0);
@@ -1603,6 +1605,71 @@ test("UX-R06 saved data task separates running progress and unavailable status w
   await expect(dialog).toHaveCount(0);
   await expect(page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"종목 후보 찾기",exact:true})).toHaveAttribute("aria-current","page");
   await expect.poll(()=>reads).toBeGreaterThanOrEqual(4);
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+  expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
+});
+
+
+test("N01 compact policy limitation and actual disabled AI reason are distinct and read only",async({page})=>{
+  const disabled={execution_mode:"BASELINE_WITH_JEV",feature_status:"DISABLED_VALIDATION_PENDING",available:false,reason:"FEATURE_NOT_ACTIVATED"};
+  const {calls,violations,pageErrors}=await setup(page,{legacyPolicy:true,featureResponse:disabled,richList:true});
+  const notice=page.locator(".scanner-policy-notice");
+  await expect(notice).toHaveAttribute("data-policy-readiness","LEGACY_IDENTITY_LIMITED");
+  await expect(notice.locator("summary")).toContainText("기본 전략 사용 중 · 검증 근거 제한");
+  await expect(notice).not.toHaveAttribute("open","");
+  await expect(notice.locator(".scanner-policy-notice-detail")).not.toBeVisible();
+  const header=page.locator(".jev-mode-toggle");
+  await expect(header).toBeDisabled();
+  await expect(header).toContainText("미제공");
+  const before=calls.length;
+  await notice.locator("summary").click();
+  await expect(notice.locator(".scanner-policy-notice-detail")).toBeVisible();
+  await expect(notice).toContainText("LEGACY_LIMITED");
+  await expect(notice).toContainText("LOCAL_VALIDATED");
+  await notice.locator("summary").click();
+  expect(calls.slice(before).filter(x=>x.method==="POST")).toEqual([]);
+  await expect(page.locator(".scanner-selected-detail")).toContainText("가상 이전 후보");
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1440,768,390]){
+      await page.setViewportSize({width,height:900});
+      await notice.scrollIntoViewIfNeeded();
+      expect(await notice.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+      expect((await notice.boundingBox()).height).toBeLessThan(75);
+      await page.screenshot({path:test.info().outputPath("n01-policy-"+theme+"-"+width+".png"),animations:"disabled"});
+    }
+  }
+  await page.getByRole("tab",{name:"AI 검토"}).click();
+  const compact=page.locator('[data-jev-primary-summary="true"]');
+  await expect(compact.locator('[data-jev-primary-status]')).toHaveAttribute("data-jev-primary-status","FEATURE_PENDING");
+  await expect(compact).toContainText("AI 검토 미제공 · 서버 비활성");
+  await expect(compact.getByRole("button",{name:"JEV 검토 실행 (사용 불가)"})).toBeDisabled();
+  const fit=compact.locator('[data-jev-b-fit-check="true"]');
+  const prior=calls.filter(x=>x.path==="/api/simulation/jev/review-feature").length;
+  await fit.locator("summary").click();
+  await expect(fit).toContainText("로컬에서 이미 판정됐습니다");
+  expect(calls.filter(x=>x.path==="/api/simulation/jev/review-feature")).toHaveLength(prior+1);
+  await compact.scrollIntoViewIfNeeded();
+  await page.screenshot({path:test.info().outputPath("n01-ai-disabled-390.png"),animations:"disabled"});
+  // Backend failure is not a confirmed disabled feature. A valid ACTIVE
+  // capability with the saved OFF preference is not a model result either.
+  await page.route("**/api/simulation/jev/review-feature",route=>fulfill(route,{detail:"상태 조회 실패"},503));
+  await page.reload();
+  await expect(header).toContainText("상태 확인 실패");
+  await expect(header).toBeDisabled();
+  await page.getByRole("tab",{name:"AI 검토"}).click();
+  await expect(compact.locator('[data-jev-primary-status]')).toHaveAttribute("data-jev-primary-status","FEATURE_ERROR");
+  await expect(compact).toContainText("AI 기능 상태 확인 실패");
+  await page.unroute("**/api/simulation/jev/review-feature");
+  await page.route("**/api/simulation/jev/review-feature",route=>fulfill(route,{...disabled,feature_status:"ACTIVE",available:true,reason:"AVAILABLE"}));
+  await page.reload();
+  await expect(header).toContainText("설정 꺼짐");
+  await expect(header).toBeEnabled();
+  await page.getByRole("tab",{name:"AI 검토"}).click();
+  await expect(compact.locator('[data-jev-primary-status]')).toHaveAttribute("data-jev-primary-status","OFF");
+  await expect(compact.getByRole("button",{name:"JEV 검토 실행 (사용 불가)"})).toBeDisabled();
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
   expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);

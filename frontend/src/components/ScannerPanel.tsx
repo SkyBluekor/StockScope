@@ -2112,22 +2112,26 @@ export default function ScannerPanel({
             </div>
           </section>
 
-          <section className="scanner-preparation-card" aria-label="후보 원본 전략 식별 근거">
-            {(() => {
-              const evidence = scannerPolicyReadiness(
-                result.strategy_selection_policy,
-                [...result.candidates, ...result.more_candidates],
-                result.scanner_cache_hit,
-              );
-              return (
-                <div>
-                  <span>신규 후보 원본 근거 · {evidence.label}</span>
+          {(() => {
+            const evidence = scannerPolicyReadiness(
+              result.strategy_selection_policy,
+              [...result.candidates, ...result.more_candidates],
+              result.scanner_cache_hit,
+            );
+            return (
+              <details className="scanner-policy-notice" aria-label="후보 원본 전략 식별 근거"
+                data-policy-readiness={evidence.status}>
+                <summary>
+                  <strong>{evidence.headline}</strong>
+                  <span className="scanner-policy-notice-action">상세</span>
+                </summary>
+                <div className="scanner-policy-notice-detail">
                   <p>{evidence.message}</p>
                   <small>진입 후보 {evidence.candidateEntryCount}개 · 원본 전략 버전/정의 해시 없는 진입 후보 {evidence.missingOriginalIdentityCount}개 · 저장 무결성 및 실제 S7 판정은 별도 검증</small>
                 </div>
-              );
-            })()}
-          </section>
+              </details>
+            );
+          })()}
 
            {result.candidate_recheck && (
             <section className="scanner-preparation-card" role="status" aria-live="polite">

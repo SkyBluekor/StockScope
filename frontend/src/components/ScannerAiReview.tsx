@@ -728,17 +728,20 @@ export default function ScannerAiReview(props: Props) {
     : hasVerifiedReview ? state.outcome
     : isRunning ? state.label
     : state.state === "OFF" ? "사용 안 함"
-    : state.state === "FEATURE_PENDING" ? "현재 서버에서 JEV 사용 불가"
-    : state.state === "FEATURE_LOADING" ? "JEV 제공 상태 확인 중"
+    : state.state === "FEATURE_PENDING" ? "AI 검토 미제공 · 서버 비활성"
+    : state.state === "FEATURE_LOADING" ? "AI 제공 상태 확인 중"
+    : state.state === "FEATURE_ERROR" ? "AI 기능 상태 확인 실패"
     : isError ? "JEV 결과 확인 불가"
     : state.state === "INPUT_MISSING" ? "검토 입력 부족"
     : "실제 JEV 검토 미실행";
   // A-stage has no live executable review route. Do not advertise a working
   // button based on a local toggle or stored model result.
-  const unavailableReason = !available || featureStatus !== "ACTIVE"
-    ? "서버에서 실제 검토 기능이 활성화되지 않았습니다."
-    : !enabled ? "JEV 사용 설정이 꺼져 있습니다."
-    : "현재 실제 종목의 허용된 전송 입력과 실행 승인이 준비되지 않았습니다.";
+  const unavailableReason = state.state === "FEATURE_ERROR"
+    ? "서버 연결을 확인한 뒤 새로고침하세요."
+    : state.state === "FEATURE_LOADING" ? "서버의 AI 제공 여부 확인 중입니다."
+    : state.state === "FEATURE_PENDING" ? "서버에서 기본 AI 검토를 제공하지 않습니다. 기본 분석은 유지됩니다."
+    : !enabled ? "AI 사용 설정이 꺼져 있습니다."
+    : "이 종목의 허용된 입력과 별도 실행 승인이 필요합니다.";
   return (
     <section className="scanner-jev-review" aria-label="선택 종목 AI 검토 근거" data-jev-a-summary="true">
       <div className="scanner-jev-compact-summary" data-jev-primary-summary="true">
@@ -806,10 +809,10 @@ export default function ScannerAiReview(props: Props) {
                 void inspectFit();
               }
             }}>
-            <summary>기존 V4 전략 검토 불가 사유</summary>
+            <summary>이 종목의 AI 검토 제한 확인</summary>
             {!captureId ? <p>저장된 분석 캡처가 없어 검토 조건을 확인할 수 없습니다.</p>
               : selectedFit?.state === "loading" ? <p role="status">선택 종목의 검토 조건을 확인 중입니다.</p>
-              : selectedFit?.state === "error" ? <p role="alert">검토 조건 확인에 실패했습니다. 기존 Scanner 판단은 그대로 유지됩니다.</p>
+              : selectedFit?.state === "error" ? <div><p role="alert">검토 조건을 확인하지 못했습니다. 기본 분석은 유지됩니다.</p><button type="button" onClick={() => void inspectFit()}>제한 사유 다시 확인</button></div>
               : selectedFit?.state === "ready" && selectedFit.value
                 ? <p role="status" data-jev-b-fit-result="true">{fitExplanation[selectedFit.value.status]}</p>
                 : <p>검토 조건은 실제 저장된 후보와 연결해 확인합니다. 이 확인은 유료 모델을 실행하지 않습니다.</p>}
@@ -824,12 +827,14 @@ export default function ScannerAiReview(props: Props) {
           || choiceLookupErrorKey === selectedKey) && (
           <small className="scanner-jev-compact-note" data-jev-unavailable-reason="true">
             {choiceLookupErrorKey === selectedKey
-              ? "새 Choice 조회 실패 · 서버 연결을 확인하세요."
+              ? "별도 의견 검토 조회 실패 · 서버 연결 확인 필요"
               : currentChoice?.status === "NOT_READY"
                 ? "새 Choice: " + choiceStatus
-                : isError
-                  ? "검토 기록을 확인할 수 없습니다. Scanner 판단은 유지됩니다."
-                  : unavailableReason}
+                : state.state === "FEATURE_ERROR" || state.state === "FEATURE_PENDING" || state.state === "FEATURE_LOADING"
+                  ? unavailableReason
+                  : isError
+                    ? "검토 기록을 확인할 수 없습니다. 기본 분석은 유지됩니다."
+                    : unavailableReason}
           </small>
         )}
       </div>

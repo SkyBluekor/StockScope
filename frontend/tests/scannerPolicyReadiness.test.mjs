@@ -16,6 +16,8 @@ test("real 9 legacy entry and 6 references never mislabel as locally validated",
     ...Array.from({ length: 6 }, () => reference),
   ], false);
   assert.equal(result.status, "LEGACY_IDENTITY_LIMITED");
+  assert.equal(result.headline, "기본 전략 사용 중 · 검증 근거 제한");
+  assert.doesNotMatch(result.headline, /LEGACY|S7|LOCAL_VALIDATED/);
   assert.equal(result.candidateEntryCount, 9);
   assert.equal(result.missingOriginalIdentityCount, 9);
   assert.match(result.message, /LEGACY_LIMITED/);
@@ -25,6 +27,7 @@ test("real 9 legacy entry and 6 references never mislabel as locally validated",
 test("active verified identity metadata is NOT falsely advertised as S7 PASS", () => {
   const result = scannerPolicyReadiness(active, [entry("policy-version-1", "hash1")], false);
   assert.equal(result.status, "PINNED_IDENTITY_PRESENT");
+  assert.equal(result.headline, "전략 식별 정보 있음 · 별도 검증 필요");
   assert.equal(result.missingOriginalIdentityCount, 0);
   assert.match(result.message, /S7 검증/);
   assert.match(result.message, /보장하지 않습니다/);
