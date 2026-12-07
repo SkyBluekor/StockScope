@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from app.market.session_calendar_s21 import closure_evidence
 from tools.data.analyze_strategy01_existing10 import (
     ReadOnlyExitRegistry, _summary, checked_rows, open_readonly, study, study_bundle,
 )
@@ -17,7 +18,7 @@ def _db(tmp_path: Path, *, sessions: int = 140) -> tuple[Path, str, list[str]]:
     dates = []
     cursor = date(2026, 1, 1)
     while len(dates) < sessions:
-        if cursor.weekday() < 5:
+        if closure_evidence(cursor) is None:
             dates.append(cursor.strftime("%Y%m%d"))
         cursor += timedelta(days=1)
     with sqlite3.connect(path) as con:
@@ -196,7 +197,7 @@ def test_grouped_research_freezes_sample_and_compares_all_ten_without_writes(tmp
     # Retain sufficient common sessions after the gap.
     # 139 available; choose the existing minimum window with one added day.
     extra=(date.fromisoformat(f"{end[:4]}-{end[4:6]}-{end[6:]}")+timedelta(days=1))
-    while extra.weekday()>=5:
+    while closure_evidence(extra) is not None:
         extra+=timedelta(days=1)
     raw=extra.strftime("%Y%m%d")
     with sqlite3.connect(path) as conn:

@@ -6,7 +6,7 @@ import sqlite3
 import pytest
 
 from app.market.session_calendar_s21 import closure_evidence
-from app.simulation.research_walk_forward import development_folds, plan_walk_forward
+from app.simulation.research_walk_forward import _calendar, development_folds, plan_walk_forward
 from app.prospective.models import digest_json
 
 
@@ -143,3 +143,41 @@ def test_empty_marker_on_unverified_weekday_does_not_prove_closure(tmp_path):
     assert result["development_status"]=="CALENDAR_UNRESOLVED"
     assert result["development_calendar"]["unresolved"]=={
         "KOSPI":["2026-11-30"],"KOSDAQ":["2026-11-30"]}
+
+
+def test_reported_calendar_span_confirms_only_with_complete_sessions_and_no_conflicts(tmp_path):
+    db=tmp_path/"reported-window.db"
+    start,end=date(2025,12,11),date(2026,12,4)
+    closed={
+        "20251225","20251231","20260101","20260216","20260217","20260218",
+        "20260302","20260501","20260505","20260525","20260603","20260717",
+        "20260817","20260924","20260925","20261005","20261009",
+    }
+    with sqlite3.connect(db) as conn:
+        conn.executescript("""
+          CREATE TABLE day_status(market TEXT,bas_dd TEXT,kind TEXT,status TEXT);
+          CREATE TABLE main_index_daily(market TEXT,bas_dd TEXT,row_json TEXT);
+          CREATE TABLE stock_daily(market TEXT,bas_dd TEXT,stock_code TEXT,row_json TEXT);
+        """)
+        day=start
+        while day<=end:
+            raw=day.strftime("%Y%m%d")
+            for market,name in (("KOSPI","코스피"),("KOSDAQ","코스닥")):
+                if raw in closed:
+                    conn.executemany("INSERT INTO day_status VALUES(?,?,?,?)",
+                                     [(market,raw,k,"empty") for k in ("stock","index")])
+                elif day.weekday()<5:
+                    conn.executemany("INSERT INTO day_status VALUES(?,?,?,?)",
+                                     [(market,raw,k,"data") for k in ("stock","index")])
+                    conn.execute("INSERT INTO main_index_daily VALUES(?,?,?)",
+                                 (market,raw,json.dumps({"date":raw,"name":name,"close":"100"})))
+                    conn.execute("INSERT INTO stock_daily VALUES(?,?,?,?)",(market,raw,"005930","{}"))
+            day+=timedelta(days=1)
+        result=_calendar(conn,start,end)
+        assert result["status"]=="CONFIRMED"
+        assert len(result["days"])==240
+        assert result["unresolved"]=={"KOSPI":[],"KOSDAQ":[]}
+        conn.execute("DELETE FROM stock_daily WHERE market='KOSDAQ' AND bas_dd='20260716'")
+        assert _calendar(conn,start,end)["unresolved"]["KOSDAQ"]==["2026-07-16"]
+        conn.execute("INSERT INTO stock_daily VALUES(?,?,?,?)",("KOSPI","20260717","005930","{}"))
+        assert _calendar(conn,start,end)["conflicts"]==["KOSPI"]
