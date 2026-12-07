@@ -596,12 +596,18 @@ export default function ScannerAiReview(props: Props) {
   async function reloadChoiceForThisStock() {
     if (!captureId) return;
     const item = await getJevStockChoicePreview(captureId, sampleIndex);
+    if (authoredSelection.current !== selectedKey) return;
     if (item.candidate?.capture_id === captureId
         && item.candidate?.sample_index === sampleIndex
         && item.candidate?.market === candidate.market
         && item.candidate?.ticker === candidate.code
         && item.candidate?.snapshot_hash) {
+      setChoiceLookupErrorKey(null);
       setChoiceQuery({key: selectedKey, value: item});
+    } else {
+      setChoiceQuery(null);
+      setChoiceLookupErrorKey(selectedKey);
+      throw new Error("B4_CHOICE_IDENTITY_MISMATCH");
     }
   }
   async function loadAuthoredNote() {
@@ -648,16 +654,28 @@ export default function ScannerAiReview(props: Props) {
   }
   async function verifyChoiceModel() {
     if (authoredBusy) return;
+    const key = selectedKey;
     setAuthoredBusy(true);
     setAuthoredMessage(null);
+    // The backend revokes old readiness before refreshing discovery.
+    // Hide the old execution preview and consent until a new result arrives.
+    setChoiceQuery(null);
+    setChoiceConsent(false);
+    setChoiceLookupErrorKey(null);
     try {
       const info = await verifyJevStockChoiceModels();
+      if (authoredSelection.current !== key) return;
       await reloadChoiceForThisStock();
-      setAuthoredMessage("모델 " + info.model + " 확인 완료 · 유료 Choice 호출은 실행하지 않았습니다.");
+      if (authoredSelection.current === key)
+        setAuthoredMessage("모델 " + info.model + " 확인 완료 · 유료 Choice 호출은 실행하지 않았습니다.");
     } catch {
-      setAuthoredMessage("모델 확인 실패 · TypeSafe API 키와 연결을 확인하세요.");
+      if (authoredSelection.current === key) {
+        setChoiceQuery(null);
+        setChoiceLookupErrorKey(key);
+        setAuthoredMessage("모델 확인 실패 · 이전 실행 준비가 해제됐습니다. API 키와 연결을 확인하세요.");
+      }
     } finally {
-      setAuthoredBusy(false);
+      if (authoredSelection.current === key) setAuthoredBusy(false);
     }
   }
   const choiceSaved = currentChoice?.latest_review ?? null;

@@ -327,3 +327,18 @@ def test_empty_model_refresh_revokes_previous_preview_readiness(tmp_path, monkey
             request_body_sha256=preview["preview"]["request_body_sha256"],
             explicit_approval=True))
     assert rejected.value.code=="B4_MODEL_NOT_DISCOVERED"
+
+
+def test_late_model_discovery_cannot_restore_or_overwrite_newer_refresh():
+    reg=registry()
+    first=reg.invalidate()
+    second=reg.invalidate()
+    with pytest.raises(StockChoiceExecutionError) as stale:
+        reg.confirm_from_provider([{"name":DEFAULT_MODEL}], generation=first)
+    assert stale.value.code=="B4_MODEL_REFRESH_SUPERSEDED"
+    assert reg.active() is None
+    reg.confirm_from_provider([{"name":DEFAULT_MODEL}], generation=second)
+    with pytest.raises(StockChoiceExecutionError) as stale:
+        reg.confirm_from_provider([], generation=first)
+    assert stale.value.code=="B4_MODEL_REFRESH_SUPERSEDED"
+    assert reg.active()==DEFAULT_MODEL

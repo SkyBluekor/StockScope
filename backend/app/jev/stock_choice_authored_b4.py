@@ -255,24 +255,32 @@ class LocalModelRegistry:
         self._lock = RLock()
         self._name: str | None = None
         self._verified_at: datetime | None = None
+        self._refresh_generation = 0
 
-    def invalidate(self) -> None:
+    def invalidate(self) -> int:
         with self._lock:
+            self._refresh_generation += 1
             self._name = None
             self._verified_at = None
+            return self._refresh_generation
 
-    def confirm_from_provider(self, models: list[dict[str, str]]) -> dict[str, Any]:
+    def confirm_from_provider(self, models: list[dict[str, str]], *,
+                              generation: int | None = None) -> dict[str, Any]:
         candidates = sorted({
             row["name"] for row in models
             if isinstance(row, dict) and isinstance(row.get("name"), str)
             and _MODEL_RE.fullmatch(row["name"])
             and row["name"].startswith("jev-")
         })
-        if not candidates:
-            self.invalidate()
-            raise StockChoiceExecutionError("B4_MODELS_EMPTY")
-        name = "jev-1.14.0" if "jev-1.14.0" in candidates else candidates[-1]
         with self._lock:
+            if generation is not None and generation != self._refresh_generation:
+                raise StockChoiceExecutionError("B4_MODEL_REFRESH_SUPERSEDED")
+            if not candidates:
+                self._refresh_generation += 1
+                self._name = None
+                self._verified_at = None
+                raise StockChoiceExecutionError("B4_MODELS_EMPTY")
+            name = "jev-1.14.0" if "jev-1.14.0" in candidates else candidates[-1]
             self._name, self._verified_at = name, datetime.now(timezone.utc)
         return {"status": "VERIFIED", "model": name,
                 "expires_in_seconds": MODEL_VERIFICATION_TTL_SECONDS,

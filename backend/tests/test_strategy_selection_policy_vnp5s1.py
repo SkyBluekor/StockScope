@@ -663,3 +663,38 @@ def test_activation_and_rollback_share_local_writer_lock(tmp_path):
     with pytest.raises(SelectionPolicyError) as stale:
         first.rollback_selection_policy(expected_active_policy_id=active)
     assert stale.value.code == "ACTIVE_POLICY_CONFLICT"
+
+
+def test_local_writer_lock_is_exclusive_across_processes_and_released_on_exit(tmp_path):
+    import subprocess
+    import sys
+
+    runtime=tmp_path/"selection"
+    registry=ProductionStrategySelectionRegistry(runtime_dir=runtime)
+    child_code=(
+        "from pathlib import Path\n"
+        "import sys\n"
+        "from app.strategy.production_selection_policy import ProductionStrategySelectionRegistry, SelectionPolicyError\n"
+        "r=ProductionStrategySelectionRegistry(runtime_dir=Path(sys.argv[1]))\n"
+        "try:\n"
+        "    with r._writer_lock():\n"
+        "        print('ACQUIRED')\n"
+        "except SelectionPolicyError as e:\n"
+        "    print(e.code)\n"
+        "    sys.exit(7)\n"
+    )
+    env=dict(os.environ)
+    backend=str(Path(__file__).resolve().parents[1])
+    env["PYTHONPATH"]=backend+os.pathsep+env.get("PYTHONPATH","")
+    def probe():
+        return subprocess.run([sys.executable,"-c",child_code,str(runtime)],
+                              env=env,capture_output=True,text=True,timeout=30)
+    with registry._writer_lock():
+        denied=probe()
+        assert denied.returncode==7,denied.stderr
+        assert denied.stdout.strip()=="SELECTION_POLICY_WRITER_BUSY"
+        assert not registry.active_path.exists()
+    released=probe()
+    assert released.returncode==0,released.stderr
+    assert released.stdout.strip()=="ACQUIRED"
+    assert not registry.active_path.exists()

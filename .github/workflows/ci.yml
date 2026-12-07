@@ -334,6 +334,10 @@ jobs:
         shell: powershell
         run: .\.venv\Scripts\python.exe -m pytest -c .\backend\pyproject.toml .\backend\tests\test_p0_05_market_gap_recovery.py
 
+      - name: Verify local policy writer exclusion and coherent Scanner pin (Windows)
+        shell: powershell
+        run: .\.venv\Scripts\python.exe -m pytest -c .\backend\pyproject.toml .\backend\tests\test_strategy_selection_policy_vnp5s1.py -k 'writer_lock or one_reference_generation'
+
       - name: Verify fresh runtime and no Drive dependency
         shell: powershell
         run: |
