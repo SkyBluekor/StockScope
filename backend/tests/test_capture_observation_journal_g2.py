@@ -196,3 +196,31 @@ def test_browser_get_endpoints_use_journal_without_scanner_run(tmp_path, monkeyp
     assert response["captures"][0]["id"] == CAPTURE_ID
     # If frozen integrity is not complete, show a safe error, not an invented outcome.
     assert api.get_scanner_capture_observation_journal("missing")["status"] == "CAPTURE_NOT_FOUND"
+
+
+def test_journal_capture_list_paginates_all_complete_runs_without_duplicates(tmp_path):
+    sim, _market = fixture(tmp_path)
+    with sqlite3.connect(sim) as db:
+        for capture_id, created_at in (
+            ("capture-2", "2026-10-29T04:51:18+00:00"),
+            ("capture-3", "2026-10-30T04:51:18+00:00"),
+        ):
+            db.execute(
+                """INSERT INTO prospective_capture_run
+                   SELECT ?,status,actual_data_date,market_scope,?,completed_at,
+                          returned_candidate_count,source_execution_key,scanner_version,
+                          scanner_baseline,input_fingerprint,horizon_intent,
+                          horizon_policy_version,request_json,canonical_capture_id
+                   FROM prospective_capture_run WHERE id=?""",
+                (capture_id, created_at, CAPTURE_ID),
+            )
+    before = digest(sim)
+    first = journal.list_journal(sim, limit=2, offset=0)
+    second = journal.list_journal(sim, limit=2, offset=2)
+    assert first["status"] == second["status"] == "READY"
+    assert [row["id"] for row in first["captures"]] == ["capture-3", "capture-2"]
+    assert first["next_offset"] == 2
+    assert [row["id"] for row in second["captures"]] == [CAPTURE_ID]
+    assert second["next_offset"] is None
+    assert first["db_writes"] == second["db_writes"] == 0
+    assert digest(sim) == before

@@ -20,6 +20,7 @@ from app.prospective.evaluation import ProspectiveEvaluator, ProspectiveEvaluati
 KST = timezone(timedelta(hours=9), name="KST")
 VERSION = "STOCKSCOPE_CAPTURE_JOURNAL_V1"
 MAX_CAPTURE_RESULTS = 50
+MAX_CAPTURE_OFFSET = 100000
 MAX_SAMPLES_PER_CAPTURE = 500
 EMPTY_WINDOWS = {w: {"status": "AWAITING_FUTURE_DAYS", "signal_close_change_pct": None} for w in WINDOWS}
 
@@ -49,20 +50,31 @@ def _base(status: str, **extra: Any) -> dict[str, Any]:
     }
 
 
-def list_journal(simulation_db: Path, *, limit: int = 20) -> dict[str, Any]:
-    if type(limit) is not int or not 1 <= limit <= MAX_CAPTURE_RESULTS:
-        return _base("INVALID_LIMIT", captures=[])
+def list_journal(
+    simulation_db: Path, *, limit: int = 20, offset: int = 0,
+) -> dict[str, Any]:
+    if (
+        type(limit) is not int or not 1 <= limit <= MAX_CAPTURE_RESULTS
+        or type(offset) is not int or not 0 <= offset <= MAX_CAPTURE_OFFSET
+    ):
+        return _base("INVALID_QUERY", captures=[], next_offset=None)
     try:
         with closing(_conn(simulation_db)) as conn:
             rows = conn.execute(
                 "SELECT id,status,actual_data_date,market_scope,created_at,"
                 "completed_at,returned_candidate_count FROM prospective_capture_run "
-                "WHERE status='COMPLETE' ORDER BY created_at DESC,id DESC LIMIT ?",
-                (limit,),
+                "WHERE status='COMPLETE' ORDER BY created_at DESC,id DESC LIMIT ? OFFSET ?",
+                (limit + 1, offset),
             ).fetchall()
-        return _base("READY", captures=[dict(row) for row in rows])
+        has_more = len(rows) > limit
+        page = rows[:limit]
+        return _base(
+            "READY", captures=[dict(row) for row in page],
+            next_offset=offset + limit if has_more else None,
+            limit=limit, offset=offset,
+        )
     except (sqlite3.Error, DecisionReviewContractError, OSError):
-        return _base("SOURCE_UNAVAILABLE", captures=[])
+        return _base("SOURCE_UNAVAILABLE", captures=[], next_offset=None)
 
 
 def capture_journal(
