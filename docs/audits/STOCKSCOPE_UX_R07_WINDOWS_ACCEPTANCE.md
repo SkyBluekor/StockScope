@@ -135,3 +135,14 @@ Write-Host "Full local report: $report"
 ~~~
 
 B 손실 진단은 통합 기술서 §11.5.2의 동일 20종목 명령을 그대로 쓴다. 새 market_close_context는 종료 거래의 진입일/청산일 양 종목·지수 종가끼리 비교하는 설명용 관측이다. 당일 거래 및 누락/이상 종가는 분모에서 별도 제외하며 END_OF_DATA는 종료 거래가 아니다. 실제 체결 상대성과·고정 관측 기간·독립 표본·자본곡선 기반 NO_TRADE 평가와는 다르다. flat_cash_trade_context는 거래 단위 순수익과 0의 차이만 제공한다.
+
+
+### 일괄 읽기 전용 수집 명령 (12/09)
+
+기존 §5/§6의 개별 CLI를 아래 명령 하나로 묶는다. 최신 코드의 CI 성공·동일 SHA 확인 후, 모든 writer를 중지한 실제 작업 폴더에서 기존 Python으로 실행한다. 자동 fetch/pull, 백업, 복원, 설치, 서버 기동, 정책 활성화는 하지 않는다. 추적 파일 변경 상태면 HOLD. 수집 완료는 사용자 UI 인수나 운영 승인과 다르다.
+
+~~~powershell
+.\.venv\Scripts\python.exe -m tools.data.personal_acceptance --writers-stopped
+~~~
+
+LOCALAPPDATA의 신규 StockScope-Acceptance 폴더에 guard/doctor/research 로그와 고정 20종목 상세 JSON을 저장한다. 대화에 전달할 파일은 share-summary.json만 사용한다. 원본 상세 보고서 및 로그는 로컬 보존한다. report의 상태·미확인 항목은 결과대로 유지하고 실제 U1~U8 및 백업/복구는 기존 체크리스트로 확인한다. PowerShell 5.1의 UTF-8 BOM 삽입으로 경로검사 stdin 구문 오류가 확인되어 Python 검사 파일을 직접 실행하도록 수정했다. 이 수정의 CI는 별도 확인한다.

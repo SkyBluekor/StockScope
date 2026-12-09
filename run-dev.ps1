@@ -40,35 +40,7 @@ if ($IsolatedFrom) {
     if ($overrides.Count -gt 0) {
         throw "[StockScope] Isolated development requires a clean shell without inherited StockScope/Python overrides. No values were printed."
     }
-    $isolationCheck = @'
-from pathlib import Path
-import os
-import sys
-
-root, personal = (Path(p).resolve(strict=True) for p in sys.argv[1:])
-if not personal.is_dir() or not (personal / "backend").is_dir():
-    raise SystemExit("Personal checkout is not a StockScope directory")
-if root == personal or root.is_relative_to(personal) or personal.is_relative_to(root):
-    raise SystemExit("Development and personal checkouts must be separate directories")
-# Reject redirected runtime/config files and hard-linked regular files.
-# This is a local path guard, not a sandbox or network access policy.
-for target in (root / "backend" / "runtime", root / ".env"):
-    pending = [target]
-    while pending:
-        path = pending.pop()
-        if path.is_symlink() or (path.exists() and path.resolve() != path):
-            raise SystemExit("Development runtime/config contains a redirected path")
-        if not path.exists():
-            continue
-        if not path.resolve().is_relative_to(root):
-            raise SystemExit("Development runtime/config escapes checkout")
-        if path.is_dir():
-            pending.extend(path.iterdir())
-        elif path.is_file() and path.stat().st_nlink > 1:
-            raise SystemExit("Development runtime/config contains a hard-linked file")
-print("ISOLATED_CHECKOUT_PATHS_VERIFIED")
-'@
-    $isolationCheck | & $python - $root $IsolatedFrom
+    & $python ".\tools\dev\check_isolated_checkout.py" $root $IsolatedFrom
     if ($LASTEXITCODE -ne 0) { throw "[StockScope] Isolated checkout path check failed." }
 }
 

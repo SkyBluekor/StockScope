@@ -338,6 +338,10 @@ jobs:
         shell: powershell
         run: .\.venv\Scripts\python.exe -m pytest -c .\backend\pyproject.toml .\backend\tests\test_strategy_selection_policy_vnp5s1.py -k 'writer_lock or one_reference_generation'
 
+      - name: Verify isolated checkout and acceptance report contracts (Windows)
+        shell: powershell
+        run: .\.venv\Scripts\python.exe -m pytest -c .\backend\pyproject.toml .\backend\tests\test_personal_acceptance.py
+
       - name: Verify isolated launcher preflight and port validation (no servers started)
         shell: powershell
         run: |
@@ -355,7 +359,7 @@ jobs:
           if (-not $blocked) { throw 'Same-port startup not blocked' }
           $blocked = $false
           try { & .\run-dev.ps1 -BackendPort 18000 -FrontendPort 15173 -CheckOnly -IsolatedFrom (Get-Location).Path }
-          catch { $blocked = $true }
+          catch { $blocked = $_.Exception.Message -match 'Isolated checkout path check failed' }
           if (-not $blocked) { throw 'Same checkout isolation not blocked' }
           $personal = Join-Path ([System.IO.Path]::GetTempPath()) ("StockScope-Personal-" + [guid]::NewGuid().ToString("N"))
           try {
