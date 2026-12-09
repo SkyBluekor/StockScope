@@ -33,6 +33,7 @@
 }
 .scanner-capture-journal button:disabled { opacity: .6; cursor: default; }
 .scanner-capture-journal-content { margin-top: 16px; }
+.scanner-capture-journal-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .scanner-capture-journal-toolbar {
   display: flex;
   align-items: end;

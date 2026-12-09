@@ -863,3 +863,12 @@ S14에서는 단계 1~5의 **무단 우회 차단**을 구현한다. 정식 Q7 �
 | [docs/인수인계/StockScope_SC-UX4-S1_투자판단_AI상태_검증_2026-10-08.md](https://github.com/SkyBluekor/StockScope/blob/d0ac408e03c73d82646ffe7baf6d81572cf41a47/docs/%EC%9D%B8%EC%88%98%EC%9D%B8%EA%B3%84/StockScope_SC-UX4-S1_%ED%88%AC%EC%9E%90%ED%8C%90%EB%8B%A8_AI%EC%83%81%ED%83%9C_%EA%B2%80%EC%A6%9D_2026-10-08.md) | 원본 경로 확인 · 세부 미대조 | 검증·이력 |
 | [docs/인수인계/StockScope_SC-UX4-S2_Scanner_사용성_검증_2026-10-08.md](https://github.com/SkyBluekor/StockScope/blob/d0ac408e03c73d82646ffe7baf6d81572cf41a47/docs/%EC%9D%B8%EC%88%98%EC%9D%B8%EA%B3%84/StockScope_SC-UX4-S2_Scanner_%EC%82%AC%EC%9A%A9%EC%84%B1_%EA%B2%80%EC%A6%9D_2026-10-08.md) | 원본 경로 확인 · 세부 미대조 | 검증·이력 |
 | [docs/인수인계/StockScope_SC-UX4-S3_분석일_새시세_정합성_검증_2026-10-10.md](https://github.com/SkyBluekor/StockScope/blob/d0ac408e03c73d82646ffe7baf6d81572cf41a47/docs/%EC%9D%B8%EC%88%98%EC%9D%B8%EA%B3%84/StockScope_SC-UX4-S3_%EB%B6%84%EC%84%9D%EC%9D%BC_%EC%83%88%EC%8B%9C%EC%84%B8_%EC%A0%95%ED%95%A9%EC%84%B1_%EA%B2%80%EC%A6%9D_2026-10-10.md) | 원본 경로 확인 · 세부 미대조 | 검증·이력 |
+
+
+## 2026-12-10 — Scanner 추천 이력 UI 연결
+
+기존에 구현되어 있었으나 사용자 화면에 연결되지 않았던 `CaptureObservationJournal`과 `SavedStockTimelinePanel`을 `TrackingWorkspace`에 `추천 이력` 탭으로 노출한다. 기존 `개별 종목 추적`(사용자가 직접 추적을 시작한 종목)과 `전략 성과 검증`은 별도 탭으로 유지한다. 기본 탭은 추천 이력으로 설정하되 사용자가 선택한 탭은 세션 동안 보존한다.
+
+추천 이력은 자동 저장된 COMPLETE Scanner 캡처의 후보 목록을 읽기 전용으로 표시한다. 후보별 5·10·20거래일 변화는 추천 신호일 종가 대비 이후 확정 종가의 관찰값이며 실제 진입·체결 수익률 또는 투자 성과 검증으로 표현하지 않는다. 종목을 선택하면 해당 종목이 저장된 COMPLETE 추천 결과에 등장한 날짜·순위·전략·관찰 이력을 확인한다. 저장되지 않은 과거 Scanner 실행은 소급 생성하지 않으며, 목록에 등장하지 않은 날짜를 미추천·탈락으로 간주하지 않는다.
+
+캡처 목록 API는 limit/offset 페이지네이션을 제공하며 이전 기록을 추가 조회한다. 페이지네이션은 SQLite read-only 연결을 유지하고 외부 요청, Scanner 재실행, DB 쓰기, 주문을 수행하지 않는다. 검증 대상: `test_capture_observation_journal_g2.py`의 페이지 중복·누락 및 DB 무변경, 실제 브라우저에서 빈 이력·이전 기록 더 보기·종목 타임라인 확인.
