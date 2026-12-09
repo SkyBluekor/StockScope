@@ -200,9 +200,13 @@ async def market_snapshot(as_of: str | None = Query(default=None)) -> dict[str, 
 @router.get("/market/dashboard")
 async def market_dashboard(
     as_of: str | None = Query(default=None),
+    saved_only: bool = False,
 ) -> dict[str, Any]:
     try:
-        return await _service().market_dashboard(as_of)
+        service = _service()
+        if saved_only:
+            return await service.market_dashboard(as_of, saved_only=True)
+        return await service.market_dashboard(as_of)
     except (ProviderError, ValueError) as exc:
         _raise_provider_error(exc)
 

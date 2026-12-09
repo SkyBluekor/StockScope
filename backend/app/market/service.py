@@ -208,24 +208,30 @@ class MarketDataService:
     async def market_dashboard(
         self,
         as_of: str | None = None,
+        *,
+        saved_only: bool = False,
     ) -> dict[str, Any]:
-        from_store = False
-        try:
-            kospi_index, kosdaq_index = await asyncio.gather(
-                self.krx.latest_index_daily("KOSPI", as_of),
-                self.krx.latest_index_daily("KOSDAQ", as_of),
-            )
-            kospi_stocks, kosdaq_stocks = await asyncio.gather(
-                self.krx.stock_daily("KOSPI", kospi_index["date"]),
-                self.krx.stock_daily("KOSDAQ", kosdaq_index["date"]),
-            )
-        except ProviderError as provider_error:
-            try:
-                saved = await asyncio.to_thread(self._saved_market, as_of)
-            except ProviderError:
-                raise provider_error
+        from_store = saved_only
+        if saved_only:
+            saved = await asyncio.to_thread(self._saved_market, as_of)
             (kospi_index, kospi_stocks), (kosdaq_index, kosdaq_stocks) = saved["KOSPI"], saved["KOSDAQ"]
-            from_store = True
+        else:
+            try:
+                kospi_index, kosdaq_index = await asyncio.gather(
+                    self.krx.latest_index_daily("KOSPI", as_of),
+                    self.krx.latest_index_daily("KOSDAQ", as_of),
+                )
+                kospi_stocks, kosdaq_stocks = await asyncio.gather(
+                    self.krx.stock_daily("KOSPI", kospi_index["date"]),
+                    self.krx.stock_daily("KOSDAQ", kosdaq_index["date"]),
+                )
+            except ProviderError as provider_error:
+                try:
+                    saved = await asyncio.to_thread(self._saved_market, as_of)
+                except ProviderError:
+                    raise provider_error
+                (kospi_index, kospi_stocks), (kosdaq_index, kosdaq_stocks) = saved["KOSPI"], saved["KOSDAQ"]
+                from_store = True
 
         kospi_date = kospi_index["date"]
         kosdaq_date = kosdaq_index["date"]
@@ -302,7 +308,11 @@ class MarketDataService:
             kospi_index.get("fallback_used") or kosdaq_index.get("fallback_used")
         )
         if from_store:
-            freshness_message = "KRX 연결을 확인할 수 없어 이 PC에 저장된 확정 일봉을 표시합니다."
+            freshness_message = (
+                "이 PC에 저장된 확정 일봉입니다. 최신 KRX 조회 결과와 구분합니다."
+                if saved_only else
+                "KRX 연결을 확인할 수 없어 이 PC에 저장된 확정 일봉을 표시합니다."
+            )
             freshness_status = "FALLBACK"
         elif fallback_used:
             requested_label = (
@@ -339,7 +349,8 @@ class MarketDataService:
                 "aggregate_reason": None if aggregate_available else (
                     "MARKET_DATE_MISMATCH" if kospi_date != kosdaq_date else "MARKET_EVIDENCE_INCOMPLETE"
                 ),
-                "retry_note": ("시세 기준일과 데이터 연결 설정을 확인하세요." if from_store else
+                "retry_note": ("최신 KRX 조회 전 저장 자료입니다." if saved_only else
+                               "시세 기준일과 데이터 연결 설정을 확인하세요." if from_store else
                                "당일 KRX 빈 응답은 5분만 임시 보관하고 이후 다시 확인합니다."),
             },
             "market_sessions": market_sessions,

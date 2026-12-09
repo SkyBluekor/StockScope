@@ -288,6 +288,7 @@ export default function App() {
   const [activeDataTask, setActiveDataTask] = useState<DataTaskSnapshot | null>(() => readActiveDataTask());
   const [dashboard, setDashboard] = useState<MarketDashboard | null>(null);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
+  const dashboardInFlight = useRef(false);
   const [loading, setLoading] = useState(false);
   const [macroReference, setMacroReference] = useState<MacroReferenceDiagnosticResponse | null>(null);
   const [macroReferenceLoading, setMacroReferenceLoading] = useState(false);
@@ -445,11 +446,22 @@ export default function App() {
   }
 
   async function loadDashboard() {
+    if (dashboardInFlight.current) return;
+    dashboardInFlight.current = true;
     setLoading(true);
     setDashboardError(null);
     void loadMacroReference();
     try {
-      // 1) 최신 시장 데이터부터 표시합니다.
+      // Show confirmed local EOD immediately; absence is not an upstream error.
+      // Keep its original date/source while the regular KRX request runs.
+      if (dashboard == null) {
+        try {
+          const saved = await fetchMarketDashboard(true);
+          setDashboard(saved);
+        } catch {
+          // Fresh checkout or unavailable local store: continue normal lookup.
+        }
+      }
       const result = await fetchMarketDashboard();
       setDashboard(result);
       setLoading(false);
@@ -459,7 +471,7 @@ export default function App() {
       void fetchMarketHistory()
         .then((history) => {
           setDashboard((current) =>
-            current
+            current === result
               ? {
                   ...current,
                   history: { kospi: history.kospi, kosdaq: history.kosdaq },
@@ -473,6 +485,8 @@ export default function App() {
     } catch (error) {
       setDashboardError(error instanceof Error ? error.message : "시장 대시보드 조회 실패");
       setLoading(false);
+    } finally {
+      dashboardInFlight.current = false;
     }
   }
 
