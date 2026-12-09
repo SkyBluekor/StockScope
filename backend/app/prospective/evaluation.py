@@ -340,14 +340,13 @@ class ProspectiveEvaluator:
         lowest: Decimal | None = None
         entry_rule = plan["entry_rule"]
         entry_comparable = _entry_comparable(entry_rule)
-        entry_touched = False
+        entry_touch_day: str | None = None
         stop = plan["stop_price"]
         target1 = plan["target1_price"]
         target2 = plan["target2_price"]
-        stop_touched = False
-        target1_touched = False
-        target2_touched = False
-
+        stop_touch_day: str | None = None
+        target1_touch_day: str | None = None
+        target2_touch_day: str | None = None
         for bas_dd in future_days:
             row = future_rows.get(bas_dd) or {}
             high = _decimal(row.get("high"))
@@ -356,28 +355,115 @@ class ProspectiveEvaluator:
                 continue
             highest = high if highest is None or high > highest else highest
             lowest = low if lowest is None or low < lowest else lowest
-            if entry_comparable and not entry_touched and _entry_touched(entry_rule, low=low, high=high):
-                entry_touched = True
-            if stop is not None and low <= stop:
-                stop_touched = True
-            if target1 is not None and high >= target1:
-                target1_touched = True
-            if target2 is not None and high >= target2:
-                target2_touched = True
+            if entry_comparable and entry_touch_day is None and _entry_touched(
+                entry_rule, low=low, high=high,
+            ):
+                entry_touch_day = bas_dd
+            if stop is not None and stop_touch_day is None and low <= stop:
+                stop_touch_day = bas_dd
+            if target1 is not None and target1_touch_day is None and high >= target1:
+                target1_touch_day = bas_dd
+            if target2 is not None and target2_touch_day is None and high >= target2:
+                target2_touch_day = bas_dd
 
+        def iso_day(raw: str | None) -> str | None:
+            if raw and len(raw) == 8 and raw.isdigit():
+                return f"{raw[:4]}-{raw[4:6]}-{raw[6:8]}"
+            return raw
+
+        has_plan = bool(entry_comparable or stop is not None or target1 is not None or target2 is not None)
+        has_future_data = bool(future_days)
+        if not has_plan:
+            plan_status = "PLAN_UNAVAILABLE"
+        elif not has_future_data:
+            plan_status = "AWAITING_MARKET_DATA"
+        else:
+            plan_status = "OBSERVED"
+
+        if not entry_comparable:
+            entry_status = "NOT_COMPARABLE"
+        elif not has_future_data:
+            entry_status = "AWAITING_DATA"
+        elif entry_touch_day is not None:
+            entry_status = "TRIGGERED"
+        else:
+            entry_status = "NOT_TRIGGERED"
+
+        def event_status(price: Decimal | None, touch_day: str | None) -> str:
+            if price is None:
+                return "NOT_COMPARABLE"
+            if not has_future_data:
+                return "AWAITING_DATA"
+            if touch_day is None:
+                return "NOT_REACHED"
+            if not entry_comparable:
+                return "ENTRY_RULE_UNAVAILABLE"
+            if entry_touch_day is None:
+                return "WITHOUT_ENTRY"
+            if touch_day < entry_touch_day:
+                return "BEFORE_ENTRY"
+            if touch_day == entry_touch_day:
+                return "SAME_DAY_ORDER_UNKNOWN"
+            return "AFTER_ENTRY"
+
+        latest_day = future_days[-1] if future_days else None
+        latest_close = _decimal((future_rows.get(latest_day) or {}).get("close")) if latest_day else None
+        conflict_dates = sorted({
+            day for day in (stop_touch_day,)
+            if day is not None and day in {target1_touch_day, target2_touch_day}
+        })
+        strategy_plan = {
+            "status": plan_status,
+            "entry_rule": {
+                "kind": str(entry_rule.get("kind") or "UNAVAILABLE").upper(),
+                "range_low": _float(_decimal(entry_rule.get("range_low"))),
+                "range_high": _float(_decimal(entry_rule.get("range_high"))),
+                "trigger_price": _float(_decimal(entry_rule.get("trigger_price"))),
+            },
+            "signal_close": _float(reference),
+            "latest_close": _float(latest_close),
+            "latest_date": iso_day(latest_day),
+            "observed_trading_days": len(future_days),
+            "entry": {
+                "status": entry_status,
+                "touched": entry_touch_day is not None,
+                "touch_date": iso_day(entry_touch_day),
+            },
+            "stop_price": _float(stop),
+            "stop": {
+                "status": event_status(stop, stop_touch_day),
+                "touched": stop_touch_day is not None,
+                "touch_date": iso_day(stop_touch_day),
+            },
+            "target1_price": _float(target1),
+            "target1": {
+                "status": event_status(target1, target1_touch_day),
+                "touched": target1_touch_day is not None,
+                "touch_date": iso_day(target1_touch_day),
+            },
+            "target2_price": _float(target2),
+            "target2": {
+                "status": event_status(target2, target2_touch_day),
+                "touched": target2_touch_day is not None,
+                "touch_date": iso_day(target2_touch_day),
+            },
+            "same_day_stop_target_conflict": bool(conflict_dates),
+            "same_day_conflict_dates": [iso_day(day) for day in conflict_dates],
+        }
         return {
             "reference_price": _float(reference),
             "returns": returns,
             "mfe_pct": _pct(highest, reference),
             "mae_pct": _pct(lowest, reference),
             "entry_comparable": entry_comparable,
-            "entry_touched": entry_touched,
+            "entry_touched": entry_touch_day is not None,
             "stop_comparable": stop is not None,
-            "stop_touched": stop_touched,
+            "stop_touched": stop_touch_day is not None,
             "target1_comparable": target1 is not None,
-            "target1_touched": target1_touched,
+            "target1_touched": target1_touch_day is not None,
             "target2_comparable": target2 is not None,
-            "target2_touched": target2_touched,
+            "target2_touched": target2_touch_day is not None,
+            "strategy_plan": strategy_plan,
         }
 
     @staticmethod
@@ -723,6 +809,7 @@ class ProspectiveEvaluator:
             "return_20d": returns.get(20),
             "mfe_pct": observation["mfe_pct"],
             "mae_pct": observation["mae_pct"],
+            "strategy_plan": observation["strategy_plan"],
             "entry_comparable": 1 if observation["entry_comparable"] else 0,
             "entry_touched": 1 if observation["entry_touched"] else 0,
             "stop_comparable": 1 if observation["stop_comparable"] else 0,

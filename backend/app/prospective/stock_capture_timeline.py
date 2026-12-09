@@ -46,11 +46,20 @@ def _window(status: str, change: float | None = None) -> dict[str, Any]:
 def _observation(sample: dict[str, Any], category: str,
                  evaluator: ProspectiveEvaluator | None, cutoff: str) -> dict[str, Any]:
     if sample["action"] != "ENTRY_CANDIDATE":
-        return {f"{w}d": _window("NOT_ENTRY_CANDIDATE") for w in WINDOWS}
+        return {
+            "windows": {f"{w}d": _window("NOT_ENTRY_CANDIDATE") for w in WINDOWS},
+            "strategy_plan": {"status": "NOT_ENTRY_CANDIDATE"},
+        }
     if category not in {"LEGACY_LIMITED", "LOCAL_VALIDATED"}:
-        return {f"{w}d": _window("INTEGRITY_NOT_VERIFIED") for w in WINDOWS}
+        return {
+            "windows": {f"{w}d": _window("INTEGRITY_NOT_VERIFIED") for w in WINDOWS},
+            "strategy_plan": {"status": "INTEGRITY_NOT_VERIFIED"},
+        }
     if evaluator is None:
-        return {f"{w}d": _window("MARKET_EVIDENCE_UNAVAILABLE") for w in WINDOWS}
+        return {
+            "windows": {f"{w}d": _window("MARKET_EVIDENCE_UNAVAILABLE") for w in WINDOWS},
+            "strategy_plan": {"status": "MARKET_EVIDENCE_UNAVAILABLE"},
+        }
     try:
         evaluation = evaluator.evaluate_sample(
             sample=sample,
@@ -61,14 +70,20 @@ def _observation(sample: dict[str, Any], category: str,
             signal_date=str(sample["signal_date"]),
         )
         return {
-            f"{w}d": _window(
-                checked[w][0],
-                round(checked[w][1], 4) if checked[w][1] is not None else None,
-            ) for w in WINDOWS
+            "windows": {
+                f"{w}d": _window(
+                    checked[w][0],
+                    round(checked[w][1], 4) if checked[w][1] is not None else None,
+                ) for w in WINDOWS
+            },
+            "strategy_plan": evaluation.get("strategy_plan") or {"status": "PLAN_UNAVAILABLE"},
         }
     except (ProspectiveEvaluationError, sqlite3.Error, ValueError,
             TypeError, KeyError, OverflowError):
-        return {f"{w}d": _window("MARKET_EVIDENCE_UNAVAILABLE") for w in WINDOWS}
+        return {
+            "windows": {f"{w}d": _window("MARKET_EVIDENCE_UNAVAILABLE") for w in WINDOWS},
+            "strategy_plan": {"status": "MARKET_EVIDENCE_UNAVAILABLE"},
+        }
 
 
 def stock_capture_timeline(
@@ -174,7 +189,9 @@ def stock_capture_timeline(
                         raise DecisionReviewContractError("G2_03_UNSUPPORTED_CATEGORY")
                 except (DecisionReviewContractError, KeyError, TypeError, ValueError):
                     category = "INVALID"
-                windows = _observation(sample, category, evaluator, cutoff)
+                observed = _observation(sample, category, evaluator, cutoff)
+                windows = observed["windows"]
+                strategy_plan = observed["strategy_plan"]
                 entries.append({
                     "capture_id": capture_id,
                     "signal_date": row["s_signal_date"],
@@ -186,6 +203,7 @@ def stock_capture_timeline(
                     "candidate_state": row["s_candidate_state"],
                     "rank": row["s_rank"] if type(row["s_rank"]) is int and row["s_rank"] > 0 else None,
                     "integrity_category": category,
+                    "strategy_plan": strategy_plan,
                     "scanner_version": row["scanner_version"],
                     "market_scope": row["market_scope"],
                     "candidate_limit": row["candidate_limit"],
