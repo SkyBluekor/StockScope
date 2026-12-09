@@ -94,7 +94,13 @@ def test_journal_shows_entry_and_reference_windows_without_execution(tmp_path, m
             assert spec["require_complete_market_eod"] is True
             assert "as_of_date" in spec
             assert sample["snapshot"]["private"] == "do-not-export"
-            return {"available_trading_days": 0}
+            return {
+                "available_trading_days": 0,
+                "strategy_plan": {
+                    "status": "OBSERVED",
+                    "entry": {"status": "TRIGGERED", "touched": True, "touch_date": "2026-10-28"},
+                },
+            }
 
     def windows(_result, _cutoff, *, signal_date):
         assert signal_date == SIGNAL_DATE
