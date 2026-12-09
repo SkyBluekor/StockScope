@@ -347,12 +347,14 @@ class ProspectiveEvaluator:
         stop_touch_day: str | None = None
         target1_touch_day: str | None = None
         target2_touch_day: str | None = None
+        valid_ohlc_days = 0
         for bas_dd in future_days:
             row = future_rows.get(bas_dd) or {}
             high = _decimal(row.get("high"))
             low = _decimal(row.get("low"))
             if high is None or low is None:
                 continue
+            valid_ohlc_days += 1
             highest = high if highest is None or high > highest else highest
             lowest = low if lowest is None or low < lowest else lowest
             if entry_comparable and entry_touch_day is None and _entry_touched(
@@ -372,11 +374,14 @@ class ProspectiveEvaluator:
             return raw
 
         has_plan = bool(entry_comparable or stop is not None or target1 is not None or target2 is not None)
-        has_future_data = bool(future_days)
+        has_future_data = valid_ohlc_days > 0
+        partial_ohlc = valid_ohlc_days < len(future_days)
         if not has_plan:
             plan_status = "PLAN_UNAVAILABLE"
         elif not has_future_data:
             plan_status = "AWAITING_MARKET_DATA"
+        elif partial_ohlc:
+            plan_status = "PARTIAL_MARKET_DATA"
         else:
             plan_status = "OBSERVED"
 
@@ -386,6 +391,8 @@ class ProspectiveEvaluator:
             entry_status = "AWAITING_DATA"
         elif entry_touch_day is not None:
             entry_status = "TRIGGERED"
+        elif partial_ohlc:
+            entry_status = "INCOMPLETE_DATA"
         else:
             entry_status = "NOT_TRIGGERED"
 
@@ -395,7 +402,7 @@ class ProspectiveEvaluator:
             if not has_future_data:
                 return "AWAITING_DATA"
             if touch_day is None:
-                return "NOT_REACHED"
+                return "INCOMPLETE_DATA" if partial_ohlc else "NOT_REACHED"
             if not entry_comparable:
                 return "ENTRY_RULE_UNAVAILABLE"
             if entry_touch_day is None:
@@ -424,6 +431,7 @@ class ProspectiveEvaluator:
             "latest_close": _float(latest_close),
             "latest_date": iso_day(latest_day),
             "observed_trading_days": len(future_days),
+            "valid_ohlc_days": valid_ohlc_days,
             "entry": {
                 "status": entry_status,
                 "touched": entry_touch_day is not None,
