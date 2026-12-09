@@ -65,7 +65,7 @@
 
 | 항목 | 실제 확인값 |
 |---|---|
-| 후보 commit SHA / CI run | `36c28b3d9cdd1c4d2aad3c425855b3ee9394f1e9` / 47758254680 |
+| 후보 commit SHA / CI run | `bc00f3de8d202d4db0dc9822d331df703f9b02da` / [48254508694](https://github.com/SkyBluekor/StockScope/actions/runs/48254508694) 및 [48254516874](https://github.com/SkyBluekor/StockScope/actions/runs/48254516874), 4/4 PASS |
 | Windows / 브라우저 / 해상도 / 배율 / 테마 | 미확인 |
 | 원본 보존·격리 여부 / 복구 점검 | 미확인 |
 | U1~U8 통과·실패·HOLD | 미수행 |
@@ -145,4 +145,29 @@ B 손실 진단은 통합 기술서 §11.5.2의 동일 20종목 명령을 그대
 .\.venv\Scripts\python.exe -m tools.data.personal_acceptance --writers-stopped
 ~~~
 
-LOCALAPPDATA의 신규 StockScope-Acceptance 폴더에 guard/doctor/research 로그와 고정 20종목 상세 JSON을 저장한다. 대화에 전달할 파일은 share-summary.json만 사용한다. 원본 상세 보고서 및 로그는 로컬 보존한다. report의 상태·미확인 항목은 결과대로 유지하고 실제 U1~U8 및 백업/복구는 기존 체크리스트로 확인한다. PowerShell 5.1의 UTF-8 BOM 삽입으로 경로검사 stdin 구문 오류가 확인되어 Python 검사 파일을 직접 실행하도록 수정했다. 이 수정의 CI는 별도 확인한다.
+LOCALAPPDATA의 신규 StockScope-Acceptance 폴더에 guard/doctor/research 로그와 고정 20종목 상세 JSON을 저장한다. 대화에 전달할 파일은 share-summary.json만 사용한다. 원본 상세 보고서 및 로그는 로컬 보존한다. report의 상태·미확인 항목은 결과대로 유지하고 실제 U1~U8 및 백업/복구는 기존 체크리스트로 확인한다. PowerShell 5.1의 UTF-8 BOM 삽입으로 경로검사 stdin 구문 오류가 확인되어 Python 검사 파일을 직접 실행하도록 수정했다. 이 수정의 push 및 PR CI 4/4 PASS를 확인했다.
+
+
+### 고정 인수 후보 적용 (2026-12-09)
+
+이 절이 §5의 이전 후보 및 연구 명령보다 우선한다. 실제 프로젝트 폴더에서 서버·예약 수집·동기화·복원·정책 writer를 정상 중지한 뒤 실행한다. 작업 브랜치가 다르거나 추적/비무시 파일 변경이 있거나 로컬 이력이 후보와 달라지면 중단한다. 자동 브랜치 변경·reset·stash·DB 복원은 하지 않는다. 최신 원격 tip을 무조건 pull하지 않고 통과한 후보 SHA만 fast-forward 대상으로 사용한다.
+
+~~~powershell
+$branch = "codex/p0-01-mvp-c1-c2-integration-20261022"
+$candidate = "bc00f3de8d202d4db0dc9822d331df703f9b02da"
+$currentBranch = git branch --show-current
+if ($LASTEXITCODE -ne 0 -or $currentBranch -ne $branch) { throw "Check branch" }
+$dirty = @(git status --porcelain)
+if ($LASTEXITCODE -ne 0 -or $dirty.Count -gt 0) { throw "Check local changes" }
+git fetch origin $branch
+if ($LASTEXITCODE -ne 0) { throw "Fetch failed" }
+git merge-base --is-ancestor HEAD $candidate
+if ($LASTEXITCODE -ne 0) { throw "Candidate is not a fast-forward from this checkout" }
+git merge --ff-only $candidate
+if ($LASTEXITCODE -ne 0) { throw "Fast-forward failed" }
+$actual = git rev-parse HEAD
+if ($LASTEXITCODE -ne 0 -or $actual -ne $candidate) { throw "Unexpected candidate SHA" }
+.\.venv\Scripts\python.exe -m tools.data.personal_acceptance --writers-stopped
+~~~
+
+명령이 반환한 share-summary.json을 로컬 확인 후 전달한다. 전체 로그·상세 거래 보고서·.env·DB 파일은 전송하지 않는다. READONLY_EVIDENCE_COLLECTED는 수집 성공이며 개인판 승인과 다르다. 복구/실제 U1~U8/독립 실행 여부는 기존 인수 항목에 기록한다. 원격 개발은 다음 실자료에 근거해 필요한 변경만 수행한다.
