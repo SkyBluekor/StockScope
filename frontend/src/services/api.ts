@@ -3462,6 +3462,9 @@ export type SavedCaptureJournalIndex = {
   status: string;
   read_only: boolean;
   captures: SavedCaptureJournalItem[];
+  next_offset?: number | null;
+  limit?: number;
+  offset?: number;
 };
 
 export type SavedCaptureWindow = {
@@ -3495,9 +3498,10 @@ export type SavedCaptureJournalDetail = {
   candidates: SavedCaptureObservation[];
 };
 
-export async function listSavedCaptureJournal(): Promise<SavedCaptureJournalIndex> {
+export async function listSavedCaptureJournal(limit = 20, offset = 0): Promise<SavedCaptureJournalIndex> {
+  const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   return asJson<SavedCaptureJournalIndex>(
-    await fetch("/api/simulation/prospective/capture-journal?limit=20"),
+    await fetch("/api/simulation/prospective/capture-journal?" + query.toString()),
   );
 }
 

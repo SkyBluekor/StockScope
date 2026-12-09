@@ -16,7 +16,7 @@ export type HoldingsViewContext = {
   selectedStockId: string | null;
 };
 
-export type TrackingMode = "tracking" | "historical";
+export type TrackingMode = "recommendations" | "tracking" | "historical";
 
 const ANALYSIS_KEY = "stockscope-analysis-context-v1";
 const HOLDINGS_KEY = "stockscope-holdings-context-v1";
@@ -89,12 +89,14 @@ export function writeHoldingsViewContext(value: HoldingsViewContext) {
 }
 
 export function readTrackingMode(): TrackingMode {
-  if (typeof window === "undefined") return "tracking";
+  if (typeof window === "undefined") return "recommendations";
   try {
     const value = window.sessionStorage.getItem(TRACKING_KEY);
-    return value === "historical" ? "historical" : "tracking";
+    return value === "tracking" || value === "historical" || value === "recommendations"
+      ? value
+      : "recommendations";
   } catch {
-    return "tracking";
+    return "recommendations";
   }
 }
 

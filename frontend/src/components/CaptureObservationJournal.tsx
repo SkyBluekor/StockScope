@@ -49,6 +49,8 @@ export default function CaptureObservationJournal({
   const [detail, setDetail] = useState<SavedCaptureJournalDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [nextOffset, setNextOffset] = useState<number | null>(null);
   const [revision, setRevision] = useState(0);
   const [selectedStock, setSelectedStock] = useState<SelectedScannerStock | null>(null);
 
@@ -57,7 +59,8 @@ export default function CaptureObservationJournal({
     let alive = true;
     setBusy(true);
     setError(null);
-    void listSavedCaptureJournal().then(reply => {
+    setNextOffset(null);
+    void listSavedCaptureJournal(20, 0).then(reply => {
       if (!alive) return;
       if (reply.status !== "READY") {
         setCaptures([]);
@@ -65,6 +68,7 @@ export default function CaptureObservationJournal({
         return;
       }
       setCaptures(reply.captures);
+      setNextOffset(reply.next_offset ?? null);
       setSelected(previous => {
         const preferred = currentCaptureId && reply.captures.some(c => c.id === currentCaptureId)
           ? currentCaptureId : null;
@@ -104,6 +108,28 @@ export default function CaptureObservationJournal({
     return () => { alive = false; };
   }, [active, selected, revision]);
 
+  async function loadMoreCaptures() {
+    if (nextOffset === null || loadingMore) return;
+    setLoadingMore(true);
+    setError(null);
+    try {
+      const reply = await listSavedCaptureJournal(20, nextOffset);
+      if (reply.status !== "READY") {
+        setError("이전 추천 기록을 불러올 수 없어요. (" + reply.status + ")");
+        return;
+      }
+      setCaptures(current => {
+        const known = new Set(current.map(item => item.id));
+        return [...current, ...reply.captures.filter(item => !known.has(item.id))];
+      });
+      setNextOffset(reply.next_offset ?? null);
+    } catch {
+      setError("이전 추천 기록을 불러오지 못했어요.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
   return (
     <section className="scanner-capture-journal" aria-label="저장 후보 날짜별 관찰">
       <div className="scanner-capture-journal-head">
@@ -131,9 +157,16 @@ export default function CaptureObservationJournal({
                 ))}
               </select>
             </label>
-            <button type="button" disabled={busy} onClick={() => setRevision(v => v + 1)}>
-              {busy ? "확인 중..." : "최신 관찰 갱신"}
-            </button>
+            <div className="scanner-capture-journal-actions">
+              <button type="button" disabled={busy} onClick={() => setRevision(v => v + 1)}>
+                {busy ? "확인 중..." : "최신 관찰 갱신"}
+              </button>
+              {nextOffset !== null && (
+                <button type="button" disabled={busy || loadingMore} onClick={() => void loadMoreCaptures()}>
+                  {loadingMore ? "불러오는 중..." : "이전 추천 기록 더 보기"}
+                </button>
+              )}
+            </div>
           </div>
           {error && <p className="scanner-capture-journal-error" role="alert">{error}</p>}
           {!busy && captures.length === 0 && !error && <p>저장된 COMPLETE 후보 기록이 없습니다.</p>}
