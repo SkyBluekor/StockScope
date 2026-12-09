@@ -117,7 +117,7 @@ def list_prospective_captures(
 @router.get("/capture-journal")
 def list_scanner_capture_journal(
     limit: int = Query(default=20, ge=1, le=50),
-    offset: int = Query(default=0, ge=0, le=100000),
+    offset: int = 0,
 ):
     """User-facing saved Scanner history; never starts another Scanner job."""
     service = _service()

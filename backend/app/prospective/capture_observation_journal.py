@@ -53,11 +53,10 @@ def _base(status: str, **extra: Any) -> dict[str, Any]:
 def list_journal(
     simulation_db: Path, *, limit: int = 20, offset: int = 0,
 ) -> dict[str, Any]:
-    if (
-        type(limit) is not int or not 1 <= limit <= MAX_CAPTURE_RESULTS
-        or type(offset) is not int or not 0 <= offset <= MAX_CAPTURE_OFFSET
-    ):
-        return _base("INVALID_QUERY", captures=[], next_offset=None)
+    if type(limit) is not int or not 1 <= limit <= MAX_CAPTURE_RESULTS:
+        return _base("INVALID_LIMIT", captures=[], next_offset=None)
+    if type(offset) is not int or not 0 <= offset <= MAX_CAPTURE_OFFSET:
+        return _base("INVALID_OFFSET", captures=[], next_offset=None)
     try:
         with closing(_conn(simulation_db)) as conn:
             rows = conn.execute(
