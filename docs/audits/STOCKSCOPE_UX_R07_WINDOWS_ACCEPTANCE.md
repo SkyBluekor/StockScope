@@ -117,3 +117,21 @@ Write-Host "Full local report: $report"
 - C: 기존 U7에서 실제 운영 policy source/fallback, 등록 연구와 승인 차단 상태를 확인한다. doctor의 P4 manifest 상태는 준비도일 뿐 성과/승격이 아니다. 실제 저장된 연구 manifest, Shadow 관측 및 독립 holdout은 기존 도구의 명시 입력과 적격 증거가 있을 때만 다음 연구에 사용한다. U2 AI 탭에서 미제공/조회 오류/준비 상태를 확인한다. B4 실제 메모 저장·모델 확인·전송 preview는 별도 선택과 허용된 로컬 입력/격리 환경이 있을 때만 확인하며, AI 호출/정책 적용/운영 migration은 이 묶음으로 승인되지 않는다.
 
 **한 번에 전달할 결과:** 후보 SHA, restore guard와 doctor의 요약(개인 종목/키 제외), B status/reason/calendar 및 집계 결과, U1~U8 중 실제 문제만 화면 ID/배율/기대·실제와 함께 기록. 확인하지 못한 항목은 미수행/HOLD로 명시한다. 다음 작업은 이 실제 증거에서 발생한 문제 또는 자료 부족을 해결하는 것이며 반복적인 합성 CI나 신규 하위 명세로 대체하지 않는다.
+
+
+## 6. 개인판 고정·개발 환경 분리 준비 (2026-12-09)
+
+- A 인수 전에는 승인된 개인판이 존재한다고 가정하지 않는다. 최신 통합 후보에서 기존 §5의 restore guard/doctor, 일관된 backup, U1~U8을 일괄 확인한다. 사용자 인수 통과 후 실제 검증 SHA를 기록하고 개인판 checkout을 유지한다. 실사용 환경에서 개발 branch pull/reset/실험 migration을 수행하지 않는다.
+- 개발용으로 개인판 밖의 **새 sibling worktree**를 만들고 별도 개발 branch를 사용한다. 기존 worktree가 있는 경로에는 생성하지 않는다. clean shell에서 STOCKSCOPE_* / PYTHONPATH / PYTHONHOME / VIRTUAL_ENV의 상속이 없음을 확인하고 새 작업 폴더의 .env를 복사하지 않는다. 기존 setup.ps1로 별도 .venv/node_modules 및 새 runtime을 준비한다. 원본 DB/WAL, 설정, 비밀키, 승인 정책, Drive transport를 그대로 공유하지 않는다. 필요 시 기존 SQLite backup/격리 복원 절차로 승인된 데이터 사본만 가져온다.
+- 기존 run-dev.ps1의 기본 포트 8000/5173을 유지한다. 새 개발 checkout에서 포트 8001/5174를 지정할 수 있고 Vite의 상대 /api proxy는 해당 backend 포트만 가리킨다. strictPort로 임의 frontend 포트 변경을 막는다. -CheckOnly는 restore guard 및 포트 점검 후 서버를 시작하지 않는다. -IsolatedFrom에 개인판 절대경로를 지정하면 겹친 checkout, 기본 포트, 상속 StockScope/Python 설정, 런타임/환경파일 경로 리디렉션 및 하드링크를 차단한다. 이는 파일 경로 검사이며 네트워크 차단·전역 writer lock·모든 실행 경로의 강제 격리를 보증하지 않는다. setup 이전에는 새 폴더/clean shell 조건을 먼저 지킨다.
+- 실제 개인판 사용 시작 및 rollback 검증, 양 checkout 동시 브라우저 연결의 정확한 데이터 소유자 확인은 사용자 PC 인수에서 기록한다. 운영 policy 승인/실거래/유료 호출은 이 작업의 범위 밖이다.
+
+예시: 새 개발 checkout에서만 아래 명령을 실행한다. 개인판 경로는 실제 확인된 위치를 입력한다.
+
+~~~powershell
+.\run-dev.ps1 -BackendPort 8001 -FrontendPort 5174 -IsolatedFrom <개인판 절대경로> -CheckOnly
+# preflight 통과 후 명시 실행
+.\run-dev.ps1 -BackendPort 8001 -FrontendPort 5174 -IsolatedFrom <개인판 절대경로>
+~~~
+
+B 손실 진단은 통합 기술서 §11.5.2의 동일 20종목 명령을 그대로 쓴다. 새 market_close_context는 종료 거래의 진입일/청산일 양 종목·지수 종가끼리 비교하는 설명용 관측이다. 당일 거래 및 누락/이상 종가는 분모에서 별도 제외하며 END_OF_DATA는 종료 거래가 아니다. 실제 체결 상대성과·고정 관측 기간·독립 표본·자본곡선 기반 NO_TRADE 평가와는 다르다. flat_cash_trade_context는 거래 단위 순수익과 0의 차이만 제공한다.

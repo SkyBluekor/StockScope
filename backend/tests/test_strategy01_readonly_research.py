@@ -9,7 +9,7 @@ import pytest
 
 from app.market.session_calendar_s21 import closure_evidence
 from tools.data.analyze_strategy01_existing10 import (
-    ReadOnlyExitRegistry, _summary, _loss_diagnostics, checked_rows, coverage_hash_candidates,
+    ReadOnlyExitRegistry, _summary, _loss_diagnostics, _market_close_context, checked_rows, coverage_hash_candidates,
     open_readonly, study, study_bundle, summary_view, write_json_report,
 )
 
@@ -307,6 +307,12 @@ def test_fixed_coverage_hash_cohort_is_disjoint_and_never_uses_returns(tmp_path)
                 assert all(diag["aggregate"][k]==v for k,v in row["closed_metrics"].items())
                 assert sum(x["closed_trades"] for x in diag["by_symbol"])==row["closed_metrics"]["closed_trades"]
                 assert sum(x["censored"] for x in diag["by_symbol"])==row["end_of_data_censored"]
+                context=row["market_close_context"]
+                assert context["closed_trade_count"]==row["closed_metrics"]["closed_trades"]
+                assert context["aggregate"]["paired_count"]+context["missing_count"]==context["closed_trade_count"]
+                assert sum(context["missing_reasons"].values())==context["missing_count"]
+                assert sum(x["paired_count"] for x in context["by_market_regime"])==context["aggregate"]["paired_count"]
+                assert row["flat_cash_trade_context"]["mean_trade_difference_pp"]==row["closed_metrics"]["expectancy_pct"]
         view=summary_view(result)
         assert view["comparisons"]==result["comparisons"]
         assert view["scenario_reports"][0]["partitions"][0]["by_market"]==result["scenario_reports"][0]["strategy_results"][0]["by_market"]
@@ -357,3 +363,37 @@ def test_research_report_output_utf8_no_overwrite(tmp_path):
     with pytest.raises(ValueError):
         write_json_report(tmp_path / "market.db", payload)
     assert not (tmp_path / "market.db").exists()
+
+
+def test_market_close_context_pairs_same_sessions_and_keeps_missing_separate():
+    def trade(entry, exit, reason="STOP", regime="TREND_DOWN", net=-2):
+        return {"entry_date":entry, "exit_date":exit, "signal_date":"2026-06-01",
+                "exit_reason":reason, "market_regime":regime, "net_return_pct":net}
+    records=[("KOSPI", {"research_symbol":"005930", "trade_history":[
+        trade("2026-06-02","2026-06-04"),
+        trade("20260602","20260602"),
+        trade("20260602","20260605"),
+        trade("20260602","20260604",reason="END_OF_DATA",net=-100),
+    ]}), ("KOSDAQ", {"research_symbol":"171090", "trade_history":[
+        trade("20260602","20260604",regime="RANGE",net=1),
+    ]})]
+    prices={("KOSPI","005930"):{"20260602":(100,1000),"20260604":(98,950)},
+            ("KOSDAQ","171090"):{"20260602":(100,1000),"20260604":(101,1020)}}
+    report=_market_close_context(records,prices)
+    assert report["status"]=="DESCRIPTIVE_ONLY"
+    assert report["closed_trade_count"]==4
+    assert report["aggregate"]["paired_count"]==2
+    assert report["missing_count"]==2
+    assert report["missing_reasons"]=={"MISSING_OR_INVALID_CLOSE":1,"SAME_SESSION_NO_CLOSE_INTERVAL":1}
+    assert report["aggregate"]["mean_relative_close_return_pp"]==1
+    assert report["aggregate"]["market_down_pairs"]==1
+    assert report["aggregate"]["outperforming_pairs"]==1
+    assert report["aggregate"]["distinct_signal_dates"]==1
+    groups={g["market"]:g for g in report["by_market_regime"]}
+    assert groups["KOSPI"]["mean_relative_close_return_pp"]==3
+    assert groups["KOSDAQ"]["mean_relative_close_return_pp"]==-1
+    assert "CLOSE_TO_CLOSE_NOT_ACTUAL_FILL_TIMES" in report["limitations"]
+    empty=_market_close_context(records,{})
+    assert empty["status"]=="NO_COMPARABLE_INTERVALS"
+    assert empty["aggregate"]["mean_relative_close_return_pp"] is None
+    assert empty["missing_count"]==4

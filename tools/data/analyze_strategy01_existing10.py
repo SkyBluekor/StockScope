@@ -205,6 +205,91 @@ def _loss_diagnostics(records: list[tuple[str, dict]]) -> dict:
     }
 
 
+def _market_close_context(records: list[tuple[str, dict]], prices: dict) -> dict:
+    """Paired price observations over trade dates, not executable excess P&L.
+
+    Both legs use the same closing sessions; actual fills can occur intraday.
+    The end date is conditional on the simulated exit rule. Never replace
+    missing endpoints, same-session intervals, or censored trades with zero.
+    """
+    pairs = []
+    missing = defaultdict(int)
+    closed_count = 0
+    for market, row in records:
+        code = row["research_symbol"]
+        series = prices.get((market, code), {})
+        for trade in row["trade_history"]:
+            if trade["exit_reason"] == "END_OF_DATA":
+                continue
+            closed_count += 1
+            start = str(trade.get("entry_date") or "").replace("-", "")
+            end = str(trade.get("exit_date") or "").replace("-", "")
+            if not start or not end or start > end:
+                missing["INVALID_INTERVAL"] += 1
+                continue
+            if start == end:
+                missing["SAME_SESSION_NO_CLOSE_INTERVAL"] += 1
+                continue
+            try:
+                stock0, index0 = series[start]
+                stock1, index1 = series[end]
+                if not all(math.isfinite(v) and v > 0 for v in (stock0, index0, stock1, index1)):
+                    raise ValueError("invalid close")
+                stock_ret = (stock1 / stock0 - 1) * 100
+                index_ret = (index1 / index0 - 1) * 100
+                if not all(math.isfinite(v) for v in (stock_ret, index_ret, stock_ret-index_ret)):
+                    raise ValueError("invalid return")
+            except (KeyError, TypeError, ValueError, OverflowError):
+                missing["MISSING_OR_INVALID_CLOSE"] += 1
+                continue
+            pairs.append({
+                "market": market, "code": code,
+                "signal_date": str(trade.get("signal_date") or "").replace("-", ""),
+                "market_regime": str(trade.get("market_regime") or "UNKNOWN"),
+                "entry_date": start, "exit_date": end,
+                "stock_close_return_pct": stock_ret, "index_close_return_pct": index_ret,
+                "relative_close_return_pp": stock_ret-index_ret,
+                "simulated_net_return_pct": float(trade["net_return_pct"]),
+            })
+
+    def metrics(rows):
+        def mean(key):
+            return round(statistics.fmean(r[key] for r in rows), 4) if rows else None
+        return {
+            "paired_count": len(rows),
+            "distinct_signal_dates": len({r["signal_date"] for r in rows if r["signal_date"]}),
+            "mean_stock_close_return_pct": mean("stock_close_return_pct"),
+            "mean_index_close_return_pct": mean("index_close_return_pct"),
+            "mean_relative_close_return_pp": mean("relative_close_return_pp"),
+            "market_down_pairs": sum(r["index_close_return_pct"] < 0 for r in rows),
+            "outperforming_pairs": sum(r["relative_close_return_pp"] > 0 for r in rows),
+            "mean_simulated_net_return_pct_context_only": mean("simulated_net_return_pct"),
+        }
+
+    groups = defaultdict(list)
+    for row in pairs:
+        groups[(row["market"], row["market_regime"])].append(row)
+    return {
+        "contract": "STRATEGY01_PAIRED_CLOSE_CONTEXT_V1",
+        "status": "DESCRIPTIVE_ONLY" if pairs else "NO_COMPARABLE_INTERVALS",
+        "closed_trade_count": closed_count,
+        "missing_count": closed_count-len(pairs),
+        "missing_reasons": dict(sorted(missing.items())),
+        "aggregate": metrics(pairs),
+        "by_market_regime": [
+            {"market": market, "market_regime": regime, **metrics(groups[(market, regime)])}
+            for market, regime in sorted(groups)
+        ],
+        "limitations": [
+            "CLOSE_TO_CLOSE_NOT_ACTUAL_FILL_TIMES",
+            "EXIT_CONDITIONAL_SAMPLE_NOT_FIXED_HORIZON",
+            "PRICE_RETURN_NOT_TOTAL_RETURN_OR_EXECUTABLE_BENCHMARK",
+            "PIT_AND_CORPORATE_ACTIONS_UNVERIFIED",
+            "CORRELATED_TRADES_NOT_INDEPENDENT_OR_PORTFOLIO",
+        ],
+    }
+
+
 def study(conn, *, end: str, days: int = 40, warmup: int = 120,
           per_market: int = 2, cost: float = 0.3, max_hold: int = 20,
           check_only: bool = False, market: str = "ALL", ticker: str | None = None,
@@ -339,6 +424,7 @@ def study(conn, *, end: str, days: int = 40, warmup: int = 120,
     engine.production_exit = ProductionExitPolicyEngine(engine.base, registry)
     result["exit_policy_cache_token"] = registry.cache_token()
     by_strategy = defaultdict(list)
+    paired_close_prices = {}
     evaluated = []
     split = common[warmup + days // 2 - 1]
     for item in selected:
@@ -363,6 +449,11 @@ def study(conn, *, end: str, days: int = 40, warmup: int = 120,
             continue
         evaluated.append({"market": item["market"], "code": item["code"],
                           "signal_snapshots": len(snapshots)})
+        if diagnostics:
+            paired_close_prices[(item["market"], item["code"])] = {
+                dd: (float(stock["close"]), float(index["close"]))
+                for dd, stock, index in zip(common, item["stock"], item["index"], strict=True)
+            }
         for strategy in SUPPORTED_STRATEGIES:
             row = engine._run_strategy(
                 strategy=strategy, snapshots=snapshots,
@@ -426,6 +517,14 @@ def study(conn, *, end: str, days: int = 40, warmup: int = 120,
         })
         if diagnostics:
             output[-1]["loss_diagnostics"] = _loss_diagnostics(records)
+            output[-1]["market_close_context"] = _market_close_context(records, paired_close_prices)
+            output[-1]["flat_cash_trade_context"] = {
+                "scope": "CLOSED_TRADE_NET_RETURN_VS_ZERO_NOT_PORTFOLIO_NO_TRADE",
+                "reference_return_pct": 0.0,
+                "mean_trade_difference_pp": output[-1]["closed_metrics"]["expectancy_pct"],
+                "closed_trade_count": len(closed),
+                "interest_and_capital_allocation_modeled": False,
+            }
     result["status"] = "RESEARCH_DESCRIPTIVE_ONLY"
     result["reason"] = "PIT_AND_INDEPENDENT_OUT_OF_SAMPLE_UNVERIFIED"
     result["strategy_results"] = output
