@@ -89,14 +89,12 @@ export function writeHoldingsViewContext(value: HoldingsViewContext) {
 }
 
 export function readTrackingMode(): TrackingMode {
-  if (typeof window === "undefined") return "recommendations";
+  if (typeof window === "undefined") return "tracking";
   try {
     const value = window.sessionStorage.getItem(TRACKING_KEY);
-    return value === "tracking" || value === "historical" || value === "recommendations"
-      ? value
-      : "recommendations";
+    return value === "historical" || value === "recommendations" ? value : "tracking";
   } catch {
-    return "recommendations";
+    return "tracking";
   }
 }
 
