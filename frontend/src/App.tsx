@@ -457,7 +457,11 @@ export default function App() {
       if (dashboard == null) {
         try {
           const saved = await fetchMarketDashboard(true);
-          setDashboard(saved);
+          // Ignore generic API stubs or incomplete responses; only render a real
+          // market-dashboard contract before the regular KRX lookup completes.
+          if (saved && saved.data_freshness && saved.indices && saved.market) {
+            setDashboard(saved);
+          }
         } catch {
           // Fresh checkout or unavailable local store: continue normal lookup.
         }

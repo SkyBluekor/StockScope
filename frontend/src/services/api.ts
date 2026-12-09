@@ -613,8 +613,12 @@ export async function fetchScannerDjiLocalReference(
 }
 
 export async function fetchMarketDashboard(savedOnly = false): Promise<MarketDashboard> {
-  const url = savedOnly ? "/api/market/dashboard?saved_only=true" : "/api/market/dashboard";
-  return asJson<MarketDashboard>(await fetch(url, { cache: "no-store" }));
+  if (savedOnly) {
+    return asJson<MarketDashboard>(
+      await fetch("/api/market/dashboard?saved_only=true", { cache: "no-store" }),
+    );
+  }
+  return asJson<MarketDashboard>(await fetch("/api/market/dashboard"));
 }
 
 export async function fetchMarketHistory(): Promise<MarketHistory> {
