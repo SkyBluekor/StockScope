@@ -123,6 +123,8 @@ def test_journal_shows_entry_and_reference_windows_without_execution(tmp_path, m
     assert digest(sim) == original and digest(market) == original_market
     assert "do-not-export" not in json.dumps(result)
 
+    assert result["candidates"][0]["strategy_plan"]["status"] == "OBSERVED"
+
 
 def test_journal_only_displays_observed_change_when_market_window_is_proven(tmp_path, monkeypatch):
     sim, market = fixture(tmp_path)
@@ -224,3 +226,96 @@ def test_journal_capture_list_paginates_all_complete_runs_without_duplicates(tmp
     assert second["next_offset"] is None
     assert first["db_writes"] == second["db_writes"] == 0
     assert digest(sim) == before
+
+
+def test_strategy_plan_monitor_reports_first_entry_stop_and_target_touch_dates():
+    snapshot = {
+        "entry_risk_guide": {
+            "price_rule": {"kind": "RANGE", "range_low": 100, "range_high": 105},
+            "risk": {
+                "invalidation_price": 90,
+                "target1_price": 110,
+                "target2_price": 120,
+            },
+        },
+    }
+    result = journal.ProspectiveEvaluator._observation(
+        signal_row={"close": 102},
+        future_days=["20261028", "20261029", "20261030", "20261102"],
+        future_rows={
+            "20261028": {"open": 102, "high": 104, "low": 99, "close": 103},
+            "20261029": {"open": 103, "high": 111, "low": 101, "close": 109},
+            "20261030": {"open": 109, "high": 121, "low": 108, "close": 118},
+            "20261102": {"open": 117, "high": 118, "low": 89, "close": 94},
+        },
+        snapshot=snapshot,
+        observation_windows=[5, 10, 20],
+    )
+    plan = result["strategy_plan"]
+    assert plan["status"] == "OBSERVED"
+    assert plan["entry_rule"] == {
+        "kind": "RANGE", "range_low": 100.0, "range_high": 105.0,
+        "trigger_price": None,
+    }
+    assert plan["entry"] == {
+        "status": "TRIGGERED", "touched": True, "touch_date": "2026-10-28",
+    }
+    assert plan["stop_price"] == 90.0
+    assert plan["stop"] == {
+        "status": "AFTER_ENTRY", "touched": True, "touch_date": "2026-11-02",
+    }
+    assert plan["target1"] == {
+        "status": "AFTER_ENTRY", "touched": True, "touch_date": "2026-10-29",
+    }
+    assert plan["target2"] == {
+        "status": "AFTER_ENTRY", "touched": True, "touch_date": "2026-10-30",
+    }
+    assert plan["latest_close"] == 94.0
+    assert plan["latest_date"] == "2026-11-02"
+    assert plan["same_day_stop_target_conflict"] is False
+
+
+def test_strategy_plan_monitor_does_not_claim_entry_or_resolve_same_day_order():
+    snapshot = {
+        "entry_risk_guide": {
+            "price_rule": {"kind": "ABOVE", "trigger_price": 110},
+            "risk": {"invalidation_price": 90, "target1_price": 120},
+        },
+    }
+    result = journal.ProspectiveEvaluator._observation(
+        signal_row={"close": 100},
+        future_days=["20261028"],
+        future_rows={
+            "20261028": {"open": 100, "high": 125, "low": 85, "close": 115},
+        },
+        snapshot=snapshot,
+        observation_windows=[5, 10, 20],
+    )
+    plan = result["strategy_plan"]
+    assert plan["entry"]["status"] == "TRIGGERED"
+    assert plan["stop"]["status"] == "SAME_DAY_ORDER_UNKNOWN"
+    assert plan["target1"]["status"] == "SAME_DAY_ORDER_UNKNOWN"
+    assert plan["same_day_stop_target_conflict"] is True
+    assert plan["same_day_conflict_dates"] == ["2026-10-28"]
+
+
+def test_strategy_plan_marks_targets_before_entry_as_not_an_exit():
+    snapshot = {
+        "entry_risk_guide": {
+            "price_rule": {"kind": "ABOVE", "trigger_price": 110},
+            "risk": {"invalidation_price": 90, "target1_price": 120},
+        },
+    }
+    result = journal.ProspectiveEvaluator._observation(
+        signal_row={"close": 100},
+        future_days=["20261028", "20261029"],
+        future_rows={
+            "20261028": {"open": 100, "high": 121, "low": 99, "close": 115},
+            "20261029": {"open": 115, "high": 116, "low": 108, "close": 112},
+        },
+        snapshot=snapshot,
+        observation_windows=[5, 10, 20],
+    )
+    plan = result["strategy_plan"]
+    assert plan["entry"]["status"] == "NOT_TRIGGERED"
+    assert plan["target1"]["status"] == "WITHOUT_ENTRY"

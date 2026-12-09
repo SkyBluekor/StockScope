@@ -95,6 +95,7 @@ def test_stock_timeline_pages_only_selected_stock_and_distinguishes_repeat_signa
     assert page1["db_writes"] == page1["external_requests"] == 0
     assert page1["ranking_recomputed"] is False
     assert page1["q7_approved"] is False
+    assert page1["entries"][0]["strategy_plan"]["status"] == "INTEGRITY_NOT_VERIFIED"
     assert _hash(db) == before
     assert "never-export" not in json.dumps(page1)
 
