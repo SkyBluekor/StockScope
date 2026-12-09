@@ -68,7 +68,7 @@ for target in (root / "backend" / "runtime", root / ".env"):
             raise SystemExit("Development runtime/config contains a hard-linked file")
 print("ISOLATED_CHECKOUT_PATHS_VERIFIED")
 '@
-    & $python -c $isolationCheck $root $IsolatedFrom
+    $isolationCheck | & $python - $root $IsolatedFrom
     if ($LASTEXITCODE -ne 0) { throw "[StockScope] Isolated checkout path check failed." }
 }
 

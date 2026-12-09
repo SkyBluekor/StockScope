@@ -357,6 +357,14 @@ jobs:
           try { & .\run-dev.ps1 -BackendPort 18000 -FrontendPort 15173 -CheckOnly -IsolatedFrom (Get-Location).Path }
           catch { $blocked = $true }
           if (-not $blocked) { throw 'Same checkout isolation not blocked' }
+          $personal = Join-Path ([System.IO.Path]::GetTempPath()) ("StockScope-Personal-" + [guid]::NewGuid().ToString("N"))
+          try {
+            New-Item -ItemType Directory -Path (Join-Path $personal 'backend') -Force | Out-Null
+            $receipt = & .\run-dev.ps1 -BackendPort 18000 -FrontendPort 15173 -CheckOnly -IsolatedFrom $personal 6>&1
+            if (($receipt | Out-String) -notmatch 'STOCKSCOPE_LAUNCH_PREFLIGHT_PASS') { throw 'Separate checkout preflight failed' }
+          } finally {
+            if (Test-Path -LiteralPath $personal) { Remove-Item -LiteralPath $personal -Recurse -Force }
+          }
 
       - name: Verify fresh runtime and no Drive dependency
         shell: powershell
