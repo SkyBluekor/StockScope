@@ -11,7 +11,9 @@ from app.core.config import PROJECT_ROOT
 from app.prospective.rank_comparison import compare_capture_candidates
 from app.prospective.decision_ledger import read_decision_ledger
 from app.prospective.comparison_observation import evaluate_comparison_capture
-from app.prospective.capture_observation_journal import list_journal, capture_journal
+from app.prospective.capture_observation_journal import (
+    list_journal, capture_journal, virtual_execution_for_sample,
+)
 from app.prospective.saved_capture_comparison import compare_saved_captures
 from app.prospective.stock_capture_timeline import stock_capture_timeline
 from app.prospective import (
@@ -122,6 +124,23 @@ def list_scanner_capture_journal(
     """User-facing saved Scanner history; never starts another Scanner job."""
     service = _service()
     return list_journal(service.catalog.db_path, limit=limit, offset=offset)
+
+
+@router.get("/capture-journal/{capture_id}/samples/{sample_index}/virtual-execution")
+def get_scanner_capture_virtual_execution(
+    capture_id: str,
+    sample_index: int,
+    as_of: date | None = Query(default=None),
+):
+    """Compute one frozen-policy virtual replay only when the user expands a saved row."""
+    service = _service()
+    return virtual_execution_for_sample(
+        service.catalog.db_path,
+        service.evaluator.market.db_path,
+        capture_id=capture_id,
+        sample_index=sample_index,
+        as_of=as_of,
+    )
 
 
 @router.get("/stock-history/{market}/{ticker}")

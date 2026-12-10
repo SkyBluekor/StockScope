@@ -133,11 +133,6 @@ def capture_journal(
             strategy_plan: dict[str, Any] = {
                 "status": "NOT_ENTRY_CANDIDATE" if sample["action"] != "ENTRY_CANDIDATE" else "INTEGRITY_NOT_VERIFIED"
             }
-            virtual_execution: dict[str, Any] = (
-                {"execution_status": "NOT_EXECUTED", "execution_reason": "SCANNER_NOT_ENTRY_CANDIDATE"}
-                if sample["action"] != "ENTRY_CANDIDATE"
-                else {"execution_status": "NOT_EVALUATED", "execution_reason": "INTEGRITY_NOT_VERIFIED"}
-            )
             available = None
             if sample["action"] == "ENTRY_CANDIDATE" and category in {"LOCAL_VALIDATED", "LEGACY_LIMITED"}:
                 try:
@@ -145,8 +140,7 @@ def capture_journal(
                         sample=sample,
                         spec={**EVALUATION_SPEC,
                               "as_of_date": cutoff.isoformat(),
-                              "require_complete_market_eod": True,
-                              "execution_mode": "PRODUCTION_POLICY"},
+                              "require_complete_market_eod": True},
                     )
                     checked, _ = _record_windows(
                         observation, cutoff,
@@ -154,10 +148,6 @@ def capture_journal(
                     )
                     available = observation.get("available_trading_days")
                     strategy_plan = observation.get("strategy_plan") or {"status": "PLAN_UNAVAILABLE"}
-                    virtual_execution = observation.get("virtual_execution") or {
-                        "execution_status": "NOT_EVALUATED",
-                        "execution_reason": "EXECUTION_RESULT_MISSING",
-                    }
                     windows = {
                         f"{w}d": {
                             "status": checked[w][0],
@@ -175,10 +165,6 @@ def capture_journal(
                         } for w in WINDOWS
                     }
                     strategy_plan = {"status": "MARKET_EVIDENCE_UNAVAILABLE"}
-                    virtual_execution = {
-                        "execution_status": "NOT_EVALUATED",
-                        "execution_reason": "MARKET_EVIDENCE_UNAVAILABLE",
-                    }
             candidates.append({
                 "sample_index": sample["sample_index"],
                 "market": sample["market"],
@@ -190,7 +176,6 @@ def capture_journal(
                 "integrity_category": category,
                 "available_confirmed_trading_days": available,
                 "strategy_plan": strategy_plan,
-                "virtual_execution": virtual_execution,
                 "windows": windows,
             })
         return _base(
@@ -205,3 +190,80 @@ def capture_journal(
         )
     except (sqlite3.Error, DecisionReviewContractError, OSError, ValueError, KeyError, TypeError):
         return _base("SOURCE_INTEGRITY_OR_SCHEMA_UNAVAILABLE", candidates=[])
+
+
+def virtual_execution_for_sample(
+    simulation_db: Path, market_db: Path, *, capture_id: str,
+    sample_index: int, as_of: date | None = None,
+) -> dict[str, Any]:
+    """Replay one saved recommendation lazily; never mutates stores or places orders."""
+    if type(capture_id) is not str or not 1 <= len(capture_id) <= 128:
+        return _base("INVALID_CAPTURE_ID", virtual_execution={
+            "execution_status": "NOT_EVALUATED", "execution_reason": "INVALID_CAPTURE_ID",
+        })
+    if type(sample_index) is not int or not 0 <= sample_index < MAX_SAMPLES_PER_CAPTURE:
+        return _base("INVALID_SAMPLE_INDEX", virtual_execution={
+            "execution_status": "NOT_EVALUATED", "execution_reason": "INVALID_SAMPLE_INDEX",
+        })
+    today = datetime.now(KST).date()
+    if as_of is not None and (type(as_of) is not date or as_of > today):
+        return _base("INVALID_AS_OF_DATE", virtual_execution={
+            "execution_status": "NOT_EVALUATED", "execution_reason": "INVALID_AS_OF_DATE",
+        })
+    cutoff = min(as_of or today, today - timedelta(days=1))
+    if not Path(market_db).is_file():
+        return _base("MARKET_STORE_MISSING", virtual_execution={
+            "execution_status": "NOT_EVALUATED",
+            "execution_reason": "MARKET_EVIDENCE_UNAVAILABLE",
+        })
+    try:
+        rows = load_frozen_candidates(
+            simulation_db, capture_id=capture_id, limit=MAX_SAMPLES_PER_CAPTURE,
+        )
+        matched = next(
+            ((source, sample) for source, sample in rows
+             if sample.get("sample_index") == sample_index),
+            None,
+        )
+        if matched is None:
+            return _base("SAMPLE_NOT_FOUND", virtual_execution={
+                "execution_status": "NOT_EVALUATED", "execution_reason": "SAMPLE_NOT_FOUND",
+            })
+        source, sample = matched
+        category = assess_frozen_candidate(source, sample)["category"]
+        if sample.get("action") != "ENTRY_CANDIDATE":
+            return _base("READY", capture_id=capture_id, sample_index=sample_index,
+                         virtual_execution={
+                             "execution_status": "NOT_EXECUTED",
+                             "execution_reason": "SCANNER_NOT_ENTRY_CANDIDATE",
+                         })
+        if category not in {"LEGACY_LIMITED", "LOCAL_VALIDATED"}:
+            return _base("READY", capture_id=capture_id, sample_index=sample_index,
+                         integrity_category=category, virtual_execution={
+                             "execution_status": "NOT_EVALUATED",
+                             "execution_reason": "INTEGRITY_NOT_VERIFIED",
+                         })
+        evaluator = ProspectiveEvaluator(market_db)
+        evaluation = evaluator.evaluate_sample(
+            sample=sample,
+            spec={
+                **EVALUATION_SPEC,
+                "as_of_date": cutoff.isoformat(),
+                "require_complete_market_eod": True,
+                "execution_mode": "PRODUCTION_POLICY",
+            },
+        )
+        return _base(
+            "READY", capture_id=capture_id, sample_index=sample_index,
+            integrity_category=category,
+            virtual_execution=evaluation.get("virtual_execution") or {
+                "execution_status": "NOT_EVALUATED",
+                "execution_reason": "EXECUTION_RESULT_MISSING",
+            },
+        )
+    except (ProspectiveEvaluationError, DecisionReviewContractError, sqlite3.Error,
+            OSError, ValueError, TypeError, KeyError, OverflowError):
+        return _base("MARKET_EVIDENCE_UNAVAILABLE", virtual_execution={
+            "execution_status": "NOT_EVALUATED",
+            "execution_reason": "MARKET_EVIDENCE_UNAVAILABLE",
+        })
