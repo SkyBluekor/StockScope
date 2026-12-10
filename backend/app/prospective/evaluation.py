@@ -13,6 +13,8 @@ from app.backtest.engine import BacktestEngine
 from app.backtest.exit_policy_catalog import POLICY_TARGET1_FULL_EXIT, PROFIT_PROTECTION_POLICY_IDS
 from app.backtest.models import BacktestConfig
 from app.backtest.production_exit_policy import (
+    PRODUCTION_EXIT_POLICY_VERSION,
+    DEFAULT_POST_TARGET2_HORIZON_DAYS,
     ProductionExitPolicyEngine,
     ProductionExitPolicyResolution,
     production_policy_cache_token,
@@ -52,12 +54,14 @@ def _frozen_exit_policy(
     policy_id = str(raw.get("policy_id") or "").strip()
     policy_version = str(raw.get("policy_version") or "").strip()
     if (
-        not policy_version
+        policy_version != PRODUCTION_EXIT_POLICY_VERSION
         or (
             policy_id != POLICY_TARGET1_FULL_EXIT.id
             and policy_id not in PROFIT_PROTECTION_POLICY_IDS
         )
     ):
+        # The replay engine is versioned. Never apply today's simulator to a
+        # snapshot produced by a different policy implementation.
         return None
     baseline = policy_id == POLICY_TARGET1_FULL_EXIT.id
     holding_policy = str(raw.get("holding_policy") or ("NOT_APPLICABLE" if baseline else ""))
@@ -65,10 +69,13 @@ def _frozen_exit_policy(
         holding_policy = "NOT_APPLICABLE"
     elif holding_policy not in {"HARD_MAX_HOLD", "TRAILING_HORIZON_AFTER_TARGET2"}:
         return None
-    try:
-        post_target2_horizon = int(raw.get("post_target2_horizon_days") or 60)
-    except (TypeError, ValueError):
-        return None
+    raw_horizon = raw.get("post_target2_horizon_days")
+    if baseline and raw_horizon is None:
+        post_target2_horizon = DEFAULT_POST_TARGET2_HORIZON_DAYS
+    else:
+        if type(raw_horizon) is not int:
+            return None
+        post_target2_horizon = raw_horizon
     if not 1 <= post_target2_horizon <= 240:
         return None
     return ProductionExitPolicyResolution(

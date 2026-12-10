@@ -335,7 +335,7 @@ def test_virtual_replay_uses_only_frozen_exit_policy_from_saved_snapshot():
         "entry_risk_guide": {
             "historical_policy": {
                 "policy_id": "TARGET1_FULL_EXIT",
-                "policy_version": "FROZEN_EXIT_V7",
+                "policy_version": prospective_evaluation.PRODUCTION_EXIT_POLICY_VERSION,
                 "holding_policy": "NOT_APPLICABLE",
                 "post_target2_horizon_days": 60,
                 "policy_source": "CAPTURE_SNAPSHOT",
@@ -352,6 +352,31 @@ def test_virtual_replay_uses_only_frozen_exit_policy_from_saved_snapshot():
     assert resolution.policy_version == "FROZEN_EXIT_V7"
     assert resolution.policy_source == "CAPTURE_SNAPSHOT"
     assert resolution.fallback_used is True
+
+    unsupported_version = {
+        "entry_risk_guide": {
+            "historical_policy": {
+                **snapshot["entry_risk_guide"]["historical_policy"],
+                "policy_version": "EXIT_PRODUCTION_V1",
+            },
+        },
+    }
+    assert prospective_evaluation._frozen_exit_policy(
+        unsupported_version, prospective_evaluation.StrategyName.BREAKOUT,
+    ) is None
+
+    missing_horizon = {
+        "entry_risk_guide": {
+            "historical_policy": {
+                **snapshot["entry_risk_guide"]["historical_policy"],
+                "policy_id": next(iter(prospective_evaluation.PROFIT_PROTECTION_POLICY_IDS)),
+                "holding_policy": "HARD_MAX_HOLD",
+            },
+        },
+    }
+    assert prospective_evaluation._frozen_exit_policy(
+        missing_horizon, prospective_evaluation.StrategyName.BREAKOUT,
+    ) is None
 
     missing = prospective_evaluation._frozen_exit_policy(
         {"entry_risk_guide": {"historical_policy": {"policy_id": "UNKNOWN"}}},
