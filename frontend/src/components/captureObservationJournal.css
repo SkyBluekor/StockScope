@@ -165,3 +165,11 @@
 .scanner-strategy-muted { color: var(--text-secondary, inherit); font-size: .78rem; white-space: normal; }
 .scanner-strategy-warning { color: var(--warning-color, #c28c35); }
 .scanner-strategy-footnote { color: var(--text-secondary, inherit); }
+
+.scanner-strategy-execution { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border-color, #52606b55); }
+.scanner-strategy-execution > strong { display: block; margin-bottom: 5px; font-size: .82rem; }
+.scanner-strategy-execution > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 4px 8px; padding: 5px 0; border-bottom: 1px solid var(--border-color, #52606b35); }
+.scanner-strategy-execution > div span { color: var(--text-secondary, inherit); font-size: .78rem; }
+.scanner-strategy-execution > div strong { font-size: .82rem; font-weight: 650; }
+.scanner-strategy-execution > div small { grid-column: 2; font-size: .75rem; color: var(--text-secondary, inherit); }
+.scanner-strategy-execution > p { margin: 8px 0 0; font-size: .75rem; line-height: 1.5; white-space: normal; }

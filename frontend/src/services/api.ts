@@ -3524,6 +3524,43 @@ export type SavedStrategyPlanMonitor = {
   same_day_conflict_dates?: string[];
 };
 
+export type SavedVirtualExecution = {
+  execution_status: string;
+  execution_reason?: string | null;
+  entry_date?: string | null;
+  entry_price?: number | null;
+  exit_date?: string | null;
+  exit_price?: number | null;
+  exit_reason?: string | null;
+  holding_days?: number | null;
+  stop_price?: number | null;
+  target1_price?: number | null;
+  target2_price?: number | null;
+  target1_reached?: boolean;
+  target2_reached?: boolean;
+  gross_return_pct?: number | null;
+  net_return_pct?: number | null;
+  mark_gross_return_pct?: number | null;
+  mark_return_pct?: number | null;
+  mark_net_return_pct?: number | null;
+  cost_assumption_status?: string | null;
+  round_trip_cost_pct?: number | null;
+  max_holding_days?: number;
+  entry_price_basis?: string;
+  policy?: {
+    policy_id?: string;
+    policy_version?: string;
+    policy_source?: string;
+    holding_policy?: string;
+  };
+  exit_policy?: {
+    label?: string;
+    target1_reached?: boolean;
+    target2_reached?: boolean;
+    trailing_activated?: boolean;
+  };
+};
+
 export type SavedCaptureObservation = {
   sample_index: number;
   market: string;
@@ -3535,6 +3572,7 @@ export type SavedCaptureObservation = {
   integrity_category: string;
   available_confirmed_trading_days: number | null;
   strategy_plan?: SavedStrategyPlanMonitor;
+  virtual_execution?: SavedVirtualExecution;
   windows: Record<"5d" | "10d" | "20d", SavedCaptureWindow>;
 };
 
@@ -3544,6 +3582,7 @@ export type SavedCaptureJournalDetail = {
   read_only: boolean;
   q7_approved: false;
   execution_returns_measured: false;
+  virtual_execution_available?: boolean;
   market_eod_cutoff_date?: string;
   capture?: SavedCaptureJournalItem & { sample_count: number };
   observation_basis?: string;
@@ -3668,6 +3707,7 @@ export type SavedStockTimelineEntry = {
   rank: number | null;
   integrity_category: string;
   strategy_plan?: SavedStrategyPlanMonitor;
+  virtual_execution?: SavedVirtualExecution;
   scanner_version: string | null;
   market_scope: string | null;
   candidate_limit: number | null;

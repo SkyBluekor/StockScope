@@ -1,8 +1,14 @@
-import type { SavedStrategyPlanMonitor, SavedStrategyPlanEvent } from "../services/api";
+import type {
+  SavedStrategyPlanMonitor, SavedStrategyPlanEvent, SavedVirtualExecution,
+} from "../services/api";
 
 function won(value: number | null | undefined): string {
   if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return "미설정";
   return Math.round(value).toLocaleString("ko-KR") + "원";
+}
+function pct(value: number | null | undefined): string {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "—";
+  return (value > 0 ? "+" : "") + value.toFixed(2) + "%";
 }
 function dateText(value: string | null | undefined): string {
   if (!value) return "";
@@ -45,7 +51,71 @@ function reboundStatus(plan: SavedStrategyPlanMonitor): string {
   const status = rebound.status === "PASS" ? "추천 당시 통과" : rebound.status === "WARN" ? "추천 당시 미충족" : rebound.status;
   return status + (rebound.basis ? " · " + rebound.basis : "");
 }
-function summary(plan: SavedStrategyPlanMonitor): string {
+function exitReasonLabel(reason: string | null | undefined): string {
+  if (!reason) return "청산 사유 미확인";
+  if (reason.startsWith("STOP")) return "손절 기준";
+  if (reason.startsWith("TARGET_1")) return "1차 목표";
+  if (reason.startsWith("TARGET_2")) return "2차 목표";
+  if (reason === "TIME_EXIT" || reason === "END_OF_DATA" || reason === "PRODUCTION_HORIZON_EXIT") return "보유 기간 종료";
+  return reason.replaceAll("_", " ");
+}
+function virtualSummary(execution?: SavedVirtualExecution): string | null {
+  if (!execution) return null;
+  if (execution.execution_status === "CLOSED") return "가상 청산 · " + exitReasonLabel(execution.exit_reason);
+  if (execution.execution_status === "CENSORED") return "가상 진입 · 관찰 중";
+  if (execution.execution_status === "RISK_PLAN_BLOCKED") return "가상 진입 보류";
+  return null;
+}
+function executionReasonLabel(reason: string | null | undefined): string {
+  switch (reason) {
+    case "FROZEN_EXIT_POLICY_UNAVAILABLE": return "추천 당시 저장된 청산 정책이 없어 가상 실행을 하지 않았습니다.";
+    case "SAVED_STRATEGY_PLAN_PARITY_UNVERIFIED": return "현재 엔진의 전략 가격 기준이 추천 당시와 일치하는지 확인할 수 없어 시뮬레이션을 보류했습니다.";
+    case "SIGNAL_PARITY_MISMATCH": return "현재 엔진으로 추천 당시 판단을 동일하게 재현하지 못해 시뮬레이션을 보류했습니다.";
+    case "PRODUCTION_EXECUTION_UNAVAILABLE": return "가상 진입 시점의 위험 계획이 유효하지 않아 진입하지 않았습니다.";
+    case "MARKET_DATA_CUTOFF": return "관찰 기간이 아직 끝나지 않아 가상 보유 상태입니다.";
+    case "SCANNER_WAIT": return "추천 당시 Scanner 판단이 대기여서 가상 진입하지 않았습니다.";
+    case "SCANNER_NO_TRADE":
+    case "SCANNER_NOT_ENTRY_CANDIDATE": return "추천 당시 진입 후보가 아니어서 가상 진입하지 않았습니다.";
+    case "SIGNAL_RECONSTRUCTION_FAILED":
+    case "SIGNAL_SNAPSHOT_FAILED":
+    case "SIGNAL_DATA_MISSING":
+    case "SIGNAL_DATE_MISMATCH":
+    case "STRATEGY_EVALUATION_MISSING":
+      return "추천 당시 판단을 재구성할 수 없어 가상 실행을 보류했습니다.";
+    default: return reason ? reason.replaceAll("_", " ") : "가상 실행 결과 없음";
+  }
+}
+function virtualExecutionDetails(execution?: SavedVirtualExecution) {
+  if (!execution || execution.execution_status === "NOT_EXECUTED") return null;
+  const status = execution.execution_status;
+  return (
+    <div className="scanner-strategy-execution">
+      <strong>가상 매매 재생</strong>
+      {status === "CLOSED" || status === "CENSORED" ? (
+        <>
+          <div><span>가상 매수</span><strong>{dateText(execution.entry_date)} · {won(execution.entry_price)}</strong></div>
+          {status === "CLOSED" ? (
+            <div><span>가상 매도</span><strong>{dateText(execution.exit_date)} · {won(execution.exit_price)}</strong><small>{exitReasonLabel(execution.exit_reason)} · {execution.holding_days ?? "—"}거래일 보유</small></div>
+          ) : (
+            <div><span>현재 상태</span><strong>미청산 · {execution.holding_days ?? "—"}거래일 보유</strong><small>관찰 데이터가 더 쌓여야 종료 여부를 판정할 수 있습니다.</small></div>
+          )}
+          <div><span>가상 손절</span><strong>{won(execution.stop_price)}</strong></div>
+          <div><span>가상 1차 목표</span><strong>{won(execution.target1_price)}</strong></div>
+          <div><span>가상 2차 목표</span><strong>{won(execution.target2_price)}</strong></div>
+          <div><span>{status === "CLOSED" ? "총수익률" : "평가변동"}</span><strong>{pct(status === "CLOSED" ? execution.gross_return_pct : execution.mark_gross_return_pct ?? execution.mark_return_pct)}</strong><small>비용 차감 전</small></div>
+          <div><span>순수익률</span><strong>{execution.cost_assumption_status === "APPLIED" ? pct(status === "CLOSED" ? execution.net_return_pct : execution.mark_net_return_pct) : "미계산"}</strong><small>{execution.cost_assumption_status === "APPLIED" ? "명시된 비용 가정 반영" : "수수료·세금·슬리피지 가정이 없어 표시하지 않습니다."}</small></div>
+        </>
+      ) : (
+        <p>{executionReasonLabel(execution.execution_reason)}</p>
+      )}
+      <p className="scanner-strategy-footnote">
+        저장된 청산 정책을 적용하고 다음 거래일 시가 매수를 가정한 시뮬레이션입니다. 실제 주문이나 계좌 체결 내역은 아닙니다.
+        {execution.policy?.policy_id ? " 정책 " + execution.policy.policy_id + " · " + (execution.policy.policy_version || "") + "." : ""}
+      </p>
+    </div>
+  );
+}
+function summary(plan: SavedStrategyPlanMonitor, execution?: SavedVirtualExecution): string {
   if (plan.status === "NOT_ENTRY_CANDIDATE") return "진입 후보 아님 · 참고 기록";
   if (plan.status === "INTEGRITY_NOT_VERIFIED") return "원본 근거 미검증";
   if (plan.status === "MARKET_EVIDENCE_UNAVAILABLE") return "시장 가격 자료 확인 불가";
@@ -59,15 +129,19 @@ function summary(plan: SavedStrategyPlanMonitor): string {
     if (plan.stop?.status === "TOUCHED") parts.push("손절 가격 도달");
   }
   if (plan.status === "PARTIAL_MARKET_DATA") parts.push("자료 일부 누락");
+  const executionText = virtualSummary(execution);
+  if (executionText) parts.push(executionText);
   return parts.join(" · ");
 }
-export default function StrategyPlanMonitor({ plan }: { plan?: SavedStrategyPlanMonitor }) {
+export default function StrategyPlanMonitor({
+  plan, execution,
+}: { plan?: SavedStrategyPlanMonitor; execution?: SavedVirtualExecution }) {
   if (!plan) return <span className="scanner-strategy-muted">기준 정보 없음</span>;
   const simple = ["NOT_ENTRY_CANDIDATE", "INTEGRITY_NOT_VERIFIED", "MARKET_EVIDENCE_UNAVAILABLE", "PLAN_UNAVAILABLE", "AWAITING_MARKET_DATA"].includes(plan.status);
-  if (simple) return <span className="scanner-strategy-muted">{summary(plan)}</span>;
+  if (simple) return <span className="scanner-strategy-muted">{summary(plan, execution)}</span>;
   return (
     <details className="scanner-strategy-monitor">
-      <summary>{summary(plan)}</summary>
+      <summary>{summary(plan, execution)}</summary>
       <div className="scanner-strategy-monitor-body">
         <div><span>전략 조건 가격</span><strong>{strategyPriceText(plan)}</strong><small>{strategyConditionStatus(plan.strategy_condition)}</small></div>
         <div><span>반등 확인 기준</span><strong>{won(plan.rebound_rule?.trigger_price)}</strong><small>{reboundStatus(plan)}</small></div>
@@ -89,6 +163,7 @@ export default function StrategyPlanMonitor({ plan }: { plan?: SavedStrategyPlan
           {plan.risk_reference_only ? " 손절·목표 값은 참고용 위험 기준입니다." : " 손절·목표 값은 당시 진입 후보의 위험 기준입니다."}
           {plan.historical_policy?.label ? " 당시 청산 정책: " + plan.historical_policy.label + "." : ""}
         </p>
+        {virtualExecutionDetails(execution)}
       </div>
     </details>
   );

@@ -208,7 +208,7 @@ export default function CaptureObservationJournal({
                           <small>{candidate.market} · {candidate.ticker}
                             {candidate.rank != null ? " · 순위 " + candidate.rank : ""}
                           </small>
-                          <StrategyPlanMonitor plan={candidate.strategy_plan} />
+                          <StrategyPlanMonitor plan={candidate.strategy_plan} execution={candidate.virtual_execution} />
                         </th>
                         <td>
                           {candidate.action === "ENTRY_CANDIDATE"

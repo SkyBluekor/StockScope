@@ -163,7 +163,7 @@ export default function SavedStockTimelinePanel({
                         <small>동일 기준일 반복 수집</small>}
                     </th>
                     <td>{entry.rank ?? "미확인"}</td>
-                    <td>{entry.strategy || "미확인"}<StrategyPlanMonitor plan={entry.strategy_plan} /></td>
+                    <td>{entry.strategy || "미확인"}<StrategyPlanMonitor plan={entry.strategy_plan} execution={entry.virtual_execution} /></td>
                     <td>{actionLabel(entry.action)}
                       {entry.candidate_state && <small>{entry.candidate_state}</small>}
                     </td>
