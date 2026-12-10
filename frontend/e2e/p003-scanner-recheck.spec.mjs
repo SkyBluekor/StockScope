@@ -1811,3 +1811,57 @@ test("N01 compact policy limitation and actual disabled AI reason are distinct a
   expect(violations).toEqual([]);
   expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
 });
+
+
+test("recommendation performance evaluates the whole saved capture with KRW amounts",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  await page.route("**/api/tracking/items",route=>fulfill(route,[]));
+  let requests=0;
+  await page.route("**/api/simulation/prospective/capture-journal/*/paper-review?*",route=>{
+    requests++;
+    const url=new URL(route.request().url());
+    expect(route.request().method()).toBe("GET");
+    expect(url.pathname).toContain(historyCaptureId);
+    expect(url.searchParams.get("purchase_budget_won")).toBe("1000000");
+    expect(url.searchParams.get("holding_days")).toBe("5");
+    expect(url.searchParams.get("round_trip_cost_pct")).toBe("0.3");
+    const summary={candidate_count:2,entry_candidate_count:1,non_entry_count:1,
+      closed_count:1,open_count:0,unexecuted_count:0,unverified_count:0,
+      realized_net_pnl_won:95836,realized_net_return_pct:9.7,closed_principal_won:988000,
+      open_mark_net_pnl_won:null,closed_win_rate_pct:100,wins:1,losses:0,flat:0,
+      after_assumed_entry_count:0,unverified_release_count:0};
+    return fulfill(route,{status:"READY",capture:{id:historyCaptureId,actual_data_date:previousDate},
+      assumptions:{purchase_budget_won:1000000,max_holding_days:5,round_trip_cost_pct:0.3,as_of_upper_bound:"2026-10-30"},
+      summary,by_strategy:[{...summary,strategy:"BREAKOUT"}],rows:[
+        {sample_index:0,name:"가상 진입 종목",ticker:"145720",market:"KOSPI",strategy:"BREAKOUT",
+          action:"ENTRY_CANDIDATE",status:"CLOSED",rank:1,shares:76,principal_won:988000,
+          entry_price:13000,entry_date:"2026-10-21",exit_date:"2026-10-23",exit_price:14300,
+          exit_reason:"TARGET_1",holding_days:3,net_pnl_won:95836,net_return_pct:9.7,
+          stop_price:12000,target1_price:14300,target2_price:15000},
+        {sample_index:1,name:"가상 관망 종목",ticker:"005930",market:"KOSPI",strategy:"BREAKOUT",
+          action:"WAIT",status:"NOT_EXECUTED",rank:2,reason:"SCANNER_NOT_ENTRY_CANDIDATE"}
+      ]});
+  });
+  await page.goto("/simulation");
+  await page.getByRole("tab",{name:"추천 성과 검증",exact:true}).click();
+  const review=page.getByRole("region",{name:"추천 성과 검증",exact:true});
+  await expect(review.getByRole("combobox",{name:"성과 검증 추천 기록"})).toHaveValue(historyCaptureId);
+  await review.getByRole("button",{name:"5일",exact:true}).click();
+  expect(requests).toBe(0);
+  await review.getByRole("button",{name:"추천 성과 계산"}).click();
+  const entry=review.getByRole("row").filter({hasText:"가상 진입 종목"});
+  const watch=review.getByRole("row").filter({hasText:"가상 관망 종목"});
+  await expect(entry).toContainText("76주");
+  await expect(entry).toContainText("+95,836원");
+  await expect(entry).toContainText("1차 목표 청산");
+  await expect(watch).toContainText("관망");
+  await expect(watch).toContainText("미진입");
+  await expect(watch).not.toContainText("0원");
+  await expect(review.locator(".paper-kpis")).toContainText("+95,836원");
+  await review.getByRole("checkbox",{name:"진입 후보만"}).check();
+  await expect(watch).toHaveCount(0);
+  expect(requests).toBe(1);
+  expect(calls.filter(x=>x.method==="POST"&&x.path==="/api/backtest/scanner/jobs")).toHaveLength(0);
+  expect(violations).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});

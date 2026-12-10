@@ -116,7 +116,7 @@ export default function RecommendationPerformanceReview() {
     {error && <p role="alert" className="scanner-capture-journal-error">{error}</p>}
     {busy && <p role="status">저장된 시세와 당시 전략을 대조해 선택한 추천 기록 전체를 계산 중입니다.</p>}
     {!report && !busy && !error && <p className="paper-empty">추천 날짜와 투자 가정을 선택하고 성과를 계산하세요. 관망 종목은 매수하지 않은 것으로 구분합니다.</p>}
-    {s && assumptions && <>
+    {report && s && assumptions && <>
       {dirty && <p className="scanner-capture-journal-warning">아래는 이전 계산 조건의 결과입니다. 변경한 조건으로 다시 계산하세요.</p>}
       <p className="scanner-capture-journal-meta">{report.capture?.actual_data_date} 기준 · {money(assumptions.purchase_budget_won)} / 종목 · {assumptions.max_holding_days}거래일 설정 · 비용 {assumptions.round_trip_cost_pct}% · 자료 조회 상한 {assumptions.as_of_upper_bound}</p>
       <div className="paper-kpis">
