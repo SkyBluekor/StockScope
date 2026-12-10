@@ -132,20 +132,19 @@ export default function CaptureObservationJournal({
   }
 
   return (
-    <section className="scanner-capture-journal" aria-label="저장 후보 날짜별 관찰">
+    <section className="scanner-capture-journal" aria-label="추천 이력과 전략 기준 추적">
       <div className="scanner-capture-journal-head">
         <div>
-          <strong>저장 후보 · 날짜별 관찰</strong>
-          <p>전에 찾은 후보를 다시 볼 수 있어요. 이후 확정 일봉이 쌓이면 5·10·20거래일 종가 변화를 표시합니다.</p>
+          <strong>추천 이력 · 전략 기준 추적</strong>
+          <p>추천 당시 진입·손절·목표 가격과 이후 확정 일봉을 대조하고, 5·10·20거래일 종가 변화도 확인합니다.</p>
         </div>
-        <span className="scanner-capture-journal-subtitle">G2-01 · G2-02 · G2-03</span>
       </div>
       <div className="scanner-capture-journal-content">
           <div className="scanner-capture-journal-toolbar">
             <label>
-              분석 기록
+              추천 기록
               <select
-                aria-label="저장된 수집일 선택"
+                aria-label="저장된 추천 기록 선택"
                 value={selected || ""}
                 onChange={event => setSelected(event.currentTarget.value || null)}
                 disabled={captures.length === 0}
