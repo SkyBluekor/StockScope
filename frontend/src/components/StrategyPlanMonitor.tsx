@@ -57,7 +57,7 @@ function exitReasonLabel(reason: string | null | undefined): string {
   if (reason.startsWith("TARGET_1")) return "1차 목표";
   if (reason.startsWith("TARGET_2")) return "2차 목표";
   if (reason === "TIME_EXIT" || reason === "END_OF_DATA" || reason === "PRODUCTION_HORIZON_EXIT") return "보유 기간 종료";
-  return reason.replaceAll("_", " ");
+  return reason.replace(/_/g, " ");
 }
 function virtualSummary(execution?: SavedVirtualExecution): string | null {
   if (!execution) return null;
@@ -82,7 +82,7 @@ function executionReasonLabel(reason: string | null | undefined): string {
     case "SIGNAL_DATE_MISMATCH":
     case "STRATEGY_EVALUATION_MISSING":
       return "추천 당시 판단을 재구성할 수 없어 가상 실행을 보류했습니다.";
-    default: return reason ? reason.replaceAll("_", " ") : "가상 실행 결과 없음";
+    default: return reason ? reason.replace(/_/g, " ") : "가상 실행 결과 없음";
   }
 }
 function virtualExecutionDetails(execution?: SavedVirtualExecution) {
