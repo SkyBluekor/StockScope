@@ -1,5 +1,9 @@
-import type {
-  SavedStrategyPlanMonitor, SavedStrategyPlanEvent, SavedVirtualExecution,
+import { useEffect, useRef, useState } from "react";
+import {
+  getSavedCaptureVirtualExecution,
+  type SavedStrategyPlanMonitor,
+  type SavedStrategyPlanEvent,
+  type SavedVirtualExecution,
 } from "../services/api";
 
 function won(value: number | null | undefined): string {
@@ -139,26 +143,50 @@ function summary(plan: SavedStrategyPlanMonitor, execution?: SavedVirtualExecuti
   return parts.join(" · ");
 }
 export default function StrategyPlanMonitor({
-  plan, execution,
-}: { plan?: SavedStrategyPlanMonitor; execution?: SavedVirtualExecution }) {
+  plan, captureId, sampleIndex,
+}: {
+  plan?: SavedStrategyPlanMonitor;
+  captureId?: string;
+  sampleIndex?: number;
+}) {
+  const [isOpen, setIsOpen] = useState(false);
+  const [execution, setExecution] = useState<SavedVirtualExecution | undefined>(undefined);
+  const [executionLoading, setExecutionLoading] = useState(false);
+  const [executionError, setExecutionError] = useState<string | null>(null);
+  const requestStarted = useRef(false);
+
+  useEffect(() => {
+    if (!isOpen || execution || executionLoading || requestStarted.current) return;
+    if (!captureId || sampleIndex === undefined) {
+      setExecutionError("저장된 추천 기록 식별자가 없어 가상 실행을 조회할 수 없습니다.");
+      return;
+    }
+    let active = true;
+    requestStarted.current = true;
+    setExecutionLoading(true);
+    setExecutionError(null);
+    void getSavedCaptureVirtualExecution(captureId, sampleIndex)
+      .then(reply => {
+        if (!active) return;
+        if (reply.virtual_execution) setExecution(reply.virtual_execution);
+        else setExecutionError("가상 실행 결과를 받지 못했습니다. (" + reply.status + ")");
+      })
+      .catch(() => {
+        if (!active) return;
+        requestStarted.current = false;
+        setExecutionError("가상 실행 결과를 불러오지 못했습니다. 다시 펼쳐 조회할 수 있습니다.");
+      })
+      .finally(() => {
+        if (active) setExecutionLoading(false);
+      });
+    return () => { active = false; };
+  }, [isOpen, execution, executionLoading, captureId, sampleIndex]);
+
   if (!plan) return <span className="scanner-strategy-muted">기준 정보 없음</span>;
   const simple = ["NOT_ENTRY_CANDIDATE", "INTEGRITY_NOT_VERIFIED", "MARKET_EVIDENCE_UNAVAILABLE", "PLAN_UNAVAILABLE", "AWAITING_MARKET_DATA"].includes(plan.status);
-  if (simple) {
-    const hasExecutionReview = Boolean(
-      execution && execution.execution_status !== "NOT_EXECUTED",
-    );
-    if (!hasExecutionReview) return <span className="scanner-strategy-muted">{summary(plan, execution)}</span>;
-    return (
-      <details className="scanner-strategy-monitor">
-        <summary>{summary(plan, execution)}</summary>
-        <div className="scanner-strategy-monitor-body">
-          {virtualExecutionDetails(execution)}
-        </div>
-      </details>
-    );
-  }
+  if (simple) return <span className="scanner-strategy-muted">{summary(plan)}</span>;
   return (
-    <details className="scanner-strategy-monitor">
+    <details className="scanner-strategy-monitor" onToggle={event => setIsOpen(event.currentTarget.open)}>
       <summary>{summary(plan, execution)}</summary>
       <div className="scanner-strategy-monitor-body">
         <div><span>전략 조건 가격</span><strong>{strategyPriceText(plan)}</strong><small>{strategyConditionStatus(plan.strategy_condition)}</small></div>
@@ -181,6 +209,8 @@ export default function StrategyPlanMonitor({
           {plan.risk_reference_only ? " 손절·목표 값은 참고용 위험 기준입니다." : " 손절·목표 값은 당시 진입 후보의 위험 기준입니다."}
           {plan.historical_policy?.label ? " 당시 청산 정책: " + plan.historical_policy.label + "." : ""}
         </p>
+        {executionLoading && <p className="scanner-strategy-muted">가상 매매 기준을 계산하고 있습니다...</p>}
+        {executionError && <p className="scanner-strategy-warning">{executionError}</p>}
         {virtualExecutionDetails(execution)}
       </div>
     </details>

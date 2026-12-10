@@ -3590,6 +3590,22 @@ export type SavedCaptureJournalDetail = {
   candidates: SavedCaptureObservation[];
 };
 
+export type SavedVirtualExecutionReply = {
+  status: string;
+  virtual_execution?: SavedVirtualExecution;
+  integrity_category?: string;
+};
+
+export async function getSavedCaptureVirtualExecution(
+  captureId: string, sampleIndex: number,
+): Promise<SavedVirtualExecutionReply> {
+  return asJson<SavedVirtualExecutionReply>(await fetch(
+    "/api/simulation/prospective/capture-journal/" + encodeURIComponent(captureId) +
+      "/samples/" + String(sampleIndex) + "/virtual-execution",
+    { cache: "no-store" },
+  ));
+}
+
 export async function listSavedCaptureJournal(limit = 20, offset = 0): Promise<SavedCaptureJournalIndex> {
   const query = new URLSearchParams({ limit: String(limit), offset: String(offset) });
   return asJson<SavedCaptureJournalIndex>(

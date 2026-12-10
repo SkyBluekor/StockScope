@@ -173,3 +173,6 @@
 .scanner-strategy-execution > div strong { font-size: .82rem; font-weight: 650; }
 .scanner-strategy-execution > div small { grid-column: 2; font-size: .75rem; color: var(--text-secondary, inherit); }
 .scanner-strategy-execution > p { margin: 8px 0 0; font-size: .75rem; line-height: 1.5; white-space: normal; }
+
+.scanner-strategy-monitor-body > .scanner-strategy-muted,
+.scanner-strategy-monitor-body > .scanner-strategy-warning { margin: 8px 0; font-size: .75rem; line-height: 1.5; }
