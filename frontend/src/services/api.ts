@@ -3476,6 +3476,35 @@ export type SavedCaptureWindow = {
   signal_close_change_pct: number | null;
 };
 
+export type SavedStrategyPlanEvent = {
+  status: string;
+  touched: boolean;
+  touch_date: string | null;
+};
+export type SavedStrategyPlanMonitor = {
+  status: string;
+  entry_rule?: {
+    kind: string;
+    range_low: number | null;
+    range_high: number | null;
+    trigger_price: number | null;
+  };
+  signal_close?: number | null;
+  latest_close?: number | null;
+  latest_date?: string | null;
+  observed_trading_days?: number;
+  valid_ohlc_days?: number;
+  entry?: SavedStrategyPlanEvent;
+  stop_price?: number | null;
+  stop?: SavedStrategyPlanEvent;
+  target1_price?: number | null;
+  target1?: SavedStrategyPlanEvent;
+  target2_price?: number | null;
+  target2?: SavedStrategyPlanEvent;
+  same_day_stop_target_conflict?: boolean;
+  same_day_conflict_dates?: string[];
+};
+
 export type SavedCaptureObservation = {
   sample_index: number;
   market: string;
@@ -3486,6 +3515,7 @@ export type SavedCaptureObservation = {
   rank: number | null;
   integrity_category: string;
   available_confirmed_trading_days: number | null;
+  strategy_plan?: SavedStrategyPlanMonitor;
   windows: Record<"5d" | "10d" | "20d", SavedCaptureWindow>;
 };
 
@@ -3618,6 +3648,7 @@ export type SavedStockTimelineEntry = {
   candidate_state: string | null;
   rank: number | null;
   integrity_category: string;
+  strategy_plan?: SavedStrategyPlanMonitor;
   scanner_version: string | null;
   market_scope: string | null;
   candidate_limit: number | null;

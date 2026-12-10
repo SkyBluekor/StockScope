@@ -8,6 +8,7 @@ import "./captureObservationJournal.css";
 import CaptureHistoryComparison from "./CaptureHistoryComparison";
 import ComparisonObservationPanel from "./ComparisonObservationPanel";
 import SavedStockTimelinePanel, { type SelectedScannerStock } from "./SavedStockTimelinePanel";
+import StrategyPlanMonitor from "./StrategyPlanMonitor";
 
 function dateLabel(value: string | null | undefined) {
   if (!value) return "날짜 미확인";
@@ -183,6 +184,7 @@ export default function CaptureObservationJournal({
                     <tr>
                       <th scope="col">저장 후보</th>
                       <th scope="col">근거</th>
+                      <th scope="col">전략 기준</th>
                       <th scope="col">5거래일</th>
                       <th scope="col">10거래일</th>
                       <th scope="col">20거래일</th>
@@ -216,6 +218,7 @@ export default function CaptureObservationJournal({
                             : "원본 근거 부족"
                             : "참조 기록"}
                         </td>
+                        <td><StrategyPlanMonitor plan={candidate.strategy_plan} /></td>
                         {(["5d", "10d", "20d"] as const).map(window => (
                           <td key={window} title={candidate.windows[window]?.status}>
                             {windowLabel(candidate.windows[window])}

@@ -152,3 +152,16 @@
   font-weight: 400;
   opacity: .75;
 }
+
+
+.scanner-strategy-monitor { min-width: 210px; max-width: 360px; white-space: normal; }
+.scanner-strategy-monitor > summary { cursor: pointer; line-height: 1.45; font-size: .8rem; color: var(--text-primary, inherit); }
+.scanner-strategy-monitor-body { margin-top: 8px; min-width: 260px; max-width: 340px; padding: 10px; border: 1px solid var(--border-color, #52606b55); border-radius: 8px; background: var(--surface-bg, transparent); }
+.scanner-strategy-monitor-body > div { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 4px 8px; padding: 6px 0; border-bottom: 1px solid var(--border-color, #52606b35); }
+.scanner-strategy-monitor-body > div span { color: var(--text-secondary, inherit); font-size: .78rem; }
+.scanner-strategy-monitor-body > div strong { font-size: .82rem; font-weight: 650; }
+.scanner-strategy-monitor-body > div small { grid-column: 2; font-size: .75rem; color: var(--text-secondary, inherit); }
+.scanner-strategy-monitor-body > p { margin: 8px 0 0; font-size: .75rem; line-height: 1.5; white-space: normal; }
+.scanner-strategy-muted { color: var(--text-secondary, inherit); font-size: .78rem; white-space: normal; }
+.scanner-strategy-warning { color: var(--warning-color, #c28c35); }
+.scanner-strategy-footnote { color: var(--text-secondary, inherit); }
