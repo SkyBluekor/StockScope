@@ -11,6 +11,7 @@ import pytest
 
 from app.prospective.models import digest_json
 from app.prospective import capture_observation_journal as journal
+from app.prospective import evaluation as prospective_evaluation
 
 
 CAPTURE_ID = "g2-browser-journal-test-capture"
@@ -337,3 +338,54 @@ def test_strategy_plan_marks_targets_before_entry_as_not_an_exit():
     plan = result["strategy_plan"]
     assert plan["strategy_condition"]["status"] == "NOT_TOUCHED"
     assert plan["target1"]["status"] == "TOUCHED"
+
+
+def test_virtual_replay_uses_only_frozen_exit_policy_from_saved_snapshot():
+    snapshot = {
+        "entry_risk_guide": {
+            "historical_policy": {
+                "policy_id": "TARGET1_FULL_EXIT",
+                "policy_version": "FROZEN_EXIT_V7",
+                "holding_policy": "NOT_APPLICABLE",
+                "post_target2_horizon_days": 60,
+                "policy_source": "CAPTURE_SNAPSHOT",
+                "fallback_used": True,
+                "fallback_reason": "VALIDATED_POLICY_NOT_AVAILABLE",
+            },
+        },
+    }
+    resolution = prospective_evaluation._frozen_exit_policy(
+        snapshot, prospective_evaluation.StrategyName.BREAKOUT,
+    )
+    assert resolution is not None
+    assert resolution.policy_id == "TARGET1_FULL_EXIT"
+    assert resolution.policy_version == "FROZEN_EXIT_V7"
+    assert resolution.policy_source == "CAPTURE_SNAPSHOT"
+    assert resolution.fallback_used is True
+
+    missing = prospective_evaluation._frozen_exit_policy(
+        {"entry_risk_guide": {"historical_policy": {"policy_id": "UNKNOWN"}}},
+        prospective_evaluation.StrategyName.BREAKOUT,
+    )
+    assert missing is None
+
+
+def test_virtual_replay_requires_saved_strategy_price_and_risk_plan_parity():
+    guide = {
+        "price_rule": {
+            "kind": "RANGE", "range_low": 100, "range_high": 105,
+            "semantic_role": "STRATEGY_CONDITION_BAND",
+            "executable_entry_range": False,
+        },
+        "risk": {
+            "reference_only": False, "status": "READY",
+            "invalidation_price": 90, "target1_price": 110, "target2_price": 120,
+        },
+        "rebound_rule": {"available": True, "status": "PASS", "trigger_price": 106},
+    }
+    assert prospective_evaluation._saved_plan_matches(guide, dict(guide))
+    changed = {
+        **guide,
+        "risk": {**guide["risk"], "target1_price": 111},
+    }
+    assert not prospective_evaluation._saved_plan_matches(guide, changed)
