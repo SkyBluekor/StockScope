@@ -132,6 +132,11 @@ def capture_journal(
             strategy_plan: dict[str, Any] = {
                 "status": "NOT_ENTRY_CANDIDATE" if sample["action"] != "ENTRY_CANDIDATE" else "INTEGRITY_NOT_VERIFIED"
             }
+            virtual_execution: dict[str, Any] = (
+                {"execution_status": "NOT_EXECUTED", "execution_reason": "SCANNER_NOT_ENTRY_CANDIDATE"}
+                if sample["action"] != "ENTRY_CANDIDATE"
+                else {"execution_status": "NOT_EVALUATED", "execution_reason": "INTEGRITY_NOT_VERIFIED"}
+            )
             available = None
             if sample["action"] == "ENTRY_CANDIDATE" and category in {"LOCAL_VALIDATED", "LEGACY_LIMITED"}:
                 try:
@@ -139,7 +144,8 @@ def capture_journal(
                         sample=sample,
                         spec={**EVALUATION_SPEC,
                               "as_of_date": cutoff.isoformat(),
-                              "require_complete_market_eod": True},
+                              "require_complete_market_eod": True,
+                              "execution_mode": "PRODUCTION_POLICY"},
                     )
                     checked, _ = _record_windows(
                         observation, cutoff,
@@ -147,6 +153,10 @@ def capture_journal(
                     )
                     available = observation.get("available_trading_days")
                     strategy_plan = observation.get("strategy_plan") or {"status": "PLAN_UNAVAILABLE"}
+                    virtual_execution = observation.get("virtual_execution") or {
+                        "execution_status": "NOT_EVALUATED",
+                        "execution_reason": "EXECUTION_RESULT_MISSING",
+                    }
                     windows = {
                         f"{w}d": {
                             "status": checked[w][0],
@@ -164,6 +174,10 @@ def capture_journal(
                         } for w in WINDOWS
                     }
                     strategy_plan = {"status": "MARKET_EVIDENCE_UNAVAILABLE"}
+                    virtual_execution = {
+                        "execution_status": "NOT_EVALUATED",
+                        "execution_reason": "MARKET_EVIDENCE_UNAVAILABLE",
+                    }
             candidates.append({
                 "sample_index": sample["sample_index"],
                 "market": sample["market"],
@@ -175,6 +189,7 @@ def capture_journal(
                 "integrity_category": category,
                 "available_confirmed_trading_days": available,
                 "strategy_plan": strategy_plan,
+                "virtual_execution": virtual_execution,
                 "windows": windows,
             })
         return _base(

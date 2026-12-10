@@ -49,21 +49,38 @@ def _observation(sample: dict[str, Any], category: str,
         return {
             "windows": {f"{w}d": _window("NOT_ENTRY_CANDIDATE") for w in WINDOWS},
             "strategy_plan": {"status": "NOT_ENTRY_CANDIDATE"},
+            "virtual_execution": {
+                "execution_status": "NOT_EXECUTED",
+                "execution_reason": "SCANNER_NOT_ENTRY_CANDIDATE",
+            },
         }
     if category not in {"LEGACY_LIMITED", "LOCAL_VALIDATED"}:
         return {
             "windows": {f"{w}d": _window("INTEGRITY_NOT_VERIFIED") for w in WINDOWS},
             "strategy_plan": {"status": "INTEGRITY_NOT_VERIFIED"},
+            "virtual_execution": {
+                "execution_status": "NOT_EVALUATED",
+                "execution_reason": "INTEGRITY_NOT_VERIFIED",
+            },
         }
     if evaluator is None:
         return {
             "windows": {f"{w}d": _window("MARKET_EVIDENCE_UNAVAILABLE") for w in WINDOWS},
             "strategy_plan": {"status": "MARKET_EVIDENCE_UNAVAILABLE"},
+            "virtual_execution": {
+                "execution_status": "NOT_EVALUATED",
+                "execution_reason": "MARKET_EVIDENCE_UNAVAILABLE",
+            },
         }
     try:
         evaluation = evaluator.evaluate_sample(
             sample=sample,
-            spec={**EVALUATION_SPEC, "as_of_date": cutoff, "require_complete_market_eod": True},
+            spec={
+                **EVALUATION_SPEC,
+                "as_of_date": cutoff,
+                "require_complete_market_eod": True,
+                "execution_mode": "PRODUCTION_POLICY",
+            },
         )
         checked, _ = _record_windows(
             evaluation, datetime.fromisoformat(cutoff).date(),
@@ -77,12 +94,20 @@ def _observation(sample: dict[str, Any], category: str,
                 ) for w in WINDOWS
             },
             "strategy_plan": evaluation.get("strategy_plan") or {"status": "PLAN_UNAVAILABLE"},
+            "virtual_execution": evaluation.get("virtual_execution") or {
+                "execution_status": "NOT_EVALUATED",
+                "execution_reason": "EXECUTION_RESULT_MISSING",
+            },
         }
     except (ProspectiveEvaluationError, sqlite3.Error, ValueError,
             TypeError, KeyError, OverflowError):
         return {
             "windows": {f"{w}d": _window("MARKET_EVIDENCE_UNAVAILABLE") for w in WINDOWS},
             "strategy_plan": {"status": "MARKET_EVIDENCE_UNAVAILABLE"},
+            "virtual_execution": {
+                "execution_status": "NOT_EVALUATED",
+                "execution_reason": "MARKET_EVIDENCE_UNAVAILABLE",
+            },
         }
 
 
@@ -192,6 +217,7 @@ def stock_capture_timeline(
                 observed = _observation(sample, category, evaluator, cutoff)
                 windows = observed["windows"]
                 strategy_plan = observed["strategy_plan"]
+                virtual_execution = observed["virtual_execution"]
                 entries.append({
                     "capture_id": capture_id,
                     "signal_date": row["s_signal_date"],
@@ -204,6 +230,7 @@ def stock_capture_timeline(
                     "rank": row["s_rank"] if type(row["s_rank"]) is int and row["s_rank"] > 0 else None,
                     "integrity_category": category,
                     "strategy_plan": strategy_plan,
+                    "virtual_execution": virtual_execution,
                     "scanner_version": row["scanner_version"],
                     "market_scope": row["market_scope"],
                     "candidate_limit": row["candidate_limit"],
