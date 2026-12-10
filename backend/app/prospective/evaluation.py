@@ -10,9 +10,11 @@ from pathlib import Path
 from typing import Any
 
 from app.backtest.engine import BacktestEngine
+from app.backtest.exit_policy_catalog import POLICY_TARGET1_FULL_EXIT, PROFIT_PROTECTION_POLICY_IDS
 from app.backtest.models import BacktestConfig
 from app.backtest.production_exit_policy import (
     ProductionExitPolicyEngine,
+    ProductionExitPolicyResolution,
     production_policy_cache_token,
 )
 from app.backtest.scanner import StockScannerService
@@ -25,6 +27,99 @@ class ProspectiveEvaluationError(RuntimeError):
         super().__init__(message)
         self.code = code
         self.message = message
+
+
+class _FrozenProductionExitPolicyRegistry:
+    """Resolve the exact exit policy captured with a historical recommendation."""
+
+    def __init__(self, resolution: ProductionExitPolicyResolution) -> None:
+        self.resolution = resolution
+
+    def resolve(self, strategy: StrategyName) -> ProductionExitPolicyResolution:
+        if strategy.value != self.resolution.strategy:
+            raise ValueError("FROZEN_EXIT_POLICY_STRATEGY_MISMATCH")
+        return self.resolution
+
+
+def _frozen_exit_policy(
+    snapshot: dict[str, Any], strategy: StrategyName,
+) -> ProductionExitPolicyResolution | None:
+    guide = _candidate_root(snapshot).get("entry_risk_guide")
+    guide = guide if isinstance(guide, dict) else {}
+    raw = guide.get("historical_policy")
+    if not isinstance(raw, dict):
+        return None
+    policy_id = str(raw.get("policy_id") or "").strip()
+    policy_version = str(raw.get("policy_version") or "").strip()
+    if (
+        not policy_version
+        or (
+            policy_id != POLICY_TARGET1_FULL_EXIT.id
+            and policy_id not in PROFIT_PROTECTION_POLICY_IDS
+        )
+    ):
+        return None
+    baseline = policy_id == POLICY_TARGET1_FULL_EXIT.id
+    holding_policy = str(raw.get("holding_policy") or ("NOT_APPLICABLE" if baseline else ""))
+    if baseline:
+        holding_policy = "NOT_APPLICABLE"
+    elif holding_policy not in {"HARD_MAX_HOLD", "TRAILING_HORIZON_AFTER_TARGET2"}:
+        return None
+    try:
+        post_target2_horizon = int(raw.get("post_target2_horizon_days") or 60)
+    except (TypeError, ValueError):
+        return None
+    if not 1 <= post_target2_horizon <= 240:
+        return None
+    return ProductionExitPolicyResolution(
+        strategy=strategy.value,
+        policy_id=policy_id,
+        policy_version=policy_version,
+        holding_policy=holding_policy,
+        post_target2_horizon_days=post_target2_horizon,
+        policy_source=str(raw.get("policy_source") or "FROZEN_CAPTURE"),
+        research_status=raw.get("research_status"),
+        research_reason=raw.get("research_reason"),
+        fallback_used=bool(raw.get("fallback_used", False)),
+        fallback_reason=raw.get("fallback_reason"),
+    )
+
+
+def _same_plan_number(left: Any, right: Any) -> bool:
+    a, b = _decimal(left), _decimal(right)
+    if a is None or b is None:
+        return a is None and b is None
+    return abs(a - b) <= Decimal("0.01")
+
+
+def _saved_plan_matches(saved_guide: Any, rebuilt_guide: Any) -> bool:
+    if not isinstance(saved_guide, dict) or not isinstance(rebuilt_guide, dict):
+        return False
+    saved_price = saved_guide.get("price_rule") if isinstance(saved_guide.get("price_rule"), dict) else {}
+    rebuilt_price = rebuilt_guide.get("price_rule") if isinstance(rebuilt_guide.get("price_rule"), dict) else {}
+    saved_risk = saved_guide.get("risk") if isinstance(saved_guide.get("risk"), dict) else {}
+    rebuilt_risk = rebuilt_guide.get("risk") if isinstance(rebuilt_guide.get("risk"), dict) else {}
+    saved_rebound = saved_guide.get("rebound_rule") if isinstance(saved_guide.get("rebound_rule"), dict) else {}
+    rebuilt_rebound = rebuilt_guide.get("rebound_rule") if isinstance(rebuilt_guide.get("rebound_rule"), dict) else {}
+    if str(saved_price.get("kind") or "") != str(rebuilt_price.get("kind") or ""):
+        return False
+    if any(
+        not _same_plan_number(saved_price.get(key), rebuilt_price.get(key))
+        for key in ("range_low", "range_high", "trigger_price")
+    ):
+        return False
+    if bool(saved_risk.get("reference_only", True)) != bool(rebuilt_risk.get("reference_only", True)):
+        return False
+    if any(
+        not _same_plan_number(saved_risk.get(key), rebuilt_risk.get(key))
+        for key in ("invalidation_price", "target1_price", "target2_price")
+    ):
+        return False
+    if bool(saved_rebound.get("available")) != bool(rebuilt_rebound.get("available")):
+        return False
+    return _same_plan_number(
+        saved_rebound.get("trigger_price"), rebuilt_rebound.get("trigger_price"),
+    )
 
 
 def _decimal(value: Any) -> Decimal | None:
@@ -554,6 +649,12 @@ class ProspectiveEvaluator:
                 "execution_status": "FAILED",
                 "execution_reason": "STRATEGY_INVALID",
             }
+        frozen_resolution = _frozen_exit_policy(snapshot, strategy)
+        if frozen_resolution is None:
+            return {
+                "execution_status": "NOT_EVALUATED",
+                "execution_reason": "FROZEN_EXIT_POLICY_UNAVAILABLE",
+            }
 
         scanner = self._scanner()
         signal_row = dict(stock_rows[signal_index])
@@ -587,13 +688,13 @@ class ProspectiveEvaluator:
             or sample.get("decision_status")
             or ""
         ).strip()
-        stored_action = action
         rebuilt_action = str(rebuilt.get("action") or "").strip()
         rebuilt_state = str(rebuilt.get("candidate_state") or "").strip()
         rebuilt_strategy = str(quick.get("quick_strategy") or "").strip()
+        saved_guide = _candidate_root(snapshot).get("entry_risk_guide")
         if (
             rebuilt_strategy != strategy_raw
-            or rebuilt_action != stored_action
+            or rebuilt_action != action
             or (stored_state and rebuilt_state != stored_state)
         ):
             return {
@@ -602,19 +703,23 @@ class ProspectiveEvaluator:
                 "parity": {
                     "stored_strategy": strategy_raw,
                     "rebuilt_strategy": rebuilt_strategy,
-                    "stored_action": stored_action,
+                    "stored_action": action,
                     "rebuilt_action": rebuilt_action,
                     "stored_state": stored_state,
                     "rebuilt_state": rebuilt_state,
                 },
             }
+        if not _saved_plan_matches(saved_guide, rebuilt.get("entry_risk_guide")):
+            return {
+                "execution_status": "NOT_EVALUATED",
+                "execution_reason": "SAVED_STRATEGY_PLAN_PARITY_UNVERIFIED",
+            }
 
-        total_cost = (
-            float(spec.get("round_trip_cost_pct") or 0.0)
-            + float(spec.get("fee_pct") or 0.0)
-            + float(spec.get("tax_pct") or 0.0)
-            + float(spec.get("slippage_pct") or 0.0)
+        cost_fields = ("round_trip_cost_pct", "fee_pct", "tax_pct", "slippage_pct")
+        cost_assumption_present = any(
+            key in spec and spec.get(key) is not None for key in cost_fields
         )
+        total_cost = sum(float(spec.get(key) or 0.0) for key in cost_fields)
         config = BacktestConfig(
             code=sample["ticker"],
             market=sample["market"],
@@ -664,7 +769,10 @@ class ProspectiveEvaluator:
                 "Protocol 생성 후 Production Exit Policy가 변경되었습니다. 새 protocol이 필요합니다.",
             )
 
-        production = ProductionExitPolicyEngine(scanner.engine)
+        production = ProductionExitPolicyEngine(
+            scanner.engine,
+            registry=_FrozenProductionExitPolicyRegistry(frozen_resolution),
+        )
         trade, _, resolution = production.simulate_trade(
             signal=signal,
             stock_rows=stock_rows,
@@ -676,33 +784,55 @@ class ProspectiveEvaluator:
                 "execution_status": "RISK_PLAN_BLOCKED",
                 "execution_reason": "PRODUCTION_EXECUTION_UNAVAILABLE",
                 "policy": resolution.to_dict(),
+                "cost_assumption_status": "APPLIED" if cost_assumption_present else "UNSPECIFIED",
+                "round_trip_cost_pct": total_cost if cost_assumption_present else None,
             }
 
         exit_reason = str(getattr(trade, "exit_reason", "") or "")
         max_holding_days = int(spec.get("max_holding_days") or 20)
+        trade_metadata = dict(getattr(trade, "metadata", None) or {})
+        exit_policy = dict(trade_metadata.get("exit_policy") or {})
+        cost_status = "APPLIED" if cost_assumption_present else "UNSPECIFIED"
+        common = {
+            "entry_date": str(getattr(trade, "entry_date", "") or "") or None,
+            "entry_price": _float(getattr(trade, "entry_price", None)),
+            "holding_days": int(getattr(trade, "holding_days", 0) or 0),
+            "stop_price": _float(getattr(trade, "stop_price", None)),
+            "target1_price": _float(getattr(trade, "target1_price", None)),
+            "target2_price": _float(getattr(trade, "target2_price", None)),
+            "target1_reached": bool(exit_policy.get("target1_reached")),
+            "target2_reached": bool(exit_policy.get("target2_reached")),
+            "exit_policy": exit_policy,
+            "policy": resolution.to_dict(),
+            "entry_price_basis": "NEXT_TRADING_DAY_OPEN",
+            "cost_assumption_status": cost_status,
+            "round_trip_cost_pct": total_cost if cost_assumption_present else None,
+            "max_holding_days": max_holding_days,
+        }
         if exit_reason == "END_OF_DATA" and available_future_days < max_holding_days:
+            gross_mark = _float(getattr(trade, "gross_return_pct", None))
+            net_mark = _float(getattr(trade, "net_return_pct", None))
             return {
+                **common,
                 "execution_status": "CENSORED",
                 "execution_reason": "MARKET_DATA_CUTOFF",
-                "entry_date": str(getattr(trade, "entry_date", "") or "") or None,
-                "entry_price": _float(getattr(trade, "entry_price", None)),
-                "holding_days": int(getattr(trade, "holding_days", 0) or 0),
-                "mark_return_pct": _float(getattr(trade, "net_return_pct", None)),
-                "policy": resolution.to_dict(),
+                "mark_gross_return_pct": gross_mark,
+                "mark_net_return_pct": net_mark if cost_assumption_present else None,
+                "mark_return_pct": gross_mark,
             }
 
         return {
+            **common,
             "execution_status": "CLOSED",
             "execution_reason": exit_reason or None,
-            "entry_date": str(getattr(trade, "entry_date", "") or "") or None,
-            "entry_price": _float(getattr(trade, "entry_price", None)),
             "exit_date": str(getattr(trade, "exit_date", "") or "") or None,
             "exit_price": _float(getattr(trade, "exit_price", None)),
             "exit_reason": exit_reason or None,
-            "holding_days": int(getattr(trade, "holding_days", 0) or 0),
             "gross_return_pct": _float(getattr(trade, "gross_return_pct", None)),
-            "net_return_pct": _float(getattr(trade, "net_return_pct", None)),
-            "policy": resolution.to_dict(),
+            "net_return_pct": (
+                _float(getattr(trade, "net_return_pct", None))
+                if cost_assumption_present else None
+            ),
         }
 
     def evaluate_sample(
@@ -858,6 +988,7 @@ class ProspectiveEvaluator:
             "mfe_pct": observation["mfe_pct"],
             "mae_pct": observation["mae_pct"],
             "strategy_plan": observation["strategy_plan"],
+            "virtual_execution": execution,
             "entry_comparable": 1 if observation["entry_comparable"] else 0,
             "entry_touched": 1 if observation["entry_touched"] else 0,
             "stop_comparable": 1 if observation["stop_comparable"] else 0,
