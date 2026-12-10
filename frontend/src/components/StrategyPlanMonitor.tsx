@@ -69,6 +69,9 @@ function virtualSummary(execution?: SavedVirtualExecution): string | null {
 function executionReasonLabel(reason: string | null | undefined): string {
   switch (reason) {
     case "FROZEN_EXIT_POLICY_UNAVAILABLE": return "추천 당시 저장된 청산 정책이 없어 가상 실행을 하지 않았습니다.";
+    case "INTEGRITY_NOT_VERIFIED": return "추천 원본의 무결성이 확인되지 않아 가상 실행을 보류했습니다.";
+    case "MARKET_EVIDENCE_UNAVAILABLE": return "필요한 확정 일봉 자료가 없어 가상 실행을 보류했습니다.";
+    case "EXECUTION_RESULT_MISSING": return "가상 실행 결과가 응답에 포함되지 않았습니다.";
     case "SAVED_STRATEGY_PLAN_PARITY_UNVERIFIED": return "현재 엔진의 전략 가격 기준이 추천 당시와 일치하는지 확인할 수 없어 시뮬레이션을 보류했습니다.";
     case "SIGNAL_PARITY_MISMATCH": return "현재 엔진으로 추천 당시 판단을 동일하게 재현하지 못해 시뮬레이션을 보류했습니다.";
     case "PRODUCTION_EXECUTION_UNAVAILABLE": return "가상 진입 시점의 위험 계획이 유효하지 않아 진입하지 않았습니다.";
@@ -108,10 +111,12 @@ function virtualExecutionDetails(execution?: SavedVirtualExecution) {
       ) : (
         <p>{executionReasonLabel(execution.execution_reason)}</p>
       )}
-      <p className="scanner-strategy-footnote">
-        저장된 청산 정책을 적용하고 다음 거래일 시가 매수를 가정한 시뮬레이션입니다. 실제 주문이나 계좌 체결 내역은 아닙니다.
-        {execution.policy?.policy_id ? " 정책 " + execution.policy.policy_id + " · " + (execution.policy.policy_version || "") + "." : ""}
-      </p>
+      {(status === "CLOSED" || status === "CENSORED") && (
+        <p className="scanner-strategy-footnote">
+          저장된 청산 정책을 적용하고 다음 거래일 시가 매수를 가정한 시뮬레이션입니다. 실제 주문이나 계좌 체결 내역은 아닙니다.
+          {execution.policy?.policy_id ? " 정책 " + execution.policy.policy_id + " · " + (execution.policy.policy_version || "") + "." : ""}
+        </p>
+      )}
     </div>
   );
 }
@@ -138,7 +143,20 @@ export default function StrategyPlanMonitor({
 }: { plan?: SavedStrategyPlanMonitor; execution?: SavedVirtualExecution }) {
   if (!plan) return <span className="scanner-strategy-muted">기준 정보 없음</span>;
   const simple = ["NOT_ENTRY_CANDIDATE", "INTEGRITY_NOT_VERIFIED", "MARKET_EVIDENCE_UNAVAILABLE", "PLAN_UNAVAILABLE", "AWAITING_MARKET_DATA"].includes(plan.status);
-  if (simple) return <span className="scanner-strategy-muted">{summary(plan, execution)}</span>;
+  if (simple) {
+    const hasExecutionReview = Boolean(
+      execution && execution.execution_status !== "NOT_EXECUTED",
+    );
+    if (!hasExecutionReview) return <span className="scanner-strategy-muted">{summary(plan, execution)}</span>;
+    return (
+      <details className="scanner-strategy-monitor">
+        <summary>{summary(plan, execution)}</summary>
+        <div className="scanner-strategy-monitor-body">
+          {virtualExecutionDetails(execution)}
+        </div>
+      </details>
+    );
+  }
   return (
     <details className="scanner-strategy-monitor">
       <summary>{summary(plan, execution)}</summary>
