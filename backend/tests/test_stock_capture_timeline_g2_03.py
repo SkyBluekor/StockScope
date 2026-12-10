@@ -149,7 +149,7 @@ def test_timeline_observation_is_still_not_execution_return(tmp_path, monkeypatc
             assert path == market
         def evaluate_sample(self, *, sample, spec):
             assert spec["execution_mode"] == "OBSERVATION_ONLY"
-            assert spec["require_complete_market_eod"] is True
+            assert spec["require_complete_market_eod"] is False
             return {"available_trading_days": 7}
 
     monkeypatch.setattr(timeline, "ProspectiveEvaluator", FakeEvaluator)

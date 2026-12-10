@@ -92,7 +92,7 @@ def test_journal_shows_entry_and_reference_windows_without_execution(tmp_path, m
             assert path == market
         def evaluate_sample(self, *, sample, spec):
             assert spec["execution_mode"] == "OBSERVATION_ONLY"
-            assert spec["require_complete_market_eod"] is True
+            assert spec["require_complete_market_eod"] is False
             assert "as_of_date" in spec
             assert sample["snapshot"]["private"] == "do-not-export"
             return {

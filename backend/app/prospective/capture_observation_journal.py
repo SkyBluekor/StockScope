@@ -140,7 +140,7 @@ def capture_journal(
                         sample=sample,
                         spec={**EVALUATION_SPEC,
                               "as_of_date": cutoff.isoformat(),
-                              "require_complete_market_eod": True},
+                              "require_complete_market_eod": False},
                     )
                     checked, _ = _record_windows(
                         observation, cutoff,
