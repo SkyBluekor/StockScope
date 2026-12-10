@@ -283,7 +283,7 @@ test("G2-04 analysis/history tabs preserve current Scanner selection and rerun o
   await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toHaveAttribute("aria-pressed","true");
   await history.click();
   await expect(history).toHaveAttribute("aria-selected","true");
-  await expect(page.getByRole("region",{name:"저장 후보 날짜별 관찰"})).toBeVisible();
+  await expect(page.getByRole("region",{name:"추천 이력과 전략 기준 추적"})).toBeVisible();
   await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toBeHidden();
   expect(calls.filter(x=>x.method==="POST"&&x.path==="/api/backtest/scanner/jobs")).toHaveLength(0);
   await history.press("Home");

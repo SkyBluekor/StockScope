@@ -3488,13 +3488,32 @@ export type SavedStrategyPlanMonitor = {
     range_low: number | null;
     range_high: number | null;
     trigger_price: number | null;
+    user_label?: string | null;
+    semantic_role?: string | null;
+    semantic_note?: string | null;
+    executable_entry_range?: boolean;
+  };
+  strategy_condition?: SavedStrategyPlanEvent;
+  rebound_rule?: {
+    available: boolean;
+    status: string;
+    trigger_price: number | null;
+    basis?: string | null;
+  };
+  risk_reference_only?: boolean;
+  risk_basis_label?: string | null;
+  historical_policy?: {
+    policy_id?: string | null;
+    policy_version?: string | null;
+    label?: string | null;
+    target1_is_exit?: boolean;
+    target2_included?: boolean;
   };
   signal_close?: number | null;
   latest_close?: number | null;
   latest_date?: string | null;
   observed_trading_days?: number;
   valid_ohlc_days?: number;
-  entry?: SavedStrategyPlanEvent;
   stop_price?: number | null;
   stop?: SavedStrategyPlanEvent;
   target1_price?: number | null;

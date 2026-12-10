@@ -263,8 +263,8 @@ def test_strategy_plan_monitor_reports_first_entry_stop_and_target_touch_dates()
         "kind": "RANGE", "range_low": 100.0, "range_high": 105.0,
         "trigger_price": None,
     }
-    assert plan["entry"] == {
-        "status": "TRIGGERED", "touched": True, "touch_date": "2026-10-28",
+    assert plan["strategy_condition"] == {
+        "status": "TOUCHED", "touched": True, "touch_date": "2026-10-28",
     }
     assert plan["stop_price"] == 90.0
     assert plan["stop"] == {
@@ -284,7 +284,7 @@ def test_strategy_plan_monitor_reports_first_entry_stop_and_target_touch_dates()
 def test_strategy_plan_monitor_does_not_claim_entry_or_resolve_same_day_order():
     snapshot = {
         "entry_risk_guide": {
-            "price_rule": {"kind": "ABOVE", "trigger_price": 110},
+            "price_rule": {"kind": "ABOVE", "trigger_price": 130, "semantic_role": "STRATEGY_CONDITION_THRESHOLD", "user_label": "전략 조건 기준가"},
             "risk": {"invalidation_price": 90, "target1_price": 120},
         },
     }
@@ -298,9 +298,9 @@ def test_strategy_plan_monitor_does_not_claim_entry_or_resolve_same_day_order():
         observation_windows=[5, 10, 20],
     )
     plan = result["strategy_plan"]
-    assert plan["entry"]["status"] == "TRIGGERED"
-    assert plan["stop"]["status"] == "SAME_DAY_ORDER_UNKNOWN"
-    assert plan["target1"]["status"] == "SAME_DAY_ORDER_UNKNOWN"
+    assert plan["strategy_condition"]["status"] == "TOUCHED"
+    assert plan["stop"]["status"] == "TOUCHED"
+    assert plan["target1"]["status"] == "TOUCHED"
     assert plan["same_day_stop_target_conflict"] is True
     assert plan["same_day_conflict_dates"] == ["2026-10-28"]
 
@@ -323,5 +323,5 @@ def test_strategy_plan_marks_targets_before_entry_as_not_an_exit():
         observation_windows=[5, 10, 20],
     )
     plan = result["strategy_plan"]
-    assert plan["entry"]["status"] == "NOT_TRIGGERED"
-    assert plan["target1"]["status"] == "WITHOUT_ENTRY"
+    assert plan["strategy_condition"]["status"] == "NOT_TOUCHED"
+    assert plan["target1"]["status"] == "TOUCHED"
