@@ -46,6 +46,7 @@ def _base(status: str, **extra: Any) -> dict[str, Any]:
         "q7_approved": False,
         "independent_release_time_verified": False,
         "execution_returns_measured": False,
+        "virtual_execution_available": True,
         **extra,
     }
 
