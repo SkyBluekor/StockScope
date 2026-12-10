@@ -478,3 +478,63 @@ def test_lazy_virtual_replay_does_not_create_trade_for_non_entry_candidate(tmp_p
     assert result["status"] == "READY"
     assert result["virtual_execution"]["execution_status"] == "NOT_EXECUTED"
     assert result["db_writes"] == 0
+
+
+def test_capture_paper_review_counts_entry_only_and_sizes_integer_shares(tmp_path, monkeypatch):
+    from app.prospective import capture_paper_review as review
+    sim, market = fixture(tmp_path)
+    monkeypatch.setattr(review, "assess_frozen_candidate",
+                        lambda *_: {"category": "LOCAL_VALIDATED"})
+    calls = []
+    class Evaluator:
+        def __init__(self, path):
+            assert path == market
+        def evaluate_sample(self, *, sample, spec):
+            calls.append(sample["action"])
+            assert spec["round_trip_cost_pct"] == 0.3
+            assert spec["max_holding_days"] == 5
+            return {"available_trading_days": 3, "evaluated_through": "2026-10-30",
+                    "strategy_plan": {"valid_ohlc_days": 3},
+                    "virtual_execution": {"execution_status": "CLOSED", "entry_price": 13000,
+                        "entry_date": "2026-10-28", "exit_date": "2026-10-30",
+                        "exit_price": 14300, "exit_reason": "TARGET_1", "holding_days": 3,
+                        "cost_assumption_status": "APPLIED", "gross_return_pct": 10,
+                        "net_return_pct": 9.7}}
+    monkeypatch.setattr(review, "ProspectiveEvaluator", Evaluator)
+    before = digest(sim), digest(market)
+    result = review.review_capture(sim, market, capture_id=CAPTURE_ID, holding_days=5)
+    assert result["status"] == "READY"
+    assert calls == ["ENTRY_CANDIDATE"]
+    entry, watch = result["rows"]
+    assert entry["shares"] == 76
+    assert entry["principal_won"] == 988000
+    assert entry["net_pnl_won"] == 95836
+    assert entry["release_timing"] == "AFTER_ASSUMED_ENTRY"
+    assert watch["status"] == "NOT_EXECUTED" and "net_pnl_won" not in watch
+    summary = result["summary"]
+    assert summary["realized_net_pnl_won"] == 95836
+    assert summary["closed_count"] == summary["non_entry_count"] == 1
+    assert summary["closed_win_rate_pct"] == 100
+    assert result["portfolio_simulated"] is False
+    assert before == (digest(sim), digest(market))
+    assert "do-not-export" not in json.dumps(result)
+
+
+def test_paper_review_keeps_censored_and_missing_out_of_realized_results():
+    from app.prospective import capture_paper_review as review
+    execution = {"execution_status": "CLOSED", "exit_reason": "END_OF_DATA",
+                 "entry_price": 10000, "gross_return_pct": -5, "net_return_pct": -5.3,
+                 "cost_assumption_status": "APPLIED"}
+    row = review._amounts(execution, 1000000)
+    assert row["status"] == "CENSORED"
+    assert row["exit_price"] is None
+    assert row["net_pnl_won"] == -53000
+    result = review._summary([{"action": "ENTRY_CANDIDATE", **row},
+        {"action": "ENTRY_CANDIDATE", "status": "NOT_EVALUATED"},
+        {"action": "WAIT", "status": "NOT_EXECUTED"}])
+    assert result["realized_net_pnl_won"] is None
+    assert result["closed_win_rate_pct"] is None
+    assert result["open_mark_net_pnl_won"] == -53000
+    assert result["unverified_count"] == result["non_entry_count"] == 1
+    assert review._amounts({**execution, "entry_price": 2000000}, 1000000)["reason"] == "BUDGET_BELOW_ONE_SHARE"
+    assert review._amounts({**execution, "net_return_pct": None}, 1000000)["status"] == "NOT_EVALUATED"
