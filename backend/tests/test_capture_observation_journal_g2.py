@@ -91,7 +91,7 @@ def test_journal_shows_entry_and_reference_windows_without_execution(tmp_path, m
         def __init__(self, path):
             assert path == market
         def evaluate_sample(self, *, sample, spec):
-            assert spec["execution_mode"] == "PRODUCTION_POLICY"
+            assert spec["execution_mode"] == "OBSERVATION_ONLY"
             assert spec["require_complete_market_eod"] is True
             assert "as_of_date" in spec
             assert sample["snapshot"]["private"] == "do-not-export"
@@ -100,17 +100,6 @@ def test_journal_shows_entry_and_reference_windows_without_execution(tmp_path, m
                 "strategy_plan": {
                     "status": "OBSERVED",
                     "strategy_condition": {"status": "TOUCHED", "touched": True, "touch_date": "2026-10-28"},
-                },
-                "virtual_execution": {
-                    "execution_status": "CLOSED",
-                    "entry_date": "2026-10-28",
-                    "entry_price": 100.0,
-                    "exit_date": "2026-10-30",
-                    "exit_price": 110.0,
-                    "exit_reason": "TARGET_1",
-                    "gross_return_pct": 10.0,
-                    "net_return_pct": None,
-                    "cost_assumption_status": "UNSPECIFIED",
                 },
             }
 
@@ -142,7 +131,6 @@ def test_journal_shows_entry_and_reference_windows_without_execution(tmp_path, m
     assert "do-not-export" not in json.dumps(result)
 
     assert result["candidates"][0]["strategy_plan"]["status"] == "OBSERVED"
-    assert result["candidates"][0]["virtual_execution"]["exit_reason"] == "TARGET_1"
 
 
 def test_journal_only_displays_observed_change_when_market_window_is_proven(tmp_path, monkeypatch):
@@ -156,7 +144,7 @@ def test_journal_only_displays_observed_change_when_market_window_is_proven(tmp_
         def __init__(self, _path):
             pass
         def evaluate_sample(self, *, sample, spec):
-            assert spec["execution_mode"] == "PRODUCTION_POLICY"
+            assert spec["execution_mode"] == "OBSERVATION_ONLY"
             return {"available_trading_days": 7}
 
     monkeypatch.setattr(journal, "ProspectiveEvaluator", FakeEvaluator)
@@ -391,3 +379,72 @@ def test_virtual_replay_requires_saved_strategy_price_and_risk_plan_parity():
         "risk": {**guide["risk"], "target1_price": 111},
     }
     assert not prospective_evaluation._saved_plan_matches(guide, changed)
+
+
+def test_lazy_virtual_replay_runs_only_for_selected_saved_entry_candidate(tmp_path, monkeypatch):
+    sim, market = fixture(tmp_path)
+    sample = {
+        "sample_index": 0,
+        "action": "ENTRY_CANDIDATE",
+        "signal_date": SIGNAL_DATE,
+        "market": "KOSPI",
+        "ticker": "000001",
+        "strategy": "BREAKOUT",
+    }
+    monkeypatch.setattr(
+        journal, "load_frozen_candidates",
+        lambda *_args, **_kwargs: [({"capture_id": CAPTURE_ID}, sample)],
+    )
+    monkeypatch.setattr(
+        journal, "assess_frozen_candidate",
+        lambda *_args, **_kwargs: {"category": "LOCAL_VALIDATED"},
+    )
+
+    class FakeEvaluator:
+        def __init__(self, _market_db):
+            pass
+
+        def evaluate_sample(self, *, sample, spec):
+            assert sample["sample_index"] == 0
+            assert spec["execution_mode"] == "PRODUCTION_POLICY"
+            return {
+                "virtual_execution": {
+                    "execution_status": "CLOSED",
+                    "entry_date": "2026-10-28",
+                    "entry_price": 100.0,
+                    "exit_date": "2026-10-30",
+                    "exit_price": 110.0,
+                    "exit_reason": "TARGET_1",
+                    "gross_return_pct": 10.0,
+                    "net_return_pct": None,
+                    "cost_assumption_status": "UNSPECIFIED",
+                },
+            }
+
+    monkeypatch.setattr(journal, "ProspectiveEvaluator", FakeEvaluator)
+    before_sim, before_market = digest(sim), digest(market)
+    result = journal.virtual_execution_for_sample(
+        sim, market, capture_id=CAPTURE_ID, sample_index=0,
+    )
+    assert result["status"] == "READY"
+    assert result["virtual_execution"]["execution_status"] == "CLOSED"
+    assert result["virtual_execution"]["net_return_pct"] is None
+    assert result["db_writes"] == 0
+    assert result["external_provider_calls"] == 0
+    assert digest(sim) == before_sim
+    assert digest(market) == before_market
+
+
+def test_lazy_virtual_replay_does_not_create_trade_for_non_entry_candidate(tmp_path, monkeypatch):
+    sim, market = fixture(tmp_path)
+    sample = {"sample_index": 0, "action": "WAIT"}
+    monkeypatch.setattr(
+        journal, "load_frozen_candidates",
+        lambda *_args, **_kwargs: [({"capture_id": CAPTURE_ID}, sample)],
+    )
+    result = journal.virtual_execution_for_sample(
+        sim, market, capture_id=CAPTURE_ID, sample_index=0,
+    )
+    assert result["status"] == "READY"
+    assert result["virtual_execution"]["execution_status"] == "NOT_EXECUTED"
+    assert result["db_writes"] == 0
