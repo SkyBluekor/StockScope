@@ -2,6 +2,7 @@ import { test, expect } from "@playwright/test";
 
 const previousDate = "2026-10-20", nextDate = "2026-10-21";
 const jobId = "fixture-p003-job", captureId = "fixture-p003-capture";
+const historyCaptureId = "fixture-saved-entry-capture";
 function candidate(market, code, date, name) {
   return {
     market, code, name, data_date: date, current_price: 12000,
@@ -95,6 +96,86 @@ async function setup(page,{matched=false,additional=false,verifiedHistory=false,
     const req=route.request(),path=new URL(req.url()).pathname;
     const entry={path,method:req.method(),body:req.postDataJSON?.()??null};
     calls.push(entry);
+    if(req.method()==="GET"&&path==="/api/simulation/prospective/capture-journal"){
+      return fulfill(route,{
+        version:"STOCKSCOPE_CAPTURE_JOURNAL_V1",status:"READY",read_only:true,
+        captures:[{
+          id:historyCaptureId,status:"COMPLETE",market_scope:"ALL",
+          actual_data_date:previousDate,created_at:previousDate+"T15:30:00+09:00",
+          completed_at:previousDate+"T15:31:00+09:00",returned_candidate_count:1,
+        }],
+        next_offset:null,limit:20,offset:0,
+      });
+    }
+    if(req.method()==="GET"&&path===`/api/simulation/prospective/captures/${historyCaptureId}/observation-journal`){
+      return fulfill(route,{
+        version:"STOCKSCOPE_CAPTURE_JOURNAL_V1",status:"READY",read_only:true,
+        q7_approved:false,execution_returns_measured:false,virtual_execution_available:true,
+        capture:{
+          id:historyCaptureId,status:"COMPLETE",market_scope:"ALL",
+          actual_data_date:previousDate,created_at:previousDate+"T15:30:00+09:00",
+          completed_at:previousDate+"T15:31:00+09:00",returned_candidate_count:1,sample_count:1,
+        },
+        market_eod_cutoff_date:"2026-10-30",
+        observation_basis:"SIGNAL_DAY_EOD_CLOSE_NOT_EXECUTABLE_ENTRY",
+        integrity_counts:{LOCAL_VALIDATED:1},
+        candidates:[{
+          sample_index:0,market:"KOSPI",ticker:"145720",name:"저장 추천 후보",
+          strategy:"BREAKOUT",action:"ENTRY_CANDIDATE",rank:1,
+          integrity_category:"LOCAL_VALIDATED",available_confirmed_trading_days:5,
+          strategy_plan:{
+            status:"OBSERVED",
+            entry_rule:{
+              kind:"RANGE",range_low:10000,range_high:10500,trigger_price:null,
+              user_label:"전략 조건 가격대",semantic_role:"STRATEGY_CONDITION_BAND",
+              semantic_note:null,executable_entry_range:false,
+            },
+            strategy_condition:{status:"TOUCHED",touched:true,touch_date:"2026-10-21"},
+            rebound_rule:{available:true,status:"PASS",trigger_price:10600,basis:"확정 일봉 반등 확인"},
+            risk_reference_only:false,risk_basis_label:"전략 위험 기준",
+            historical_policy:{
+              policy_id:"TARGET1_FULL_EXIT",policy_version:"EXIT_PRODUCTION_V2",
+              label:"1차 목표 도달 시 전량 종료",target1_is_exit:true,target2_included:false,
+            },
+            signal_close:10200,latest_close:11000,latest_date:"2026-10-27",
+            observed_trading_days:5,valid_ohlc_days:5,
+            stop_price:9500,stop:{status:"NOT_TOUCHED",touched:false,touch_date:null},
+            target1_price:11000,target1:{status:"TOUCHED",touched:true,touch_date:"2026-10-22"},
+            target2_price:12000,target2:{status:"NOT_TOUCHED",touched:false,touch_date:null},
+            same_day_stop_target_conflict:false,same_day_conflict_dates:[],
+          },
+          windows:{
+            "5d":{status:"OBSERVED",signal_close_change_pct:7.84},
+            "10d":{status:"AWAITING_FUTURE_DAYS",signal_close_change_pct:null},
+            "20d":{status:"AWAITING_FUTURE_DAYS",signal_close_change_pct:null},
+          },
+        }],
+      });
+    }
+    if(req.method()==="GET"&&path===`/api/simulation/prospective/capture-journal/${historyCaptureId}/samples/0/virtual-execution`){
+      return fulfill(route,{
+        version:"STOCKSCOPE_CAPTURE_JOURNAL_V1",status:"READY",
+        capture_id:historyCaptureId,sample_index:0,integrity_category:"LOCAL_VALIDATED",
+        virtual_execution:{
+          execution_status:"CLOSED",execution_reason:"TARGET_1",
+          entry_date:"2026-10-21",entry_price:10400,
+          exit_date:"2026-10-22",exit_price:11000,exit_reason:"TARGET_1",
+          holding_days:2,stop_price:9500,target1_price:11000,target2_price:12000,
+          target1_reached:true,target2_reached:false,
+          gross_return_pct:5.7692,net_return_pct:null,
+          cost_assumption_status:"UNSPECIFIED",round_trip_cost_pct:null,
+          max_holding_days:20,entry_price_basis:"NEXT_TRADING_DAY_OPEN",
+          policy:{
+            policy_id:"TARGET1_FULL_EXIT",policy_version:"EXIT_PRODUCTION_V2",
+            policy_source:"CAPTURE_SNAPSHOT",holding_policy:"NOT_APPLICABLE",
+          },
+          exit_policy:{
+            label:"1차 목표 도달 시 전량 종료",
+            target1_reached:true,target2_reached:false,trailing_activated:false,
+          },
+        },
+      });
+    }
     if(path==="/api/backtest/scanner/data-plan"&&req.method()==="POST")
       return fulfill(route,{status:"AUTO_ALLOWED",provider_calls:0,db_writes:0,estimated_missing_krx_slots:0});
     if(path==="/api/backtest/scanner/jobs"&&req.method()==="POST")
@@ -284,6 +365,21 @@ test("G2-04 analysis/history tabs preserve current Scanner selection and rerun o
   await history.click();
   await expect(history).toHaveAttribute("aria-selected","true");
   await expect(page.getByRole("region",{name:"추천 이력과 전략 기준 추적"})).toBeVisible();
+  await expect(page.getByRole("combobox",{name:"저장된 추천 기록 선택"})).toHaveValue(historyCaptureId);
+  await expect(page.getByText("저장 추천 후보")).toBeVisible();
+  const monitor=page.locator(".scanner-strategy-monitor").first();
+  const monitorSummary=monitor.locator("summary");
+  await expect(monitorSummary).toContainText("가격 기준 도달");
+  expect(calls.filter(x=>x.method==="GET"&&x.path.endsWith("/virtual-execution"))).toHaveLength(0);
+  await monitorSummary.click();
+  await expect(monitor).toContainText("가상 매매 재생");
+  await expect(monitor).toContainText("가상 매수");
+  await expect(monitor).toContainText("가상 매도");
+  await expect(monitor).toContainText("손절 무효화 가격");
+  await expect(monitor).toContainText("순수익률");
+  await expect(monitor).toContainText("미계산");
+  await expect(monitor).toContainText("실제 주문이나 계좌 체결 내역은 아닙니다.");
+  expect(calls.filter(x=>x.method==="GET"&&x.path.endsWith("/virtual-execution"))).toHaveLength(1);
   await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toBeHidden();
   expect(calls.filter(x=>x.method==="POST"&&x.path==="/api/backtest/scanner/jobs")).toHaveLength(0);
   await history.press("Home");
