@@ -442,6 +442,10 @@ def test_lazy_virtual_replay_does_not_create_trade_for_non_entry_candidate(tmp_p
         journal, "load_frozen_candidates",
         lambda *_args, **_kwargs: [({"capture_id": CAPTURE_ID}, sample)],
     )
+    monkeypatch.setattr(
+        journal, "assess_frozen_candidate",
+        lambda *_args, **_kwargs: {"category": "LOCAL_VALIDATED"},
+    )
     result = journal.virtual_execution_for_sample(
         sim, market, capture_id=CAPTURE_ID, sample_index=0,
     )

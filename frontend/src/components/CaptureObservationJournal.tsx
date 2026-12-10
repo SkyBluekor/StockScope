@@ -136,7 +136,7 @@ export default function CaptureObservationJournal({
       <div className="scanner-capture-journal-head">
         <div>
           <strong>추천 이력 · 전략 기준 추적</strong>
-          <p>추천 당시 진입·손절·목표 가격과 이후 확정 일봉을 대조하고, 5·10·20거래일 종가 변화도 확인합니다.</p>
+          <p>추천 당시 전략 가격과 이후 확정 일봉을 대조하고 5·10·20거래일 변화를 확인합니다. 종목 행을 펼치면 저장된 청산 정책을 적용한 가상 매수·매도 재생도 볼 수 있습니다.</p>
         </div>
       </div>
       <div className="scanner-capture-journal-content">
