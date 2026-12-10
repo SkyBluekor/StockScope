@@ -1,4 +1,5 @@
 import type { IndexPoint, MarketDashboard } from "../services/api";
+import type { MarketScanRequest } from "../services/investmentNavigation";
 import type {
   MacroReferenceDiagnosticResponse,
   MacroReferenceFeatureId,
@@ -13,6 +14,7 @@ type Props = {
   macroReferenceError: string | null;
   onReload: () => void;
   onNavigate: (page: "analysis" | "scanner" | "holdings") => void;
+  onMarketScan?: (request: MarketScanRequest) => void;
 };
 
 function number(value: number | null | undefined, suffix = "") {
@@ -81,15 +83,35 @@ function Sparkline({ points }: { points: IndexPoint[] }) {
   );
 }
 
-function IndexCard({ name, point, history }: { name: string; point: IndexPoint; history: IndexPoint[] }) {
+function IndexCard({ name, point, history, session, basisDate, commonDate }: {
+  name: string; point: IndexPoint; history: IndexPoint[];
+  session?: NonNullable<MarketDashboard["market_sessions"]>["KOSPI"];
+  basisDate?: string | null;
+  commonDate: string | null;
+}) {
+  const indexDate = session?.index_date ?? point.date ?? basisDate;
+  const stockDate = session?.stock_date ?? null;
+  const ready = session?.status === "READY";
   return (
-    <article className="summary-card index-card">
-      <div>
-        <span className="summary-label">{name}</span>
-        <strong className="summary-value">{number(point.close)}</strong>
-        <span className={`summary-change ${rateClass(point.change_rate)}`}>{signedRate(point.change_rate)}</span>
+    <article className="market-r02-index" aria-label={name + " 시장 지표"}>
+      <div className="market-r02-index-top">
+        <span>{name}</span>
+        {(!commonDate || indexDate !== commonDate) && <small>지수 {formatDate(indexDate)}</small>}
+      </div>
+      <div className="market-r02-index-value">
+        <strong>{number(point.close)}</strong>
+        <span className={rateClass(point.change_rate)}>{signedRate(point.change_rate)}</span>
       </div>
       <Sparkline points={history} />
+      <div className="market-r02-index-breadth">
+        {ready && session.breadth ? <>
+          <span>상승 <b className="positive">{number(session.breadth.up)}</b></span>
+          <span>하락 <b className="negative">{number(session.breadth.down)}</b></span>
+          <span>보합 <b>{number(session.breadth.flat)}</b></span>
+        </> : <span>종목 자료 확인 필요</span>}
+      </div>
+      {(!commonDate || stockDate !== commonDate) && <small className="market-r02-local-date">종목 {formatDate(stockDate)}</small>}
+      {session?.fallback_used && !commonDate && <small className="market-r02-local-date">이전 확정일 참고</small>}
     </article>
   );
 }
@@ -103,8 +125,15 @@ export default function MarketOverviewWorkspace({
   macroReferenceError,
   onReload,
   onNavigate,
+  onMarketScan,
 }: Props) {
-  const breadth = dashboard?.market.breadth;
+  const aligned = Boolean(dashboard?.data_freshness.kospi_data_date
+    && dashboard.data_freshness.kospi_data_date === dashboard.data_freshness.kosdaq_data_date);
+  const aggregateAvailable = Boolean(dashboard && aligned
+    && (dashboard.data_freshness.aggregate_available ?? dashboard.market.breadth.total > 0));
+  const commonDate = aggregateAvailable ? dashboard?.data_date ?? null : null;
+  const breadth = aggregateAvailable ? dashboard?.market.breadth : undefined;
+  const fallback = dashboard?.data_freshness.status === "FALLBACK";
   const upPercent = breadth?.total ? (breadth.up / breadth.total) * 100 : 0;
   const downPercent = breadth?.total ? (breadth.down / breadth.total) * 100 : 0;
   const macroHorizons = new Map(
@@ -120,61 +149,69 @@ export default function MarketOverviewWorkspace({
 
   return (
     <section className="market-overview-workspace" aria-label="시장 현황">
-      <section className="page-head market-overview-head">
-        <div>
-          <span className="eyebrow">MARKET OVERVIEW</span>
-          <h1>시장 현황</h1>
-          <p>최근 확정 KRX 거래일 기준으로 시장의 흐름과 주요 지표를 한눈에 확인합니다.</p>
+      <header className="market-overview-head market-r02-head">
+        <div><h1>시장 현황</h1><small>분석 전용 · 주문 전송 없음</small></div>
+        <div className="date-box market-r02-date">
+          <strong>{commonDate ? formatDate(commonDate) + " 확정 일봉" : dashboard ? "시장별 기준일" : "기준일 미확인"}</strong>
+          {dashboard && !aggregateAvailable && <small>KOSPI {formatDate(dashboard.data_freshness.kospi_data_date)} · KOSDAQ {formatDate(dashboard.data_freshness.kosdaq_data_date)}</small>}
+          {fallback && <small>요청일 {formatDate(dashboard?.data_freshness.requested_date)} 자료 미확인</small>}
+          {dashboard && <details className="market-r02-source">
+            <summary>기준일·출처</summary>
+            <p>{dashboard.data_freshness.message}</p>
+            {dashboard.data_freshness.retry_note && <p>{dashboard.data_freshness.retry_note}</p>}
+            {(["KOSPI","KOSDAQ"] as const).map(market => {
+              const session = dashboard.market_sessions?.[market];
+              return <p key={market}>{market} · {session?.source ?? "KRX"} · 지수 {formatDate(session?.index_date ?? dashboard.indices[market === "KOSPI" ? "kospi" : "kosdaq"].date)} · 종목 {formatDate(session?.stock_date)}{session?.fallback_used ? " · 이전 확정일" : ""}</p>;
+            })}
+            <p>조회·분석·성과 검증 전용이며 증권사 주문을 전송하지 않습니다.</p>
+          </details>}
         </div>
-        <div className="date-box">
-          <span>시장 요약 기준</span>
-          <strong>{formatDate(dashboard?.data_date)}</strong>
-          {dashboard?.fallback_used && <small>최근 확정 거래일 사용 중</small>}
-        </div>
-      </section>
+      </header>
 
-      {dashboard?.data_freshness.status === "FALLBACK" && (
-        <div className="freshness-notice">
-          <div>
-            <strong>최근 확정 거래일 사용 중</strong>
-            <span>{dashboard.data_freshness.message}</span>
-          </div>
-          <small>{dashboard.data_freshness.retry_note}</small>
-        </div>
-      )}
-
-      <div className="trade-lock">
-        <strong>실제 매매 기능 없음</strong>
-        <span>조회 · 분석 · 종목 과거 성과 · 시뮬레이션 전용이며 증권사 주문을 전송하지 않습니다.</span>
-      </div>
-
-      {loading && <div className="loading-card">KRX 시장 데이터를 불러오는 중입니다...</div>}
+      {loading && <div className="market-r02-state" role="status">{dashboard ? "갱신 중 · 마지막 조회 결과" : "시장 자료 조회 중"}</div>}
       {error && (
-        <div className="error-card">
-          <strong>시장 데이터 조회 실패</strong>
-          <span>{error}</span>
+        <div className="market-r02-state market-r02-error" role="alert">
+          <strong>{dashboard ? "조회 실패 · 이전 결과" : "시장 자료 조회 실패"}</strong>
           <button type="button" onClick={onReload}>다시 조회</button>
+          <details><summary>오류 상세</summary><p>{error}</p></details>
         </div>
       )}
 
       {dashboard && (
         <>
-          <section className="summary-grid">
-            <IndexCard name="KOSPI" point={dashboard.indices.kospi} history={dashboard.history.kospi} />
-            <IndexCard name="KOSDAQ" point={dashboard.indices.kosdaq} history={dashboard.history.kosdaq} />
-            <article className="summary-card">
-              <span className="summary-label">시장 상태</span>
-              <strong className="summary-value text-value">{dashboard.market.regime}</strong>
-              <span className="summary-sub">상승 종목 비율 {(dashboard.market.breadth.up_ratio * 100).toFixed(1)}%</span>
-            </article>
-            <article className="summary-card">
-              <span className="summary-label">변동성 프록시</span>
-              <strong className="summary-value text-value">{dashboard.market.volatility_proxy}</strong>
-              <span className="summary-sub">평균 절대 등락 {dashboard.market.breadth.avg_abs_change_rate.toFixed(2)}%</span>
-            </article>
+          {!aggregateAvailable && <div className="market-r02-state" role="status">
+            <strong>통합 시장 비교 보류</strong>
+            <span>{aligned ? "일부 종목·지수 자료 부족" : "시장별 기준일 다름"}</span>
+          </div>}
+          <section className="market-r02-board" aria-label="핵심 시장 지표">
+            <IndexCard name="KOSPI" point={dashboard.indices.kospi} history={dashboard.history.kospi}
+              session={dashboard.market_sessions?.KOSPI} basisDate={dashboard.data_freshness.kospi_data_date} commonDate={commonDate} />
+            <IndexCard name="KOSDAQ" point={dashboard.indices.kosdaq} history={dashboard.history.kosdaq}
+              session={dashboard.market_sessions?.KOSDAQ} basisDate={dashboard.data_freshness.kosdaq_data_date} commonDate={commonDate} />
+            <div className="market-r02-condition">
+              <div><small>시장 상태</small><strong>{aggregateAvailable ? dashboard.market.regime : "판단 보류"}</strong><span>{aggregateAvailable ? `상승 종목 ${(dashboard.market.breadth.up_ratio * 100).toFixed(1)}%` : "동일 거래일 자료 필요"}</span></div>
+              {aggregateAvailable && <div className="breadth-bar" aria-label="상승 하락 종목 비중">
+                <div className="breadth-up" style={{ width: `${upPercent}%` }} />
+                <div className="breadth-flat" style={{ width: `${Math.max(0, 100 - upPercent - downPercent)}%` }} />
+                <div className="breadth-down" style={{ width: `${downPercent}%` }} />
+              </div>}
+              <div><small>변동성</small><strong>{aggregateAvailable ? dashboard.market.volatility_proxy : "확인 불가"}</strong><span>{aggregateAvailable ? `평균 절대 등락 ${dashboard.market.breadth.avg_abs_change_rate.toFixed(2)}%` : "자료 확인 전"}</span></div>
+            </div>
           </section>
-
+          <section className="market-overview-next market-r02-actions" aria-label="다음 작업">
+            <div><strong>탐색할 시장</strong><small>범위 선택 후 탐색 실행</small></div>
+            <nav aria-label="시장별 후보 찾기">
+              <button type="button" className="market-overview-primary" onClick={() => onMarketScan ? onMarketScan({scope:"ALL",referenceDate:commonDate}) : onNavigate("scanner")}>종목 후보 찾기 <small>전체</small></button>
+              {onMarketScan && <>
+                <button type="button" onClick={() => onMarketScan({scope:"KOSPI",referenceDate:dashboard.data_freshness.kospi_data_date ?? null})}>KOSPI 후보 찾기</button>
+                <button type="button" onClick={() => onMarketScan({scope:"KOSDAQ",referenceDate:dashboard.data_freshness.kosdaq_data_date ?? null})}>KOSDAQ 후보 찾기</button>
+              </>}
+            </nav>
+          </section>
+          <details className="market-r02-details">
+            <summary>시장 상세 자료 <small>시장 폭 · 업종 · 거래대금 · 거시 참고</small></summary>
           <section className="dashboard-grid">
+            {aggregateAvailable && <>
             <article className="panel market-panel">
               <div className="panel-head">
                 <div>
@@ -223,9 +260,9 @@ export default function MarketOverviewWorkspace({
                 </div>
                 <span className="source-chip">KOSPI + KOSDAQ</span>
               </div>
-              <div className="table-wrap">
+              <div className="table-wrap" role="region" aria-label="거래대금 상위 표" tabIndex={0}>
                 <table>
-                  <thead><tr><th>순위</th><th>종목</th><th>시장</th><th>현재 기준가</th><th>등락률</th><th>거래대금</th></tr></thead>
+                  <thead><tr><th>순위</th><th>종목</th><th>시장</th><th>확정 종가</th><th>등락률</th><th>거래대금</th></tr></thead>
                   <tbody>
                     {dashboard.top_turnover.map((row, index) => (
                       <tr key={`${row.code}-${index}`}>
@@ -242,6 +279,7 @@ export default function MarketOverviewWorkspace({
               </div>
             </article>
 
+            </>}
             <article className="panel summary-panel">
               <div className="panel-head">
                 <div>
@@ -251,8 +289,8 @@ export default function MarketOverviewWorkspace({
                 <span className="source-chip purple">규칙 기반</span>
               </div>
               <div className="summary-copy">
-                <strong>{dashboard.market.regime}</strong>
-                <p>{dashboard.summary}</p>
+                <strong>{aggregateAvailable ? dashboard.market.regime : "통합 판단 보류"}</strong>
+                <p>{aggregateAvailable ? dashboard.summary : "같은 거래일의 종목과 지수 자료를 확인할 때까지 통합 시장 폭·업종·거래대금 순위를 표시하지 않습니다."}</p>
               </div>
 
               <section className="macro-reference-inline" aria-label="미국 10년물 금리 참고">
@@ -292,18 +330,8 @@ export default function MarketOverviewWorkspace({
               </section>
             </article>
           </section>
-
-          <section className="market-overview-next" aria-label="다음 작업">
-            <div>
-              <span>다음으로 무엇을 볼까요?</span>
-              <strong>시장 전체 흐름을 확인했으면 필요한 작업으로 바로 이동하세요.</strong>
-            </div>
-            <nav>
-              <button type="button" onClick={() => onNavigate("scanner")}>종목 후보 찾기</button>
-              <button type="button" onClick={() => onNavigate("analysis")}>종목 분석</button>
-              <button type="button" onClick={() => onNavigate("holdings")}>내 종목 관리</button>
-            </nav>
-          </section>
+          <div className="market-r02-secondary-actions"><button type="button" onClick={() => onNavigate("analysis")}>종목 분석</button><button type="button" onClick={() => onNavigate("holdings")}>내 종목 관리</button></div>
+          </details>
         </>
       )}
     </section>

@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 from uuid import uuid4
 
@@ -20,6 +21,8 @@ from tools.data.event_evidence_runtime import (
     inspect_event_evidence_store,
     validate_event_evidence_state,
 )
+from tools.data.restore_recovery import begin_restore_intent, finish_restore_intent, require_no_pending
+from tools.data.research_runtime import validate_research_extension, restore_research_extension
 from tools.data.macro_runtime import (
     inspect_macro_store,
     validate_macro_db,
@@ -83,7 +86,7 @@ def _prepare_restore_copy(
 def _force_typesafe_jev_network_off(path: Path) -> bool:
     if not path.is_file():
         return False
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn, conn:
         exists = conn.execute(
             "SELECT 1 FROM sqlite_master WHERE type='table' AND name='jev_typesafe_activation'"
         ).fetchone()
@@ -108,6 +111,7 @@ def restore_backup(
     target_tracking: Path | None = None,
     target_macro: Path | None = None,
     target_strategy_selection_runtime: Path | None = None,
+    research_destination: Path | None = None,
 ) -> dict[str, object]:
     backup_dir = Path(backup_dir)
     if not backup_dir.is_dir():
@@ -124,6 +128,9 @@ def restore_backup(
     contents = dict(manifest.get("contents") or {})
     files = dict(manifest.get("files") or {})
     extensions = dict(manifest.get("extensions") or {})
+    research_extension = extensions.get("master_p4_research_v1")
+    if research_destination is not None and not restore_simulation:
+        raise DataToolError("연구 복원은 --restore-simulation과 함께 지정하세요.")
     strategy_selection_manifest = dict(
         extensions.get("strategy_selection_v1") or {}
     )
@@ -179,6 +186,9 @@ def restore_backup(
             "simulation.db",
         )
         validate_simulation_db(source_simulation)
+        validate_research_extension(backup_dir, source_simulation, research_extension, files)
+        if research_destination is not None and not (research_extension and research_extension["shadow_journal_included"]):
+            raise DataToolError("복원할 별도 연구 journal이 백업에 없습니다.")
         source_event_evidence_state = inspect_event_evidence_store(
             source_simulation
         )
@@ -363,6 +373,23 @@ def restore_backup(
             ("macro", source_macro, macro_target, validate_macro_db)
         )
 
+    destinations = [target.resolve() for _, _, target, _ in targets]
+    if len(set(destinations)) != len(destinations):
+        raise DataToolError("복원할 DB마다 별도 대상 파일이 필요합니다.")
+    backup_root = backup_dir.resolve()
+    if any(target == backup_root or target.is_relative_to(backup_root) for target in destinations):
+        raise DataToolError("백업 폴더 안에는 운영 DB를 복원할 수 없습니다.")
+
+    if research_destination is not None:
+        research_destination = Path(research_destination)
+        dest = research_destination.resolve()
+        protected = [backup_dir.resolve(), strategy_selection_target.resolve(),
+                     *(p.resolve() for p in (holdings_target, market_target, simulation_target, tracking_target, macro_target))]
+        if (research_destination.exists() or research_destination.is_symlink()
+                or any(dest == p or dest in p.parents or p in dest.parents for p in protected)):
+            raise DataToolError("기존 경로와 겹치지 않는 새 연구 복원 폴더가 필요합니다.")
+
+    require_no_pending(*(target for _, _, target, _ in targets))
     for _, _, target, _ in targets:
         assert_replaceable(target)
 
@@ -376,6 +403,12 @@ def restore_backup(
     restored_event_evidence_state = inspect_event_evidence_store(None)
     restored_macro_state = inspect_macro_store(None)
     typesafe_network_forced_off = False
+    research_result = {
+        "status": "NOT_SELECTED" if research_extension and research_extension.get("shadow_journal_included")
+                  else "NOT_INCLUDED" if research_extension is not None else "LEGACY_UNDECLARED",
+        "destination": None, "record_count": None, "report_count": None,
+        "production_change_allowed": False,
+    }
 
     try:
         for label, _, target, validator in targets:
@@ -434,6 +467,11 @@ def restore_backup(
                 validator=validator,
             )
 
+        intent = begin_restore_intent(
+            targets, pre_restore, temps,
+            policy_target=strategy_selection_target if restore_strategy_selection else None,
+            research_target=research_destination,
+        )
         replaced: list[str] = []
         try:
             for label, _, target, validator in targets:
@@ -468,6 +506,12 @@ def restore_backup(
                     restored_macro_state,
                     label="restore",
                 )
+            if restore_simulation:
+                validate_research_extension(backup_dir, simulation_target, research_extension, files)
+                if research_destination is not None:
+                    research_result = restore_research_extension(
+                        backup_dir, simulation_target, research_extension, files, research_destination,
+                    )
         except Exception as restore_error:
             selection_rollback_error: Exception | None = None
             if restore_strategy_selection and strategy_selection_touched:
@@ -505,8 +549,10 @@ def restore_backup(
                     "Strategy Selection 복원 실패 후 기존 상태 원복에도 실패했습니다: "
                     + str(selection_rollback_error)
                 ) from restore_error
+            finish_restore_intent(intent)
             raise
 
+        finish_restore_intent(intent)
         identity_manifest = dict(extensions.get("input_identity_v1") or {})
         horizon_manifest = dict(extensions.get("horizon_context_v1") or {})
         feedback_manifest = dict(extensions.get("feedback_v1") or {})
@@ -577,6 +623,7 @@ def restore_backup(
                 if restore_strategy_selection
                 else None
             ),
+            "research": research_result,
             "pre_restore_backups": {
                 key: (str(value) if value else None)
                 for key, value in pre_restore.items()
@@ -831,6 +878,8 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="백업에 포함된 macro.db도 복원합니다.",
     )
+    parser.add_argument("--research-destination", type=Path,
+                        help="새 격리 연구 복원 폴더 (--restore-simulation 필요, 기존 경로 덮어쓰기 금지)")
     return parser
 
 
@@ -843,6 +892,7 @@ def main() -> int:
             restore_simulation=args.restore_simulation,
             restore_tracking=args.restore_tracking,
             restore_macro=args.restore_macro,
+            research_destination=args.research_destination,
         )
         print("=" * 78)
         print("STOCKSCOPE RESTORE")
@@ -857,6 +907,7 @@ def main() -> int:
         print("Simulation Restore " + ("PASS" if args.restore_simulation else "SKIPPED"))
         print("Tracking Restore   " + ("PASS" if args.restore_tracking else "SKIPPED"))
         print("Macro Restore      " + ("PASS" if args.restore_macro else "SKIPPED"))
+        print("P4 Research       " + result["research"]["status"])
         print("")
         for label, path in result["pre_restore_backups"].items():
             if path:

@@ -38,7 +38,7 @@ def _payload(days, available=None):
     }
 
 
-def test_krx_confirmed_hangul_and_national_foundation_closures_only():
+def test_existing_krx_confirmed_hangul_and_national_foundation_closures():
     for day in (date(2026, 10, 5), date(2026, 10, 9)):
         evidence = closure_evidence(day)
         assert evidence is not None
@@ -158,3 +158,31 @@ def test_strict_market_day_requires_both_markers_and_actual_rows(tmp_path):
             through_date="2026-10-14", complete_only=True,
         )
         assert selected == ["20261012"]
+
+
+def test_reported_15_weekday_closures_are_sourced_and_do_not_create_trading_days():
+    from app.market.session_calendar_s21 import CALENDAR_VERSION
+    reported = {
+        "2025-12-25", "2025-12-31", "2026-01-01",
+        "2026-02-16", "2026-02-17", "2026-02-18", "2026-03-02",
+        "2026-05-01", "2026-05-05", "2026-05-25", "2026-06-03",
+        "2026-07-17", "2026-08-17", "2026-09-24", "2026-09-25",
+    }
+    start, end = date(2025, 12, 11), date(2026, 12, 4)
+    independent_closures = reported | {"2026-10-05", "2026-10-09"}
+    sessions = []
+    d = start
+    while d <= end:
+        if d.weekday() < 5 and d.isoformat() not in independent_closures:
+            sessions.append(d)
+        d += timedelta(days=1)
+    assert len(sessions) == 240
+    for raw in reported:
+        evidence = closure_evidence(date.fromisoformat(raw))
+        assert evidence["status"] == "CLOSED_VERIFIED"
+        assert evidence["calendar_version"] == CALENDAR_VERSION
+        assert evidence["source"].startswith("https://")
+    assert unresolved_weekdays(start - timedelta(days=1), end, sessions) == []
+    sessions.remove(date(2026, 7, 16))
+    assert unresolved_weekdays(start - timedelta(days=1), end, sessions) == ["2026-07-16"]
+    assert closure_evidence(date(2026, 12, 7)) is None

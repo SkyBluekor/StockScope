@@ -1,8 +1,11 @@
+import { normalizeScannerOrigin, type ScannerOriginEvidence } from "./scannerOrigin";
+
 export type AnalysisSelectionContext = {
   market: "KOSPI" | "KOSDAQ";
   code: string;
   name: string;
   scannerOrigin: boolean;
+  originEvidence?: ScannerOriginEvidence | null;
   savedAt: number;
 };
 
@@ -13,7 +16,7 @@ export type HoldingsViewContext = {
   selectedStockId: string | null;
 };
 
-export type TrackingMode = "tracking" | "historical";
+export type TrackingMode = "recommendations" | "tracking" | "historical";
 
 const ANALYSIS_KEY = "stockscope-analysis-context-v1";
 const HOLDINGS_KEY = "stockscope-holdings-context-v1";
@@ -51,6 +54,7 @@ export function readAnalysisSelectionContext(): AnalysisSelectionContext | null 
     code,
     name,
     scannerOrigin: value.scannerOrigin === true,
+    originEvidence: value.scannerOrigin === true ? normalizeScannerOrigin(value.originEvidence, market, code) : null,
     savedAt: typeof value.savedAt === "number" && Number.isFinite(value.savedAt) ? value.savedAt : 0,
   };
 }
@@ -88,7 +92,7 @@ export function readTrackingMode(): TrackingMode {
   if (typeof window === "undefined") return "tracking";
   try {
     const value = window.sessionStorage.getItem(TRACKING_KEY);
-    return value === "historical" ? "historical" : "tracking";
+    return value === "historical" || value === "recommendations" ? value : "tracking";
   } catch {
     return "tracking";
   }

@@ -1,0 +1,1867 @@
+import { test, expect } from "@playwright/test";
+
+const previousDate = "2026-10-20", nextDate = "2026-10-21";
+const jobId = "fixture-p003-job", captureId = "fixture-p003-capture";
+const historyCaptureId = "fixture-saved-entry-capture";
+function candidate(market, code, date, name) {
+  return {
+    market, code, name, data_date: date, current_price: 12000,
+    candidate_state: "WATCH", candidate_label: "관찰",
+    strategy: "BREAKOUT", strategy_easy_name: "돌파 확인",
+    strategy_name: "BREAKOUT", strategy_description: "테스트용",
+    action: "WAIT", action_label: "관망", headline: "테스트용", reason: "테스트용",
+    conditions: {passed:6,total:9,missing:3,top_missing:[]},
+    risk: {status:"REVIEW",warning:false,warnings:[]},
+    historical_fit: {status:"DATA_UNAVAILABLE",verified:false,label:"3년 검증 전",summary:"데이터 부족",trades:0},
+    historical_evidence: null,
+    priority: {tier:"WAIT",label:"관찰",reason:"검증용",strengths:[],facts:[],penalties:[],
+      entry_gap_pct:null,entry_gap_basis:null,historical_status:"DATA_UNAVAILABLE",
+      ranking_rule:"DISPLAY_ONLY",rank:1,previous_rank:1,rank_change:0,strict_rank:true},
+    user_action: {title:null,detail:null,next_transition:null},
+  };
+}
+const priorStock = candidate("KOSPI","145720",previousDate,"가상 이전 후보");
+const otherStock = candidate("KOSDAQ","012345",nextDate,"가상 다른 후보");
+function scanner(date, stocks, recheck) {
+  return {
+    version:"0.21.3.9",generated_at:date+"T15:30:00+09:00",
+    requested_as_of:date,market_scope:"ALL",data_dates:{KOSPI:date,KOSDAQ:date},
+    scanner_cache_hit:false,partial_data:false,
+    input_fingerprint:{id:date===previousDate?"old-fp":"new-fp"},
+    strategy_selection_policy:{policy_id:"LEGACY_CURRENT_10_FALLBACK",policy_hash:"same-policy",fallback_used:true},
+    summary:{universe_total:2762,special_excluded:0,liquidity_filtered:1,quick_analyzed:320,data_insufficient:6,
+      deep_analyzed:18,candidate_count:18,shown_count:stocks.length,excluded_after_analysis:0},
+    market_summary:[{market:"KOSPI",data_date:date,regime:"RANGE"},{market:"KOSDAQ",data_date:date,regime:"RANGE"}],
+    candidates:stocks,more_candidates:[],
+    methodology:{meaning:"EOD_ONLY",pipeline:[],guardrail:"투자 권유 아님"},
+    exclusion_policy:{default:[],liquidity:"거래대금 필터"},
+    diagnostics:{market_store_reused_items:0,estimated_network_requests:0,network_requests:0,
+      raw_cache_hits:0,retries:0,budget_used:0,budget_limit:0,budget_remaining:0},
+    empty_message:null,prospective_capture:{status:"COMPLETE",capture_id:date===previousDate?"old-cap":captureId,
+      canonical_capture_id:date===previousDate?"old-cap":captureId},
+    ...(recheck?{candidate_recheck:recheck}:{}),
+  };
+}
+function recheck(matched) {
+  return {
+    version:"SCANNER_CANDIDATE_RECHECK_V1",reference_kind:"USER_SELECTED_PRIOR_SCANNER_CANDIDATE",
+    market:"KOSPI",code:"145720",name:"가상 이전 후보",
+    source_data_date:previousDate,source_action:"WAIT",source_strategy:"BREAKOUT",
+    source_input_fingerprint_id:"old-fp",
+    new_data_date:nextDate,new_eod_advanced:true,new_scanner_input_fingerprint_id:"new-fp",
+    policy_changed:false,source_job_id:jobId,
+    status:matched?"MATCHED_RETURNED_CANDIDATE":"TARGET_OUTSIDE_SCANNER_FILTER",
+    reason:matched?"새 반환 후보에 존재합니다.":"현재 유동성 필터를 통과하지 못했습니다.",
+    filter_reason:matched?undefined:"LOW_LIQUIDITY",
+    reported_action:matched?"WAIT":null,reported_strategy:matched?"BREAKOUT":null,
+    no_trade_inferred:false,independently_evaluated_when_not_returned:false,
+    baseline_scanner_capture_status:"COMPLETE",baseline_scanner_capture_id:captureId,
+    targeted_result_stored_in_capture:false,prior_reference_stored_in_capture:false,
+  };
+}
+function fulfill(route,data,status=200) {
+  return route.fulfill({status,contentType:"application/json",
+    headers:{"cache-control":"no-store"},body:JSON.stringify(data)});
+}
+async function setup(page,{matched=false,additional=false,verifiedHistory=false,richList=false,legacyPolicy=false,featureResponse=null}={}) {
+  const calls=[],violations=[],pageErrors=[];
+  page.on("pageerror",error=>pageErrors.push(String(error)));
+  page.on("console",msg=>{if(msg.type()==="error")pageErrors.push("console: "+msg.text());});
+  const oldResult=scanner(previousDate,[verifiedHistory ? {...priorStock,historical_evidence:{
+    status:"WEAK",label:"과거 성과 근거 약함",summary:"검증용 긴 설명: 표본은 확보됐지만 평균 결과나 손실 위험이 좋지 않습니다. 과거 성과가 미래 수익을 보장하지 않습니다.",
+    verified:true,sample_sufficient:true,minimum_sample:10,validation_years:3,
+    period:{start:"2023-10-20",end:previousDate},sample_count:35,wins:15,losses:20,
+    win_rate_pct:42.86,average_net_return_pct:-0.57,median_net_return_pct:-0.2,expectancy_pct:-0.57,
+    profit_factor:0.8,max_drawdown_pct:-21.18,average_win_pct:2,average_loss_pct:-2,
+    exit_counts:{stop:10,target1:15,time_exit:10,other:0},market_regime_summary:[],warnings:[],guardrail:"과거 결과는 미래 성과를 보장하지 않습니다."
+  }} : priorStock]);
+  if(additional){oldResult.more_candidates=[candidate("KOSDAQ","012345",previousDate,"가상 추가 후보")];oldResult.summary.shown_count=2;}
+  if(richList){
+    oldResult.candidates.push(...Array.from({length:4},(_,i)=>candidate("KOSPI",String(200000+i),previousDate,"가상 상단 후보 "+(i+2))));
+    oldResult.more_candidates=Array.from({length:10},(_,i)=>candidate("KOSDAQ",String(300000+i),previousDate,"가상 추가 후보 "+(i+1)));
+    oldResult.summary.shown_count=15;
+    oldResult.candidates[0].risk={status:"REVIEW",warning:true,warnings:["합성 중요 위험 경고"]};
+    oldResult.candidates[0].priority.strengths=["합성 긍정 근거 1","합성 긍정 근거 2","합성 상세 근거 3"];
+  }
+  if(legacyPolicy)oldResult.strategy_selection_policy.policy_source="LEGACY_CURRENT_10_FALLBACK";
+  const newResult=scanner(nextDate,matched?[candidate("KOSPI","145720",nextDate,"가상 이전 후보"),otherStock]:[otherStock],recheck(matched));
+  await page.route("**/*",route=>{
+    const url=route.request().url();
+    if(!url.startsWith("http://127.0.0.1:5279/")&&!url.startsWith("data:")){
+      violations.push(url);return route.abort("blockedbyclient");
+    }
+    return route.continue();
+  });
+  await page.route("**/api/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    const entry={path,method:req.method(),body:req.postDataJSON?.()??null};
+    calls.push(entry);
+    if(req.method()==="GET"&&path==="/api/simulation/prospective/capture-journal"){
+      return fulfill(route,{
+        version:"STOCKSCOPE_CAPTURE_JOURNAL_V1",status:"READY",read_only:true,
+        captures:[{
+          id:historyCaptureId,status:"COMPLETE",market_scope:"ALL",
+          actual_data_date:previousDate,created_at:previousDate+"T15:30:00+09:00",
+          completed_at:previousDate+"T15:31:00+09:00",returned_candidate_count:1,
+        }],
+        next_offset:null,limit:20,offset:0,
+      });
+    }
+    if(req.method()==="GET"&&path===`/api/simulation/prospective/captures/${historyCaptureId}/observation-journal`){
+      return fulfill(route,{
+        version:"STOCKSCOPE_CAPTURE_JOURNAL_V1",status:"READY",read_only:true,
+        q7_approved:false,execution_returns_measured:false,virtual_execution_available:true,
+        capture:{
+          id:historyCaptureId,status:"COMPLETE",market_scope:"ALL",
+          actual_data_date:previousDate,created_at:previousDate+"T15:30:00+09:00",
+          completed_at:previousDate+"T15:31:00+09:00",returned_candidate_count:1,sample_count:1,
+        },
+        market_eod_cutoff_date:"2026-10-30",
+        observation_basis:"SIGNAL_DAY_EOD_CLOSE_NOT_EXECUTABLE_ENTRY",
+        integrity_counts:{LOCAL_VALIDATED:1},
+        candidates:[{
+          sample_index:0,market:"KOSPI",ticker:"145720",name:"저장 추천 후보",
+          strategy:"BREAKOUT",action:"ENTRY_CANDIDATE",rank:1,
+          integrity_category:"LOCAL_VALIDATED",available_confirmed_trading_days:5,
+          strategy_plan:{
+            status:"OBSERVED",
+            entry_rule:{
+              kind:"RANGE",range_low:10000,range_high:10500,trigger_price:null,
+              user_label:"전략 조건 가격대",semantic_role:"STRATEGY_CONDITION_BAND",
+              semantic_note:null,executable_entry_range:false,
+            },
+            strategy_condition:{status:"TOUCHED",touched:true,touch_date:"2026-10-21"},
+            rebound_rule:{available:true,status:"PASS",trigger_price:10600,basis:"확정 일봉 반등 확인"},
+            risk_reference_only:false,risk_basis_label:"전략 위험 기준",
+            historical_policy:{
+              policy_id:"TARGET1_FULL_EXIT",policy_version:"EXIT_PRODUCTION_V2",
+              label:"1차 목표 도달 시 전량 종료",target1_is_exit:true,target2_included:false,
+            },
+            signal_close:10200,latest_close:11000,latest_date:"2026-10-27",
+            observed_trading_days:5,valid_ohlc_days:5,
+            stop_price:9500,stop:{status:"NOT_TOUCHED",touched:false,touch_date:null},
+            target1_price:11000,target1:{status:"TOUCHED",touched:true,touch_date:"2026-10-22"},
+            target2_price:12000,target2:{status:"NOT_TOUCHED",touched:false,touch_date:null},
+            same_day_stop_target_conflict:false,same_day_conflict_dates:[],
+          },
+          windows:{
+            "5d":{status:"OBSERVED",signal_close_change_pct:7.84},
+            "10d":{status:"AWAITING_FUTURE_DAYS",signal_close_change_pct:null},
+            "20d":{status:"AWAITING_FUTURE_DAYS",signal_close_change_pct:null},
+          },
+        }],
+      });
+    }
+    if(req.method()==="GET"&&path===`/api/simulation/prospective/capture-journal/${historyCaptureId}/samples/0/virtual-execution`){
+      return fulfill(route,{
+        version:"STOCKSCOPE_CAPTURE_JOURNAL_V1",status:"READY",
+        capture_id:historyCaptureId,sample_index:0,integrity_category:"LOCAL_VALIDATED",
+        virtual_execution:{
+          execution_status:"CLOSED",execution_reason:"TARGET_1",
+          entry_date:"2026-10-21",entry_price:10400,
+          exit_date:"2026-10-22",exit_price:11000,exit_reason:"TARGET_1",
+          holding_days:2,stop_price:9500,target1_price:11000,target2_price:12000,
+          target1_reached:true,target2_reached:false,
+          gross_return_pct:5.7692,net_return_pct:null,
+          cost_assumption_status:"UNSPECIFIED",round_trip_cost_pct:null,
+          max_holding_days:20,entry_price_basis:"NEXT_TRADING_DAY_OPEN",
+          policy:{
+            policy_id:"TARGET1_FULL_EXIT",policy_version:"EXIT_PRODUCTION_V2",
+            policy_source:"CAPTURE_SNAPSHOT",holding_policy:"NOT_APPLICABLE",
+          },
+          exit_policy:{
+            label:"1차 목표 도달 시 전량 종료",
+            target1_reached:true,target2_reached:false,trailing_activated:false,
+          },
+        },
+      });
+    }
+    if(path==="/api/backtest/scanner/data-plan"&&req.method()==="POST")
+      return fulfill(route,{status:"AUTO_ALLOWED",provider_calls:0,db_writes:0,estimated_missing_krx_slots:0});
+    if(path==="/api/backtest/scanner/jobs"&&req.method()==="POST")
+      return fulfill(route,{job_id:jobId,status:"queued",stage:"queued",progress:{message:"대기 중",current:0,total:1,percent:0}},202);
+    if(path==="/api/backtest/jobs/"+jobId&&req.method()==="GET")
+      return fulfill(route,{job_id:jobId,status:"completed",stage:"complete",
+        progress:{message:"완료",current:1,total:1,percent:100},result:newResult});
+    if(req.method()==="GET"&&path==="/api/dart/stocks/145720/disclosures"){
+      return fulfill(route,{
+        provider:"OpenDART",stock_code:"145720",corp_code:"12345678",
+        begin_date:"20261001",end_date:"20261030",
+        count:1,total_count:1,total_page:1,pages_fetched:1,
+        truncated:false,duplicate_receipt_count:0,
+        rows:[{receipt_no:"20261022000001",corp_name:"가상 이전 후보",
+          report_name:"검증용 공시",receipt_date:"20261022",remark:"",
+          corp_code:"12345678",stock_code:"145720",
+          viewer_url:"https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261022000001",
+          source_time_quality:"DATE_ONLY",source_published_at:null}],
+        fetched_at:"2026-10-30T03:00:00+00:00",
+        source_publication_time_verified:false,time_quality:"DATE_ONLY",
+        event_evidence_storage:"NOT_PERSISTED_RIGHTS_UNVERIFIED",
+        external_ai_transfer:"BLOCKED",db_writes:0,model_calls:0,
+        p6f_ingest_preview:{contract_version:"JEV_P6F_DISCLOSURE_INGEST_CONTRACT_V1",
+          validated_metadata_count:1,invalid_metadata_count:0,reason_counts:{},
+          stock_code:"145720",market:"KOSPI",market_verified_by_source:false,
+          storage_allowed:false,event_evidence_writes:0,ai_transmission_allowed:false,
+          status:"PREVIEW_ONLY_NOT_PERSISTED"},
+      });
+    }
+    if(req.method()==="GET"&&path==="/api/simulation/jev/event-data-audit"){
+      const query=new URL(req.url()).searchParams;
+      return fulfill(route,{
+        version:"JEV_P6D_REAL_EVENT_INVENTORY_V1",read_only:true,
+        capture_id:query.get("capture_id"),
+        canonical_capture_id:query.get("capture_id"),entry_count:1,
+        store:{status:"READY",schema_ready:true,
+          stored_counts_not_asof:{source_refs:0,event_revisions:0,entities:0,
+            entity_relevances:0,quality_assessments:0}},
+        registry_status:"ABSENT_OR_EMPTY",cause_counts:{NO_INGESTED_EVENTS:1},
+        rows:[{sample_index:0,ticker:"145720",market:"KOSPI",
+          snapshot_hash:"authored-snapshot",reference_status:"NO_INDEPENDENT_EVIDENCE",
+          assertion_status:"NO_INDEPENDENT_EVIDENCE",v5_route:"SKIPPED_NO_EVIDENCE",
+          cause:"NO_INGESTED_EVENTS",reference_count:0,approved_assertions:0}],
+        ready_for_live_jev:false,real_market_model_calls:0,mock_model_calls:0,db_writes:0,
+      });
+    }
+    if(req.method()==="GET"&&path==="/api/simulation/jev/event-v5-routing"){
+      const query=new URL(req.url()).searchParams;
+      return fulfill(route,{
+        version:"JEV_EVENT_REVIEW_STATE_V5",capture_id:query.get("capture_id"),
+        sample_index:Number(query.get("sample_index")),
+        snapshot_hash:"authored-snapshot",market:"KOSPI",ticker:"145720",
+        event_reference_hash:null,assertion_identity_hash:"a".repeat(64),
+        event_assessment_status:"NO_INDEPENDENT_EVIDENCE",
+        routing:"SKIPPED_NO_EVIDENCE",semantic_review_candidate:false,
+        external_model_call_allowed:false,transmission_status:"PROVIDER_HOLD",
+        model_review_executed:false,model_result:null,
+        reason_codes:[],actual_provider_calls:0,db_writes:0,
+      });
+    }
+    if(req.method()==="GET"&&path==="/api/simulation/jev/independent-event-assessment"){
+      const query=new URL(req.url()).searchParams;
+      return fulfill(route,{
+        version:"JEV_P6_INDEPENDENT_EVENT_ASSERTION_V1",read_only:true,
+        capture_id:query.get("capture_id"),sample_index:Number(query.get("sample_index")),
+        snapshot_hash:"authored-snapshot",market:"KOSPI",ticker:"145720",
+        status:"NO_INDEPENDENT_EVIDENCE",
+        reason_codes:["P6_NO_OBSERVED_REFERENCE_BY_CUTOFF"],
+        decision_cutoff:"2026-10-20T00:00:00+00:00",reference_count:0,
+        assertion_status:"NO_ASOF_REFERENCE",approved_assertion_count:0,
+        reviewed_event_count:0,retrospective_assertion_count:0,
+        local_review_required:false,independent_review_candidate:false,
+        assessment_origin:"OPERATOR_AUTHORED_LOCAL_ONLY",
+        ai_input_rights:"NOT_APPROVED",independent_conflict_proven:false,
+        model_review_executed:false,external_model_call_allowed:false,
+        actual_provider_calls:0,db_writes:0,
+      });
+    }
+    if(req.method()==="GET"&&path==="/api/simulation/jev/independent-event-reference"){
+      const query=new URL(req.url()).searchParams;
+      return fulfill(route,{
+        version:"JEV_LIVE_04R_P6_INDEPENDENT_EVENT_REFERENCE_V1",read_only:true,
+        capture_id:query.get("capture_id"),sample_index:Number(query.get("sample_index")),
+        snapshot_hash:"authored-snapshot",market:"KOSPI",ticker:"145720",
+        status:"NO_INDEPENDENT_EVIDENCE",reason_codes:["P6_NO_OBSERVED_REFERENCE_BY_CUTOFF"],
+        decision_cutoff:"2026-10-20T00:00:00+00:00",
+        cutoff_source:"CAPTURE_CREATED_AT_NOT_MARKET_PUBLICATION",
+        event_reference_status:"NO_VALIDATED_EVIDENCE",projection_hash:null,
+        reference_count:0,source_kinds:[],ai_input_rights:"NOT_APPROVED",
+        independent_conflict_proven:false,review_needed:false,
+        model_review_executed:false,external_model_call_allowed:false,
+        actual_provider_calls:0,db_writes:0,
+      });
+    }
+    if(req.method()==="GET"&&path==="/api/simulation/jev/entry-routing"){
+      const capture=new URL(req.url()).searchParams.get("capture_id");
+      return fulfill(route,{
+        version:"JEV_LIVE_04R_P5_ENTRY_ROUTING_V1",read_only:true,
+        capture_id:capture,canonical_capture_id:capture,
+        status:"COMPLETE",entry_count:1,
+        counts:{LOCAL_MATCH:1,LOCAL_CONFLICT:0,LOCAL_INCOMPLETE:0,LOCAL_AMBIGUOUS:0,
+          RESIDUAL_READY:0,RESIDUAL_BLOCKED:0,BLOCKED_EVIDENCE:0},
+        rows:[{sample_index:0,market:"KOSPI",ticker:"145720",rank:1,
+          snapshot_hash:"authored-snapshot",routing:"LOCAL_MATCH",semantic_status:"LOCAL_MATCH",
+          local_v4_status:"SKIPPED_LOCAL",v4_state_hash:null,strategy_identity:"LEGACY_DERIVED",
+          source_v2_valid:true,provider_decision:"HOLD",reason_codes:[]}],
+        review_eligible_count:0,external_model_call_allowed:false,actual_provider_calls:0,db_writes:0,
+      });
+    }
+    if(req.method()==="GET"&&path==="/api/simulation/jev/review-feature"
+       && new URL(req.url()).searchParams.has("capture_id")){
+      const query=new URL(req.url()).searchParams;
+      const cap=query.get("capture_id");
+      const isOld=cap==="old-cap";
+      return fulfill(route,{
+        execution_mode:"BASELINE_WITH_JEV",feature_status:"DISABLED_VALIDATION_PENDING",
+        available:false,reason:"FEATURE_NOT_ACTIVATED",
+        candidate_review:{
+          capture_id:cap,sample_index:Number(query.get("sample_index")),
+          market:isOld?"KOSPI":"KOSDAQ",
+          ticker:isOld?"145720":"012345",
+          snapshot_hash:"mock-snapshot",question_scope:"V4_STRATEGY_RELATION_CONFLICT_ONLY",
+          status:"LOCAL_ALREADY_RESOLVED",reason_code:"NO_RESIDUAL_SEMANTIC_REVIEW",
+          provider_eligible:false,external_model_calls:0,db_writes:0,
+          historical_pit_verified:false,source_rights_approved:false,
+          requires_new_question_contract:true,
+        },
+      });
+    }
+    if(req.method()==="GET"&&path==="/api/simulation/jev/review-feature"&&featureResponse)return fulfill(route,featureResponse);
+    if(req.method()==="GET"&&path==="/api/health")return fulfill(route,{status:"ok"});
+    if(req.method()==="GET"&&path==="/api/providers/status")return fulfill(route,{krx:{configured:false,role:"MOCK_BLOCKED"},dart:{configured:false,role:"MOCK_BLOCKED"},naver_news:{configured:false,provider_kind:"MOCK",role:"MOCK_BLOCKED"},kis:{enabled:false,role:"MOCK_BLOCKED"},real_trading:false});
+    if(req.method()==="GET"&&path==="/api/holdings/stocks")return fulfill(route,[]);
+    if(req.method()==="GET")return fulfill(route,{items:[],status:"DISABLED",available:false});
+    violations.push(path);return fulfill(route,{detail:"Blocked by P0-03 E2E sandbox"},503);
+  });
+  await page.addInitScript((prior)=>{
+    const key="stockscope.scanner.session.v0.21.4-A.3";
+    if(!window.sessionStorage.getItem(key)){
+      window.sessionStorage.setItem(key,JSON.stringify({
+        schemaVersion:1,scope:"ALL",result:prior,completedAt:Date.now(),scrollY:0,
+        showMore:false,expandedEvidenceIds:[],selectedCandidateKey:"KOSPI-145720",
+      }));
+    }
+    window.localStorage.setItem("stockscope-jev-review-enabled","off");
+  },oldResult);
+  await page.goto("/scanner");
+  await expect(page.getByRole("button",{name:"이 후보 최신 확정 일봉으로 다시 판단"})).toBeVisible();
+  return {calls,violations,pageErrors};
+}
+test("button → job completion → LOW_LIQUIDITY → no unrelated auto-selected stock",async({page})=>{
+  const {calls,violations}=await setup(page);
+  await page.getByRole("button",{name:"이 후보 최신 확정 일봉으로 다시 판단"}).click();
+  await expect(page.getByText("기본 필터 사유 ·")).toBeVisible();
+  await expect(page.getByText(/기본 유동성 기준보다 낮습니다/)).toBeVisible();
+  await expect(page.getByText(/실행 작업 · fixture-p003-job/)).toBeVisible();
+  await expect(page.getByText(new RegExp(captureId))).toBeVisible();
+  await expect(page.getByText(/자동 선택하지 않았습니다/)).toBeVisible();
+  await expect(page.locator(".scanner-selected-detail")).toHaveCount(0);
+  await expect(page.getByRole("button",{name:/가상 다른 후보 선택/})).toHaveAttribute("aria-pressed","false");
+  const posted=calls.find(x=>x.path==="/api/backtest/scanner/jobs");
+  expect(posted?.body?.recheck_candidate).toMatchObject({market:"KOSPI",code:"145720",source_data_date:previousDate});
+  expect(posted?.body?.force_refresh).toBe(true);
+  expect(posted?.body?.allow_large_sync).toBe(false);
+  expect(violations).toEqual([]);
+  await page.reload();
+  await expect(page.locator(".scanner-selected-detail")).toHaveCount(0);
+  await page.getByRole("button",{name:/가상 다른 후보 선택/}).click();
+  await expect(page.locator(".scanner-selected-detail")).toContainText("가상 다른 후보");
+});
+test("matching target remains selected after a real browser Job",async({page})=>{
+  const {calls,violations}=await setup(page,{matched:true});
+  await page.getByRole("button",{name:"이 후보 최신 확정 일봉으로 다시 판단"}).click();
+  await expect(page.getByText(/새 Scanner 후보 목록에서 확인/)).toBeVisible();
+  await expect(page.locator(".scanner-selected-detail")).toContainText("가상 이전 후보");
+  await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toHaveAttribute("aria-pressed","true");
+  expect(calls.find(x=>x.path==="/api/backtest/scanner/jobs")?.body?.recheck_candidate?.code).toBe("145720");
+  expect(violations).toEqual([]);
+});
+
+test("G2-04 analysis/history tabs preserve current Scanner selection and rerun only on click",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page,{matched:true});
+  const analysis=page.getByRole("tab",{name:/이번 분석/});
+  const history=page.getByRole("tab",{name:"저장 기록"});
+  await expect(analysis).toHaveAttribute("aria-selected","true");
+  await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toHaveAttribute("aria-pressed","true");
+  await history.click();
+  await expect(history).toHaveAttribute("aria-selected","true");
+  await expect(page.getByRole("region",{name:"추천 이력과 전략 기준 추적"})).toBeVisible();
+  await expect(page.getByRole("combobox",{name:"저장된 추천 기록 선택"})).toHaveValue(historyCaptureId);
+  await expect(page.getByText("저장 추천 후보")).toBeVisible();
+  const monitor=page.locator(".scanner-strategy-monitor").first();
+  const monitorSummary=monitor.locator("summary");
+  await expect(monitorSummary).toContainText("가격 기준 도달");
+  expect(calls.filter(x=>x.method==="GET"&&x.path.endsWith("/virtual-execution"))).toHaveLength(0);
+  await monitorSummary.click();
+  await expect(monitor).toContainText("가상 매매 재생");
+  await expect(monitor).toContainText("가상 매수");
+  await expect(monitor).toContainText("가상 매도");
+  await expect(monitor).toContainText("손절 무효화 가격");
+  await expect(monitor).toContainText("순수익률");
+  await expect(monitor).toContainText("미계산");
+  await expect(monitor).toContainText("실제 주문이나 계좌 체결 내역은 아닙니다.");
+  expect(calls.filter(x=>x.method==="GET"&&x.path.endsWith("/virtual-execution"))).toHaveLength(1);
+  await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toBeHidden();
+  expect(calls.filter(x=>x.method==="POST"&&x.path==="/api/backtest/scanner/jobs")).toHaveLength(0);
+  await history.press("Home");
+  await expect(analysis).toHaveAttribute("aria-selected","true");
+  await expect(analysis).toBeFocused();
+  await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByRole("button",{name:"후보 다시 찾기"})).toBeVisible();
+  await page.getByRole("button",{name:"후보 다시 찾기"}).click();
+  await expect.poll(()=>calls.filter(x=>x.method==="POST"&&x.path==="/api/backtest/scanner/jobs").length).toBe(1);
+  const post=calls.find(x=>x.method==="POST"&&x.path==="/api/backtest/scanner/jobs");
+  expect(post?.body?.force_refresh).toBe(false);
+  expect(post?.body?.allow_large_sync).toBe(false);
+  await expect(analysis).toHaveAttribute("aria-selected","true");
+  expect(violations).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+
+
+test("P4 Horizon selector keeps the original Scanner control grid readable at desktop and mobile sizes",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page,{matched:true});
+  const card=page.locator(".scanner-control-card");
+  const intro=card.locator(":scope > div:first-child");
+  const market=card.locator(".scanner-market-tabs");
+  const actions=card.locator(".scanner-control-actions");
+  const horizon=card.locator(".scanner-horizon-control");
+  const choice=page.getByLabel("검토 기간");
+
+  for (const {width,maxHeight,minIntroWidth} of [
+    {width:1400,maxHeight:330,minIntroWidth:170},
+    {width:900,maxHeight:450,minIntroWidth:150},
+    {width:420,maxHeight:550,minIntroWidth:130},
+  ]) {
+    await page.setViewportSize({width,height:800});
+    await expect(card).toBeVisible();
+    await expect(choice).toBeVisible();
+    const [cardBox,introBox,marketBox,actionsBox,horizonBox]=await Promise.all([
+      card.boundingBox(),intro.boundingBox(),market.boundingBox(),
+      actions.boundingBox(),horizon.boundingBox(),
+    ]);
+    expect(cardBox?.height, "Scanner control card must not become a towering grid at "+width).toBeLessThan(maxHeight);
+    expect(introBox?.width, "Market control label area must not collapse at "+width).toBeGreaterThan(minIntroWidth);
+    expect(horizonBox.y, "Horizon must sit below the first row at "+width).toBeGreaterThan(actionsBox.y);
+    expect(horizonBox.y, "Horizon must sit below the market row at "+width).toBeGreaterThan(marketBox.y);
+    expect(horizonBox.width, "Horizon must span the control card width at "+width).toBeGreaterThan(cardBox.width*0.75);
+    const overflow=await card.evaluate(el=>el.scrollWidth-el.clientWidth);
+    expect(overflow,"The controls must not overflow horizontally at "+width).toBeLessThanOrEqual(2);
+  }
+
+  await page.setViewportSize({width:1400,height:800});
+  await choice.selectOption("SHORT");
+  await expect(choice).toHaveValue("SHORT");
+  await page.getByRole("button",{name:"후보 다시 찾기"}).click();
+  await expect.poll(()=>calls.filter(c=>c.path==="/api/backtest/scanner/jobs"&&c.method==="POST").length).toBe(1);
+  const request=calls.find(c=>c.path==="/api/backtest/scanner/jobs"&&c.method==="POST");
+  expect(request.body).toMatchObject({
+    horizon_intent:"SHORT",
+    horizon_purpose:"LOCAL_REVIEW_ONLY",
+  });
+  await page.reload();
+  await expect(page.getByLabel("검토 기간")).toHaveValue("SHORT");
+  expect(violations).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+
+test("P5 selected candidate shows local-only batch verdict without any model POST or grid regression",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  await page.getByRole("tab",{name:"AI 검토"}).click();
+  await page.locator('[data-jev-developer-details="true"] > summary').click();
+  const summary=page.locator('[data-jev-entry-summary="p5"]');
+  await expect(summary).toBeVisible();
+  await expect(summary).toContainText("진입 후보:");
+  await expect(summary).toContainText("의미 일치 1개");
+  await expect(page.locator('[data-jev-entry-route="LOCAL_MATCH"]')).toContainText("JEV 추가 검토 불필요");
+  await expect(page.locator('[data-jev-independent-event="p6a"]')).toContainText("확인된 독립 이벤트 근거 없음");
+  await expect(page.locator('[data-jev-event-assessment="p6b"]')).toContainText("확인된 이벤트 근거 없음");
+  await expect(page.locator('[data-jev-real-event-inventory="p6d"]')).toContainText("저장된 원천 이벤트 자료 0건");
+  await expect(page.locator('[data-jev-event-v5="p6c"]')).toContainText("참고 이벤트 없음");
+  await expect(page.locator('[data-jev-event-v5="p6c"]')).toContainText("모델 미실행");
+  expect(calls.filter(x=>x.method==="POST"&&x.path.includes("/event-v5"))).toHaveLength(0);
+  expect(calls.filter(x=>x.path==="/api/simulation/jev/independent-event-reference"&&x.method==="GET").length).toBeGreaterThan(0);
+  await expect(page.getByRole("button",{name:"로컬 검토 완료 · JEV 호출 불필요"})).toBeDisabled();
+  expect(calls.filter(x=>x.method==="POST"&&x.path.includes("/jev/reviews"))).toHaveLength(0);
+  expect(calls.filter(x=>x.method==="POST"&&x.path==="/api/backtest/scanner/jobs")).toHaveLength(0);
+  const card=page.locator(".scanner-control-card");
+  expect((await card.boundingBox()).height).toBeLessThan(330);
+  expect(violations).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+
+test("P6-E actual DART display requires explicit click; no evidence storage or model submission",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  await page.getByRole("tab",{name:"AI 검토"}).click();
+  await page.locator('[data-jev-developer-details="true"] > summary').click();
+  const disclosure=page.locator('[data-jev-live-dart="p6e"]');
+  await expect(disclosure).toBeVisible();
+  expect(calls.filter(x=>x.path.includes("/dart/stocks/"))).toHaveLength(0);
+  await disclosure.locator("summary").click();
+  await disclosure.getByRole("button",{name:"공시 새로 조회"}).click();
+  await expect(disclosure.locator('[data-jev-live-dart-count="true"]')).toContainText("실제 조회 1건");
+  await expect(disclosure.locator('[data-jev-p6f-ingest-preview="true"]')).toContainText("정규화 후보 1건");
+  await expect(disclosure.locator('[data-jev-p6f-ingest-preview="true"]')).toContainText("실제 DB 저장 0건");
+  await expect(disclosure.getByRole("link",{name:/검증용 공시/})).toHaveAttribute(
+    "href","https://dart.fss.or.kr/dsaf001/main.do?rcpNo=20261022000001"
+  );
+  await expect(disclosure).toContainText("EventEvidence 영구 저장: 미승인·미실행");
+  expect(calls.filter(x=>x.path==="/api/dart/stocks/145720/disclosures"&&x.method==="GET")).toHaveLength(1);
+  expect(calls.filter(x=>x.method==="POST"&&x.path.includes("/jev/"))).toHaveLength(0);
+  expect(violations).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+
+test("A: compact JEV status renders without hidden diagnostics or model calls; mobile layout fits",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  await page.getByRole("tab",{name:"AI 검토"}).click();
+  const main=page.locator('[data-jev-a-summary="true"]');
+  const compact=page.locator('[data-jev-primary-summary="true"]');
+  const developer=page.locator('[data-jev-developer-details="true"]');
+  await expect(compact).toBeVisible();
+  await expect(compact).toContainText("가상 이전 후보 (145720)");
+  await expect(compact).toContainText("Scanner 판단");
+  await expect(compact).toContainText("관망");
+  await expect(compact).toContainText("AI 기능 상태 확인 실패");
+  await expect(compact.getByRole("button",{name:"JEV 검토 실행 (사용 불가)"})).toBeDisabled();
+  await expect(developer).not.toHaveAttribute("open","");
+  await expect(page.locator('[data-jev-entry-summary="p5"]')).toHaveCount(0);
+  await expect(page.locator('[data-jev-live-dart="p6e"]')).toHaveCount(0);
+  await expect(page.locator('[data-jev-event-v5="p6c"]')).toHaveCount(0);
+  expect(calls.filter(x=>[
+    "/api/simulation/jev/entry-routing",
+    "/api/simulation/jev/independent-event-reference",
+    "/api/simulation/jev/independent-event-assessment",
+    "/api/simulation/jev/event-v5-routing",
+    "/api/simulation/jev/event-data-audit",
+  ].includes(x.path))).toHaveLength(0);
+  expect(calls.filter(x=>x.method==="POST"&&x.path.includes("/jev/"))).toHaveLength(0);
+  for(const width of [1360,390]){
+    await page.setViewportSize({width,height:800});
+    await expect(compact).toBeVisible();
+    const rect=await compact.boundingBox();
+    expect(rect?.height).toBeLessThan(265);
+    const overflow=await compact.evaluate(el=>el.scrollWidth-el.clientWidth);
+    expect(overflow).toBeLessThanOrEqual(2);
+  }
+  await developer.locator(":scope > summary").click();
+  await expect(page.locator('[data-jev-entry-summary="p5"]')).toBeVisible();
+  await expect(page.locator('[data-jev-live-dart="p6e"]')).toBeVisible();
+  await expect(page.locator('[data-jev-event-v5="p6c"]')).toBeVisible();
+  expect(calls.filter(x=>x.method==="POST"&&x.path.includes("/jev/"))).toHaveLength(0);
+  await developer.locator(":scope > summary").click();
+  await expect(page.locator('[data-jev-entry-summary="p5"]')).toHaveCount(0);
+  await expect(compact).toBeVisible();
+  expect(violations).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+test("B preflight: selected stored stock fit is read only, user-triggered and never invokes JEV",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  await page.getByRole("tab",{name:"AI 검토"}).click();
+  const check=page.locator('[data-jev-b-fit-check="true"]');
+  await expect(check).toBeVisible();
+  await expect(check).not.toHaveAttribute("open","");
+  const previous=calls.filter(x=>x.path==="/api/simulation/jev/review-feature").length;
+  await check.locator(":scope > summary").click();
+  await expect(check.locator('[data-jev-b-fit-result="true"]')).toContainText(
+    "로컬에서 이미 판정됐습니다",
+  );
+  expect(calls.filter(x=>x.path==="/api/simulation/jev/review-feature")).toHaveLength(previous+1);
+  expect(calls.filter(x=>x.method==="POST"&&x.path.includes("/jev/"))).toHaveLength(0);
+  expect(page.locator('[data-jev-primary-summary="true"]')
+    .getByRole("button",{name:"JEV 검토 실행 (사용 불가)"})).toBeDisabled();
+  expect(violations).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+test("B3 stored Choice is bound to selected capture, never leaked on stock switch",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page,{matched:true});
+  await page.route("**/api/simulation/jev/stock-choice/preview?**",route=>{
+    const query=new URL(route.request().url()).searchParams;
+    const cap=query.get("capture_id"), index=Number(query.get("sample_index"));
+    const old=cap==="old-cap" || index===0;
+    const candidate={
+      capture_id:cap, sample_index:index,
+      market:old?"KOSPI":"KOSDAQ",ticker:old?"145720":"012345",
+      snapshot_hash:old?"fixture-previous-snapshot":"fixture-next-snapshot",
+      horizon_intent:"SHORT",
+    };
+    return fulfill(route,{
+      version:"JEV_STOCK_REVIEW_ROUTING_V1",
+      status:"NOT_READY",reason_code:"CHOICE_SOURCE_RIGHTS_UNVERIFIED",
+      approved_for_paid_call:false,approved_for_market_decision:false,
+      model_requested:"jev-1.14.0",real_model_calls:0,
+      candidate,preview:null,approval_token:null,
+      latest_review:old?{
+        id:"stored-choice-only-for-old",review_identity:"fixture-choice-identity",
+        canonical_capture_id:cap,sample_index:index,market:"KOSPI",ticker:"145720",
+        snapshot_hash:candidate.snapshot_hash,status:"VALID",
+        priority_choice:"CHECK_MISSING_EVIDENCE",model_requested:"jev-1.14.0",
+        model_returned:"jev-1.14.0",approved_at:"2026-10-21T00:00:00Z",
+        requested_at:"2026-10-21T00:00:00Z",completed_at:"2026-10-21T00:01:00Z",
+        cost_usd:null,cost_unknown:true,error_code:null,usage:{input_tokens:10,output_tokens:5},
+      }:null,
+    });
+  });
+  await page.reload();
+  await page.getByRole("tab",{name:"AI 검토"}).click();
+  await expect(page.locator('[data-jev-choice-stored="true"]')).toContainText(
+    "추가 자료를 먼저 확인",
+  );
+  await expect(page.locator('[data-jev-unavailable-reason="true"]'))
+    .toContainText("별도 의견 검토: 실제 저장된 추가 검토 있음");
+  await page.getByRole("button",{name:"이 후보 최신 확정 일봉으로 다시 판단"}).click();
+  await page.getByRole("button",{name:/가상 다른 후보 선택/}).click();
+  await expect(page.locator(".scanner-selected-detail")).toContainText("가상 다른 후보");
+  await page.getByRole("tab",{name:"AI 검토"}).click();
+  await expect(page.locator('[data-jev-choice-stored="true"]')).toHaveCount(0);
+  await expect(page.locator('[data-jev-unavailable-reason="true"]'))
+    .toContainText("별도 의견 검토: 실제 종목 입력의 외부 AI 전송 권한 미확인");
+  expect(calls.filter(x=>x.method==="POST"&&x.path.includes("/jev/"))).toHaveLength(0);
+  expect(violations).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+
+test("B4 optional authored note stays local until explicit one-time model approval",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  let savedNote=null, authoredPosts=0, modelChecks=0, previewMismatch=false, failModelCheck=false, paidCalls=0;
+  await page.route("**/api/simulation/jev/stock-choice/preview?**",route=>{
+    const query=new URL(route.request().url()).searchParams;
+    const ready=Boolean(savedNote && modelChecks && !failModelCheck && !previewMismatch);
+    return fulfill(route,{
+      version:"JEV_STOCK_REVIEW_ROUTING_V1",status:ready?"PREVIEW_READY":"NOT_READY",
+      reason_code:savedNote?"B4_MODEL_NOT_DISCOVERED":"B4_NOTE_NOT_REGISTERED",
+      approved_for_paid_call:false,approved_for_market_decision:false,real_model_calls:0,
+      model_requested:"jev-1.14.0",latest_review:null,
+      candidate:{capture_id:query.get("capture_id"),sample_index:Number(query.get("sample_index")),
+        market:"KOSPI",ticker:previewMismatch?"999999":"145720",snapshot_hash:"fixture-snapshot",horizon_intent:"SHORT"},
+      preview:ready?{state:{strategy_intent:"합성 가설",review_notes:savedNote,horizon_intent:"SHORT",
+        internal_risk_rule_description:"검토 전용"},model:"jev-1.14.0",cost_policy:null,
+        request_body_sha256:"fixture-request",review_identity:"fixture-review",question_hash:"fixture-question",
+        cost_status:"UNKNOWN",expires_at_utc:"2026-12-31T00:00:00Z"}:null,
+      approval_token:ready?"fixture-token":null,
+    });
+  });
+  await page.route("**/api/simulation/jev/stock-choice/reviews",route=>{
+    paidCalls++;return fulfill(route,{detail:"Paid execution forbidden in this test"},503);
+  });
+  await page.route("**/api/simulation/jev/stock-choice/authored?**",route=>{
+    const query=new URL(route.request().url()).searchParams;
+    return fulfill(route,{
+      available:true,status:savedNote?"STORED":"NOT_REGISTERED",
+      candidate:{capture_id:query.get("capture_id"),
+        sample_index:Number(query.get("sample_index")),
+        market:"KOSPI",ticker:"145720",snapshot_hash:"fixture-snapshot",
+        horizon_intent:"SHORT"},
+      note_version:savedNote?1:null,note:savedNote,authored_at_utc:savedNote?"2026-11-04T05:00:00Z":null,
+      original_authorship_self_attested:Boolean(savedNote),
+      third_party_transfer_approved:false,provider_calls:0,
+    });
+  });
+  await page.route("**/api/simulation/jev/stock-choice/authored",route=>{
+    if(route.request().method()!=="POST")return fulfill(route,{detail:"no other calls"},405);
+    authoredPosts++;
+    const payload=route.request().postDataJSON();
+    savedNote=payload.note;
+    expect(payload.original_authorship_attested).toBe(true);
+    expect(payload.no_third_party_material_attested).toBe(true);
+    expect(payload.external_ai_transfer_attested).toBe(true);
+    expect(payload.capture_id).toBe("old-cap");
+    expect(payload.sample_index).toBe(0);
+    return fulfill(route,{status:"STORED",note_version:1});
+  });
+  await page.route("**/api/simulation/jev/stock-choice/models/verify",route=>{
+    modelChecks++;
+    return fulfill(route,failModelCheck?{status:"UNVERIFIED",model:null,paid_model_calls:0}:
+      {status:"VERIFIED",model:"jev-1.14.0",expires_in_seconds:3600,model_count:1,paid_model_calls:0});
+  });
+  await page.getByRole("tab",{name:"AI 검토"}).click();
+  const section=page.locator('[data-jev-b4-authored="true"]');
+  await expect(section).not.toHaveAttribute("open","");
+  await section.locator(":scope > summary").click();
+  const note="I independently want to check the assumptions in my own scenario before drawing conclusions.";
+  await section.locator("textarea").fill(note);
+  await expect(section.getByRole("button",{name:"로컬 의견 저장"})).toBeDisabled();
+  await section.getByRole("checkbox",{name:/내가 직접 처음 작성/}).check();
+  await section.getByRole("checkbox",{name:/외부 시세/}).check();
+  await section.getByRole("checkbox",{name:/이 의견을 이번 종목/}).check();
+  // Saving is independent of a later read-only Choice refresh.
+  previewMismatch=true;
+  await section.getByRole("button",{name:"로컬 의견 저장"}).click();
+  await expect(section.getByText(/로컬에 저장했어요.*검토 준비 상태 조회에 실패/)).toBeVisible();
+  await expect(section.locator('[data-jev-b4-version="true"]')).toContainText("버전 1");
+  await expect(section.getByRole("checkbox",{name:/내가 직접 처음 작성/})).not.toBeChecked();
+  const approval=page.locator('[data-jev-choice-approval="true"]');
+  await expect(approval).toHaveCount(0);
+  expect(authoredPosts).toBe(1);
+  expect(modelChecks).toBe(0);
+  previewMismatch=false;
+  await section.getByRole("button",{name:/TypeSafe 사용 모델 확인/}).click();
+  await expect(section.getByText(/모델 jev-1.14.0 확인 완료/)).toBeVisible();
+  await expect(approval).toBeVisible();
+  const consent=approval.getByRole("checkbox");
+  await expect(consent).not.toBeChecked();
+  await consent.check();
+  failModelCheck=true;
+  await section.getByRole("button",{name:/TypeSafe 사용 모델 확인/}).click();
+  await expect(section.getByText(/모델 확인 실패.*이전 실행 준비가 해제/)).toBeVisible();
+  await expect(approval).toHaveCount(0);
+  failModelCheck=false;
+  await section.getByRole("button",{name:/TypeSafe 사용 모델 확인/}).click();
+  await expect(section.getByText(/모델 jev-1.14.0 확인 완료/)).toBeVisible();
+  await expect(approval.getByRole("checkbox")).not.toBeChecked();
+  await expect(approval.getByRole("button",{name:"승인한 JEV 검토 1회 실행"})).toBeDisabled();
+  expect(modelChecks).toBe(3);
+  expect(paidCalls).toBe(0);
+  expect(calls.filter(x=>x.method==="POST"&&x.path.includes("/jev/"))).toHaveLength(0);
+  expect(violations).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+
+test("P2 actual app: market date mismatch, explicit scope choice and no automatic scan",async({page})=>{
+  const {calls,violations}=await setup(page);
+  const breadth={total:2,up:1,down:1,flat:0,up_ratio:.5,avg_abs_change_rate:1};
+  await page.route("**/api/market/dashboard",route=>fulfill(route,{
+    real_trading:false,data_date:previousDate,requested_date:nextDate,fallback_used:true,
+    data_freshness:{status:"FALLBACK",message:"테스트 기준일 불일치",requested_date:nextDate,
+      data_date:previousDate,kospi_data_date:nextDate,kosdaq_data_date:previousDate,
+      aggregate_available:false,aggregate_reason:"MARKET_DATE_MISMATCH",retry_note:"확정 자료 확인"},
+    market_sessions:{
+      KOSPI:{index_date:nextDate,stock_date:nextDate,status:"READY",fallback_used:false,breadth,source:"KRX"},
+      KOSDAQ:{index_date:previousDate,stock_date:previousDate,status:"READY",fallback_used:true,breadth,source:"KRX"}},
+    market:{regime:"판단 보류",volatility_proxy:"확인 불가",breadth},
+    indices:{kospi:{close:3000,change_rate:1,date:nextDate},kosdaq:{close:900,change_rate:-1,date:previousDate}},
+    history:{kospi:[],kosdaq:[]},strong_groups:[],top_turnover:[],summary:"테스트",sources:{}
+  }));
+  await page.route("**/api/market/history?**",route=>fulfill(route,{kospi:[],kosdaq:[]}));
+  await page.route("**/api/macro/reference-diagnostic**",route=>fulfill(route,{reference_diagnostic:{horizons:[],source:{current_observation_date:null}}}));
+  await page.getByRole("button",{name:"시장 현황",exact:true}).click();
+  await expect(page.getByText("통합 시장 비교 보류",{exact:true})).toBeVisible();
+  await expect(page.locator(".market-overview-head .date-box")).toContainText("KOSPI 2026.10.21 · KOSDAQ 2026.10.20");
+  const actions=page.getByRole("region",{name:"다음 작업"});
+  await expect(actions.getByRole("button",{name:"종목 후보 찾기 전체",exact:true})).toBeVisible();
+  expect(await actions.evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector(".dashboard-grid")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  await expect(page.getByRole("heading",{name:"거래대금 상위 종목"})).toHaveCount(0);
+  await page.screenshot({path:test.info().outputPath("ux07-market-mismatched-dates.png"),animations:"disabled"});
+  await page.getByRole("button",{name:"KOSDAQ 후보 찾기",exact:true}).click();
+  const choice=page.getByRole("region",{name:"시장 현황에서 선택한 탐색 범위"});
+  await expect(choice).toContainText("2026.10.20");
+  await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toBeVisible();
+  await choice.getByRole("button",{name:"KOSDAQ 범위 선택"}).click();
+  await expect(page.getByRole("group",{name:"검색 시장 선택"}).getByRole("button",{name:"KOSDAQ"})).toHaveClass("active");
+  await expect(choice).toHaveCount(0);
+  await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toHaveCount(0);
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
+test("P2 actual app: Scanner source survives detail reload and returns to original candidate",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  // The Scanner fixture's generic 200 response is not a valid analysis DTO.
+  // All independent analysis-only lookups fail explicitly instead of emitting
+  // malformed success payloads that can crash the stock-detail React tree.
+  await page.route("**/api/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(new URL(page.url()).pathname === "/analysis" &&
+      route.request().method()==="GET" &&
+      !["/api/health","/api/providers/status","/api/holdings/stocks"].includes(path))
+      return fulfill(route,{detail:"합성 자료 없음"},503);
+    if(path.startsWith("/api/stocks/") || path.includes("/data-contract") ||
+      path.includes("/quotes") || path.includes("/market-session"))
+      return fulfill(route,{detail:"합성 자료 없음"},503);
+    return route.fallback();
+  });
+  await page.locator(".scanner-selected-detail .scanner-ux5-primary-action").click();
+  await expect(page).toHaveURL(/\/analysis$/);
+  const saved=await page.evaluate(()=>JSON.parse(sessionStorage.getItem("stockscope-analysis-context-v1")||"null"));
+  expect(saved?.originEvidence).toMatchObject({market:"KOSPI",code:"145720",basisDate:"2026-10-20"});
+  const origin=page.getByRole("region",{name:"선택 당시 Scanner 판단"});
+  await expect(origin).toContainText("2026.10.20");
+  await expect(origin).toContainText("관망");
+  await expect(origin).toContainText("6/9");
+  await page.screenshot({path:test.info().outputPath("ux07-analysis-original-judgment.png"),animations:"disabled"});
+  await page.reload();
+  await expect(origin).toContainText("2026.10.20");
+  await page.getByRole("button",{name:"후보 목록으로 돌아가기"}).click();
+  await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toHaveAttribute("aria-pressed","true");
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
+
+test("P5 research list distinguishes loading, unavailable, and confirmed empty without writes",async({page})=>{
+  const {violations}=await setup(page);
+  let reads=0, writes=0, release;
+  const held=new Promise(resolve=>{release=resolve;});
+  const scanner_baseline={scanner_version:"test",baseline_id:"baseline",production_fingerprint:"test",production_policy_fingerprint:"test"};
+  let overviewFails=true;
+  await page.route("**/api/simulation/strategy-governance/overview",route=>overviewFails?fulfill(route,{detail:"합성 운영 조회 실패"},503):fulfill(route,{
+    registry:{operating_count:2,candidate_count:0,on_hold_count:0,demoted_count:0},
+    evidence:{artifact_count:0,current_count:0,stale_or_missing_count:0},
+    proposal:{latest_id:null},approval:{blocked_reason:"Q7_APPROVAL_PROTOCOL_UNAPPROVED"},
+    scanner_baseline,production_policy:{policy_id:"test-policy",policy_hash:"test-hash",
+      policy_source:"LEGACY_CURRENT_10_FALLBACK",rollback_available:false,
+      operating_strategies:[{strategy_key:"strategy_a"},{strategy_key:"strategy_b"}]}
+  }));
+  await page.route("**/api/simulation/strategy-governance/research-manifests",async route=>{
+    if(route.request().method()!=="GET"){writes++;return fulfill(route,{detail:"writes blocked"},405);}
+    reads++;
+    if(reads===1){await held;return fulfill(route,{detail:"연구 조회 실패"},503);}
+    return fulfill(route,[]);
+  });
+  await page.route("**/api/tracking/items",route=>fulfill(route,[]));
+  await page.route("**/api/simulation/validation-periods/preview?**",route=>fulfill(route,{detail:"격리 테스트에서 기간 조회 생략"},503));
+  await page.route("**/api/simulation/horizon-policy",route=>fulfill(route,{options:[]}));
+  await page.goto("/simulation");
+  await page.getByRole("tab",{name:"전략 성과 검증",exact:true}).click();
+  const ops=page.getByRole("region",{name:"전략 운영",exact:true});
+  await expect(ops.getByRole("alert")).toContainText("전략 운영 상태 조회 실패");
+  overviewFails=false;
+  await ops.getByRole("button",{name:"운영 상태 다시 조회"}).click();
+  await expect(ops.getByText("운영 변경 잠금",{exact:true})).toBeVisible();
+  await expect(ops).toContainText("실제 사용 정책 전략 2개");
+  await expect(ops).toContainText("별도 격리 평가");
+  await expect(ops.locator(".sim-strategy-ops-strip > div").first()).toContainText("Scanner 사용 정책");
+  expect(await ops.locator(".sim-strategy-ops-lock").evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector(".sim-strategy-ops-strip")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  const panel=page.locator(".sim-research-panel");
+  await expect(panel.locator("summary").first()).toBeVisible();
+  expect(reads).toBe(0);
+  await panel.locator("summary").first().click();
+  await expect(panel.getByText("등록된 연구를 불러오는 중입니다…")).toBeVisible();
+  await expect(panel.getByText("등록된 연구 없음",{exact:true})).toHaveCount(0);
+  release();
+  await expect(panel.getByRole("alert")).toContainText("연구 목록을 불러오지 못했습니다.");
+  await expect(panel.getByText("등록된 연구 없음",{exact:true})).toHaveCount(0);
+  await expect(panel.getByRole("button",{name:"연구 조건 고정"})).toHaveCount(0);
+  await panel.getByRole("button",{name:"다시 조회"}).click();
+  await expect(panel.getByText("등록된 연구 없음",{exact:true})).toBeVisible();
+  const create=panel.locator(".sim-research-create");
+  await expect(create).not.toHaveAttribute("open","");
+  expect(await panel.getByText("등록된 연구 없음",{exact:true}).evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector(".sim-research-create")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  await create.locator("summary").click();
+  await expect(create).toHaveAttribute("open","");
+  await expect(panel.getByRole("button",{name:"연구 조건 고정"})).toBeDisabled();
+  await panel.getByRole("checkbox",{name:"strategy_a",exact:true}).check();
+  await expect(panel.getByText("제외 1개 · 비교 후보 1개.",{exact:false})).toBeVisible();
+  expect(reads).toBe(2);
+  expect(writes).toBe(0);
+  expect(violations).toEqual([]);
+});
+
+
+test("UX-01 narrow navigation preserves the visible current page and keyboard focus",async({page})=>{
+  const {violations}=await setup(page);
+  await page.setViewportSize({width:390,height:844});
+  await page.route("**/api/tracking/items",route=>fulfill(route,[]));
+  const nav=page.getByRole("navigation",{name:"주요 기능"});
+  const active=nav.locator('[aria-current="page"]');
+  await expect(active).toHaveText("종목 후보 찾기");
+  await nav.getByRole("button",{name:"종목 성과 추적",exact:true}).click();
+  await expect(active).toHaveText("종목 성과 추적");
+  await expect.poll(()=>nav.evaluate(n=>{
+    const a=n.querySelector('[aria-current="page"]');
+    if(!a)return false;
+    const outer=n.getBoundingClientRect(), inner=a.getBoundingClientRect();
+    return inner.left>=outer.left-1&&inner.right<=outer.right+1;
+  })).toBe(true);
+  await active.focus();
+  await page.keyboard.press("Tab");
+  await page.keyboard.press("Shift+Tab");
+  await expect(active).toBeFocused();
+  expect(await active.evaluate(el=>getComputedStyle(el).outlineStyle)).toBe("solid");
+  await page.goBack();
+  await expect(active).toHaveText("종목 후보 찾기");
+  expect(violations).toEqual([]);
+});
+
+
+test("UX-01 tracking shows existing records first and aligns numeric comparisons",async({page})=>{
+  const {violations,calls}=await setup(page);
+  await page.route("**/api/tracking/items",route=>fulfill(route,[{
+    id:"ux-tracking-1",ticker:"005930",name:"가상 추적 종목",market:"KOSPI",
+    source:"MANUAL",has_manual_source:true,has_scanner_source:false,sources:["MANUAL"],
+    recommendation_date:"2026-11-30",reference_price:"50000",status:"ACTIVE",
+    performance:{market_date:"2026-12-02",latest_date:"2026-12-02",latest_close:"52500",
+      price_status:"FRESH",current_return_pct:"5",mfe_pct:"7.5",mae_pct:"-2",trading_days:2}
+  }]));
+  const before=calls.filter(x=>x.method==="POST").length;
+  await page.goto("/simulation");
+  const list=page.locator(".tracking-list-always"), add=page.locator(".tracking-add-workflow");
+  const table=list.getByRole("table"), row=table.getByRole("row").nth(1);
+  await expect(row).toContainText("가상 추적 종목");
+  await expect(row).toContainText("52,500원");
+  await expect(row).toContainText("+5.00%");
+  await page.screenshot({path:test.info().outputPath("ux07-tracking-saved-records.png"),animations:"disabled"});
+  expect(await list.evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector(".tracking-add-workflow")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  await expect(table.getByRole("columnheader",{name:"현재 성과"})).toBeVisible();
+  expect(await row.locator("td").nth(5).evaluate(el=>getComputedStyle(el).textAlign)).toBe("right");
+  expect(await row.locator("td").nth(5).evaluate(el=>getComputedStyle(el).fontVariantNumeric)).toContain("tabular-nums");
+  for(const width of [1280,390]){
+    await page.setViewportSize({width,height:844});
+    const region=list.getByRole("region",{name:"추적 성과 표 · 가로 스크롤 가능"});
+    await region.focus();
+    await expect(region).toBeFocused();
+    expect(await region.evaluate(el=>el.clientWidth<=el.parentElement.clientWidth+1)).toBe(true);
+  }
+  await list.getByRole("button",{name:"+ 추적 종목 추가",exact:true}).click();
+  await expect(add.getByRole("heading",{name:"후보를 찾거나 직접 검색"})).toBeFocused();
+  expect(calls.filter(x=>x.method==="POST")).toHaveLength(before);
+  expect(violations).toEqual([]);
+});
+
+
+test("UX-02 scanner separates featured and additional returned candidates",async({page})=>{
+  const {calls,violations}=await setup(page,{additional:true});
+  const summary=page.getByRole("region",{name:"종목 찾기 결과 요약"});
+  await expect(summary).toContainText("반환 후보 2개");
+  await expect(summary).toContainText("상단 1개 · 추가 1개");
+  await expect(page.getByRole("tab",{name:"이번 분석 · 2개",exact:true})).toBeVisible();
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
+
+test("UX-03 holdings workspace distinguishes failed list lookup from confirmed zero holdings",async({page})=>{
+  const {calls,violations}=await setup(page);
+  let fail=true;
+  await page.route("**/api/holdings/stocks",route=>fulfill(route,fail?{detail:"합성 목록 조회 실패"}:[],fail?503:200));
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목 관리",exact:true}).click();
+  const list=page.locator(".holdings-list-pane");
+  await expect(list.getByRole("alert")).toContainText("내 종목 목록 조회 실패");
+  await expect(list.getByText("아직 등록한 종목이 없습니다.",{exact:true})).toHaveCount(0);
+  await expect(page.getByRole("region",{name:"내 종목 요약"}).locator("strong").first()).toHaveText("—");
+  fail=false;
+  await list.getByRole("button",{name:"목록 다시 조회"}).click();
+  await expect(list.getByText("아직 등록한 종목이 없습니다.",{exact:true})).toBeVisible();
+  await expect(page.getByRole("region",{name:"내 종목 요약"}).locator("strong").first()).toHaveText("0");
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
+
+test("UX-06 provider lookup failure is not missing configuration or live connectivity",async({page})=>{
+  const {calls,violations}=await setup(page);
+  let fail=true;
+  await page.route("**/api/providers/status",route=>fail?fulfill(route,{detail:"합성 설정 조회 실패"},503):fulfill(route,{
+    krx:{configured:true,role:"mock"},dart:{configured:true,role:"mock"},
+    naver_news:{configured:true,provider_kind:"mock",role:"mock"},kis:{enabled:false,role:"mock"},real_trading:false
+  }));
+  await page.reload();
+  const trigger=page.locator(".data-status-trigger");
+  await expect(trigger).toContainText("데이터 설정 조회 실패");
+  await trigger.click();
+  const dialog=page.getByRole("dialog",{name:"데이터 상태",exact:true});
+  await expect(dialog.getByRole("alert")).toContainText("미설정이나 실제 연결 실패로 단정하지 않습니다");
+  await expect(dialog.getByText("백엔드 API: 정상",{exact:false})).toBeVisible();
+  await expect(dialog.getByRole("button",{name:"데이터 상태 닫기"})).toBeFocused();
+  const next=dialog.locator(".data-status-next");
+  await expect(next).toContainText("제공처 설정 상태를 다시 확인하세요.");
+  await expect(next.getByRole("button",{name:"설정 상태 다시 확인"})).toBeVisible();
+  expect(await next.evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector(".data-status-capabilities")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
+  fail=false;
+  await dialog.getByRole("button",{name:"설정 상태 다시 확인"}).click();
+  await expect(dialog).toContainText("기본 데이터 설정됨");
+  await expect(next).toContainText("필요한 기능의 설정과 시장 자료 기준일을 확인하세요.");
+  await expect(dialog.getByText("설정됨 · 연결 확인 전",{exact:true})).toHaveCount(3);
+  await dialog.getByText("연결 오류 및 DB 복구 안내",{exact:true}).click();
+  await expect(dialog.getByText("tools/data/restore_recovery.py --check",{exact:false})).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toBeFocused();
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
+
+test("UX-07 theme persistence, viewport and keyboard acceptance on actual app",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  const root=page.locator("html"), nav=page.getByRole("navigation",{name:"주요 기능"});
+  const trigger=page.locator(".data-status-trigger"), active=nav.locator('[aria-current="page"]');
+  const dialog=page.getByRole("dialog",{name:"데이터 상태",exact:true});
+  const colors={};
+  for(const theme of ["light","dark"]){
+    await page.setViewportSize({width:1440,height:900});
+    if(await root.getAttribute("data-theme")!==theme){
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    }
+    await expect(root).toHaveAttribute("data-theme",theme);
+    await expect(active).toHaveText("종목 후보 찾기");
+    await expect(page.getByRole("region",{name:"종목 찾기 결과 요약"})).toBeVisible();
+    await page.screenshot({path:test.info().outputPath("ux07-scanner-"+theme+"-1440.png"),animations:"disabled"});
+    for(const width of [1440,1280,390]){
+      await page.setViewportSize({width,height:900});
+      // Screenshot review found nav labels physically overlapping header controls at 1280px.
+      await expect.poll(()=>page.locator(".topbar").evaluate(el=>{
+        const rect=selector=>el.querySelector(selector).getBoundingClientRect();
+        const b=rect(".brand"), a=rect(".header-actions"), n=rect(".topnav");
+        const overlaps=(p,q)=>Math.min(p.right,q.right)-Math.max(p.left,q.left)>1 && Math.min(p.bottom,q.bottom)-Math.max(p.top,q.top)>1;
+        const active=el.querySelector('[aria-current="page"]').getBoundingClientRect();
+        return !overlaps(b,a)&&!overlaps(b,n)&&!overlaps(a,n)&&active.left>=n.left-1&&active.right<=n.right+1;
+      })).toBe(true);
+      if(width!==1440)await page.screenshot({path:test.info().outputPath("ux07-scanner-"+theme+"-"+width+".png"),animations:"disabled"});
+      await expect(trigger).toHaveAccessibleName(/데이터 상태/);
+      await trigger.click();
+      await expect(dialog).toBeVisible();
+      await expect(dialog.getByRole("button",{name:"데이터 상태 닫기"})).toBeFocused();
+      const bounds=await dialog.boundingBox();
+      expect(bounds.x).toBeGreaterThanOrEqual(-1);
+      expect(bounds.x+bounds.width).toBeLessThanOrEqual(width+1);
+      expect(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+      if(width===1440)colors[theme]=await dialog.evaluate(el=>getComputedStyle(el).backgroundColor);
+      await page.keyboard.press("Shift+Tab");
+      await expect(dialog.getByRole("button",{name:"닫기",exact:true})).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(dialog.getByRole("button",{name:"데이터 상태 닫기"})).toBeFocused();
+      await page.screenshot({path:test.info().outputPath("ux07-status-"+theme+"-"+width+".png"),animations:"disabled"});
+      await page.keyboard.press("Escape");
+      await expect(dialog).toHaveCount(0);
+      await expect(trigger).toBeFocused();
+    }
+    await page.reload();
+    await expect(root).toHaveAttribute("data-theme",theme);
+    await expect(active).toHaveText("종목 후보 찾기");
+  }
+  expect(colors.light).not.toBe(colors.dark);
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+
+test("verified Scanner history: narrow detail column keeps verdict readable and metrics below",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page,{verifiedHistory:true});
+  const detail=page.locator(".scanner-selected-detail");
+  await detail.getByRole("tab",{name:"과거 검증",exact:true}).click();
+  const evidence=detail.locator(".scanner-evidence-compact");
+  const head=evidence.locator(".scanner-evidence-compact-head");
+  const verdict=head.locator(":scope > div:first-child");
+  const metrics=head.locator(".scanner-evidence-compact-metrics");
+  const summary=evidence.locator(".scanner-evidence-summary").first();
+  await expect(verdict).toContainText("최근 3년 검증 완료");
+  await expect(verdict).toContainText("과거 성과 근거 약함");
+  for(const value of ["35회","42.86%","-0.57%","-21.18%"])await expect(metrics).toContainText(value);
+  await expect(summary).not.toBeVisible();
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1920,1440,1280,390]){
+      await page.setViewportSize({width,height:900});
+      const [h,v,m]=await Promise.all([head.boundingBox(),verdict.boundingBox(),metrics.boundingBox()]);
+      expect(v.width,"verdict width "+width).toBeGreaterThan(h.width*.9);
+      expect(v.height,"verdict height "+width).toBeLessThan(160);
+      expect(m.y,"metrics below verdict "+width).toBeGreaterThanOrEqual(v.y+v.height-1);
+      expect(await metrics.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+      expect(await verdict.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+      await evidence.scrollIntoViewIfNeeded();
+      await page.screenshot({path:test.info().outputPath("scanner-verified-history-"+theme+"-"+width+".png"),animations:"disabled"});
+    }
+  }
+  await evidence.getByText("과거 근거 자세히 보기",{exact:true}).click();
+  await expect(summary).toBeVisible();
+  await expect(summary).toContainText("검증용 긴 설명");
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});
+
+
+test("UX-R02 aligned fallback market uses one concise date, progressive detail and explicit scope",async({page})=>{
+  const {calls,violations}=await setup(page);
+  const breadth={total:2771,up:415,down:2163,flat:193,up_ratio:415/2771,avg_abs_change_rate:3.59};
+  await page.route("**/api/market/dashboard",route=>fulfill(route,{
+    real_trading:false,data_date:"2026-12-04",requested_date:"2026-12-05",fallback_used:true,
+    data_freshness:{status:"FALLBACK",message:"합성 긴 요청일 자료 미확인 설명입니다. 상세 영역에서만 표시합니다.",requested_date:"2026-12-05",data_date:"2026-12-04",kospi_data_date:"2026-12-04",kosdaq_data_date:"2026-12-04",aggregate_available:true,retry_note:"합성 재조회 설명"},
+    market_sessions:{
+      KOSPI:{index_date:"2026-12-04",stock_date:"2026-12-04",status:"READY",fallback_used:true,breadth:{...breadth,total:935,up:127,down:759,flat:49},source:"KRX"},
+      KOSDAQ:{index_date:"2026-12-04",stock_date:"2026-12-04",status:"READY",fallback_used:true,breadth:{...breadth,total:1836,up:288,down:1404,flat:144},source:"KRX"}},
+    market:{regime:"강한 하락",volatility_proxy:"보통",breadth},
+    indices:{kospi:{close:5241.55,change_rate:-5.01,date:"2026-12-04"},kosdaq:{close:711.39,change_rate:-5.92,date:"2026-12-04"}},
+    history:{kospi:[{close:5500},{close:5241.55}],kosdaq:[{close:756},{close:711.39}]},
+    strong_groups:[],top_turnover:[],summary:"합성 상세 시장 해설",sources:{}
+  }));
+  await page.route("**/api/market/history?**",route=>fulfill(route,{kospi:[{close:5500},{close:5241.55}],kosdaq:[{close:756},{close:711.39}]}));
+  await page.route("**/api/macro/reference-diagnostic**",route=>fulfill(route,{reference_diagnostic:{horizons:[],source:{current_observation_date:null}}}));
+  await page.getByRole("button",{name:"시장 현황",exact:true}).click();
+  const market=page.getByRole("region",{name:"시장 현황",exact:true});
+  const board=market.getByRole("region",{name:"핵심 시장 지표"});
+  await expect(board).toContainText("5,241.55");
+  await expect(board).toContainText("711.39");
+  await expect(board).toContainText("강한 하락");
+  await expect(board).toContainText("15.0%");
+  await expect(market.getByText("2026.12.04 확정 일봉",{exact:true})).toBeVisible();
+  await expect(market.getByText("요청일 2026.12.05 자료 미확인",{exact:true})).toBeVisible();
+  await expect(market.locator(".freshness-notice,.trade-lock")).toHaveCount(0);
+  await expect(market.getByText("합성 긴 요청일 자료 미확인 설명입니다. 상세 영역에서만 표시합니다.")).not.toBeVisible();
+  await expect(market.getByRole("heading",{name:"거래대금 상위 종목"})).not.toBeVisible();
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1920,1440,1280,1024,768,390]){
+      await page.setViewportSize({width,height:900});
+      expect(await market.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+      expect(await board.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+      for(const el of await board.locator(":scope > *").all()){
+        expect(await el.evaluate(node=>node.scrollWidth-node.clientWidth)).toBeLessThanOrEqual(2);
+      }
+      await page.screenshot({path:test.info().outputPath("ux-r02-market-"+theme+"-"+width+".png"),animations:"disabled"});
+    }
+  }
+  await market.getByText("기준일·출처",{exact:true}).click();
+  await expect(market.getByText("합성 재조회 설명",{exact:true})).toBeVisible();
+  await market.locator(".market-r02-details > summary").click();
+  await expect(market.getByRole("heading",{name:"거래대금 상위 종목"})).toBeVisible();
+  await market.getByRole("button",{name:"종목 후보 찾기 전체",exact:true}).click();
+  await expect(page.getByRole("region",{name:"시장 현황에서 선택한 탐색 범위"})).toContainText("ALL 후보 탐색");
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
+
+test("UX-R03 rich Scanner keeps risk and action visible, details progressive",async({page})=>{
+  const {calls,violations}=await setup(page,{richList:true,verifiedHistory:true});
+  const detail=page.locator(".scanner-selected-detail");
+  const decision=detail.getByRole("region",{name:"선택한 종목의 쉬운 판단"});
+  await expect(page.getByRole("region",{name:"종목 찾기 결과 요약"})).toContainText("반환 후보 15개");
+  await expect(decision).toContainText("6/9 조건 충족");
+  await expect(decision.locator(".scanner-r03-key-reasons").getByText(/합성 중요 위험 경고/)).toBeVisible();
+  await expect(decision.getByText("현재 가격 미확인 · 지금 진입 판단 불가",{exact:true})).toBeVisible();
+  await expect(detail.locator(".stock-news-panel")).toHaveCount(0);
+  await expect(decision.getByRole("region",{name:"해외 금리 참고자료"})).not.toBeVisible();
+  await expect(detail.getByRole("button",{name:"전문 분석 보기 →",exact:true})).toBeVisible();
+  await expect(detail.getByRole("button",{name:"이 후보 최신 확정 일봉으로 다시 판단"})).toBeVisible();
+  const more=page.getByRole("button",{name:/그 외 후보 10개 보기/});
+  await more.click();
+  await expect(page.locator(".scanner-compare-row")).toHaveCount(15);
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1920,1440,1280,1024,768,390]){
+      await page.setViewportSize({width,height:900});
+      for(const locator of [detail,decision,page.locator(".scanner-compare-panel")])
+        expect(await locator.evaluate(el=>el.scrollWidth-el.clientWidth),width+" "+await locator.evaluate(el=>el.className)).toBeLessThanOrEqual(2);
+      for(const row of await page.locator(".scanner-compare-row").all()){
+        const bounds=await row.boundingBox();
+        for(const button of await row.getByRole("button").all()){
+          const box=await button.boundingBox();
+          expect(box.x,"button left "+width).toBeGreaterThanOrEqual(bounds.x-1);
+          expect(box.x+box.width,"button right "+width).toBeLessThanOrEqual(bounds.x+bounds.width+1);
+          expect(box.y+box.height,"button bottom "+width).toBeLessThanOrEqual(bounds.y+bounds.height+1);
+        }
+      }
+      expect((await detail.locator(".scanner-selected-head").boundingBox()).height,"detail header height "+width).toBeLessThan(160);
+      await detail.scrollIntoViewIfNeeded();
+      await page.screenshot({path:test.info().outputPath("ux-r03-scanner-"+theme+"-"+width+".png"),animations:"disabled"});
+    }
+  }
+  await decision.getByText("해외 참고 자료 · 계산 미반영",{exact:true}).click();
+  await expect(decision.getByRole("region",{name:"해외 금리 참고자료"})).toBeVisible();
+  await detail.getByRole("tab",{name:"과거 검증",exact:true}).click();
+  await expect(detail.locator(".scanner-evidence-compact-metrics")).toContainText("-21.18%");
+  await detail.getByRole("tab",{name:"요약",exact:true}).click();
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
+
+// UX-R04: restore the real result workspace with two different strategy identities.
+// Average net and expectancy deliberately differ, so a mislabeled field cannot pass.
+test("UX-R04 historical result is separate from current judgment and old inputs",async({page})=>{
+  const {calls,violations}=await setup(page);
+  const config={market:"KOSPI",code:"005930",startDate:"2023-10-20",endDate:"2026-10-20",initialCapital:10000000,maxHoldingDays:20,roundTripCostPct:0.2};
+  const row=(strategy,name,rank,history,current,trades)=>({
+    strategy,label:name,rank,selector_score:80-rank,
+    guide:{easy_name:name,professional_name:strategy,description:"합성 전략 설명",when_to_use:"합성 조건"},
+    historical_fit:{status:history,label:history==="WEAK"?"과거 근거 약함":"표본 부족",summary:"합성 과거 비교"},
+    historical_metrics:{trades,wins:15,losses:20,win_rate_pct:trades?42.86:null,average_net_return_pct:trades?-0.57:null,expectancy_pct:trades?-0.91:null,max_drawdown_pct:trades?-21.18:0},
+    signal_count:35,risk_blocked_signals:2,
+    current:{status:"WATCH",label:current,summary:"합성 현재 상태",score:60,passed:6,total:9,missing:3,risk_status:"REVIEW",unmet:[],reasons:[],
+      unmet_details:[{raw:"합성 부족 조건",label:"합성 부족 조건",detail:"조건 미충족",status:"FAIL",current_value:"6",required_value:"9"}]},
+    recent_trades:[]
+  });
+  const current=row("PULLBACK","현재 우선 눌림목",1,"INSUFFICIENT","조건 대기",0);
+  const best=row("BREAKOUT","과거 비교 돌파",2,"WEAK","관망",35);
+  const result={version:"fixture",code:config.code,market:config.market,period:{start:config.startDate,end:config.endDate},as_of_date:config.endDate,market_regime:"RANGE",
+    recommendation:{strategy:current.strategy,strategy_easy_name:current.guide.easy_name,strategy_label:current.label,
+      action:"WAIT",action_label:"관망",headline:"현재 조건 대기",reason:"현재 조건 부족",strategy_description:"긴 전략 설명은 기본 화면에 노출하지 않습니다.",
+      strategy_when_to_use:"조건 확인 후",historical_best_strategy:best.strategy,historical_best_easy_name:best.guide.easy_name,
+      change_conditions:[],change_condition_details:[],user_action:{user_task:"다음 확정 일봉 확인",title:"재확인",detail:"합성 사용자 조치"},recheck_label:"다음 분석",guardrail:"가상 검증 · 실제 주문 없음"},
+    strategies:[current,best],methodology:{entry:"다음 거래일 시가"},data_window:{requested_start:config.startDate,requested_end:config.endDate,first_stock_date:"2023-10-23",last_stock_date:config.endDate,stock_rows:700,index_rows:700},
+    warnings:["합성 자료 범위 주의"]};
+  const signature=[config.market,config.code,config.startDate,config.endDate,config.initialCapital,config.maxHoldingDays,config.roundTripCostPct].join("|");
+  await page.evaluate(({config,result,signature})=>{
+    sessionStorage.setItem("stockscope-multi-strategy-result:"+signature,JSON.stringify({version:1,signature,config,result,completedAt:Date.now()}));
+    sessionStorage.setItem("stockscope-multi-strategy-latest:"+config.market+":"+config.code,signature);
+  },{config,result,signature});
+  await page.getByRole("button",{name:"종목 과거 성과",exact:true}).click();
+  const history=page.getByRole("region",{name:"과거 비교 핵심 성과"});
+  const decision=page.locator(".strategy-selector-hero");
+  await expect(history).toContainText("과거 비교 돌파");
+  await expect(history).toContainText("35건");
+  await expect(history).toContainText("42.86%");
+  await expect(history).toContainText("-0.57%");
+  await expect(history).toContainText("-21.18%");
+  await expect(history).not.toContainText("-0.91%");
+  await expect(decision.locator(".strategy-selector-main")).toContainText("현재 우선 눌림목");
+  await expect(decision.locator(".strategy-selector-decision")).toContainText("관망");
+  await expect(page.locator(".backtest-warning")).toContainText("합성 자료 범위 주의");
+  await expect(decision.getByText("긴 전략 설명은 기본 화면에 노출하지 않습니다.",{exact:true})).not.toBeVisible();
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1920,1440,1280,1024,768,390]){
+      await page.setViewportSize({width,height:900});
+      for(const target of [history,decision])
+        expect(await target.evaluate(el=>el.scrollWidth-el.clientWidth),theme+" "+width).toBeLessThanOrEqual(2);
+      expect(await history.evaluate((el)=>el.getBoundingClientRect().bottom<=document.querySelector(".strategy-selector-hero").getBoundingClientRect().top+1)).toBe(true);
+      const grid=await history.evaluate(el=>{
+        const cs=getComputedStyle(el),available=el.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight);
+        const grid=el.querySelector(".backtest-result-context-grid");
+        return {available,columns:getComputedStyle(grid).gridTemplateColumns.split(" ").length};
+      });
+      expect(grid.columns,theme+" "+width+" actual history width "+grid.available).toBe(grid.available>=680?4:grid.available<=245?1:2);
+      await history.scrollIntoViewIfNeeded();
+      await page.screenshot({path:test.info().outputPath("ux-r04-backtest-"+theme+"-"+width+".png"),animations:"disabled"});
+    }
+  }
+  await decision.getByText("전략 설명 보기",{exact:true}).click();
+  await expect(decision.getByText("긴 전략 설명은 기본 화면에 노출하지 않습니다.",{exact:true})).toBeVisible();
+  await page.getByRole("button",{name:"설정",exact:true}).click();
+  await page.getByLabel("종료일",{exact:true}).fill("2026-10-21");
+  await page.getByRole("button",{name:"결과",exact:true}).click();
+  await expect(page.getByText("입력 조건이 변경되었습니다. 아래는 이전 조건으로 완료된 결과입니다.",{exact:true})).toBeVisible();
+  await expect(history).toContainText("-0.57%");
+  // Restore a completed result with no server-selected historical winner.
+  // Current rank must never substitute for an absent historical winner.
+  await page.evaluate(({signature})=>{
+    const key="stockscope-multi-strategy-result:"+signature;
+    const entry=JSON.parse(sessionStorage.getItem(key));
+    entry.result.recommendation.historical_best_strategy=null;
+    entry.result.recommendation.historical_best_easy_name=null;
+    sessionStorage.setItem(key,JSON.stringify(entry));
+  },{signature});
+  await page.reload();
+  await expect(history).toContainText("과거 비교 1위 미확인");
+  await expect(history.locator(".backtest-result-context-grid")).toHaveCount(0);
+  await expect(decision.locator(".strategy-selector-main")).toContainText("현재 우선 눌림목");
+  await history.scrollIntoViewIfNeeded();
+  await page.screenshot({path:test.info().outputPath("ux-r04-history-no-winner-mobile.png"),animations:"disabled"});
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
+
+test("UX-R04 actual analysis preserves independent chart, risk, scenario and source return",async({page})=>{
+  const {calls,violations}=await setup(page);
+  let analysisReads=0, rejectRerun=false;
+  const analysisQueries=[];
+  const context={code:"145720",market:"KOSPI",data_date:nextDate,real_trading:false,stock:{code:"145720",name:"가상 이전 후보",close:12000,change_rate:1.25},
+    company:{corp_name:"가상 이전 후보"},disclosures:{count:0,rows:[]},sources:{}};
+  const signal=(key,label,status)=>({key,label,status,value:"확인",action_hint:"합성 설명 "+label,detail:"합성 상세 "+label});
+  const signals=[signal("p1","긍정 조건 1","POSITIVE"),signal("p2","긍정 조건 2","POSITIVE"),signal("p3","긍정 조건 3","POSITIVE"),signal("n1","중요 위험 조건","NEGATIVE"),signal("n2","추가 주의 조건","CAUTION")];
+  const analysis={code:context.code,market:context.market,data_date:nextDate,history_points:60,real_trading:false,
+    data_freshness:{analysis_basis:"CONFIRMED_EOD",price_source:"KRX_EOD",eod_date:nextDate,eod_close:12000,reference:null},
+    risk_gate:{active:true,decision:"BLOCK",reasons:["중요 위험 조건"],message:"합성 차단"},risk_analysis:{basis:"CONFIRMED_EOD",selected_plan:null},
+    strategies:[],top_strategy:null,best_regular_strategy:null,position_context:{label:"신규 진입"},
+    technical:{ma20_slope_pct:0.8,rsi14:53,volume_ratio_20:1.1,atr_pct:3.1,ma5:12000,ma20:11800,ma60:11500,ma120:11000,support:11500,resistance:13000},
+    relative_strength:{available:false},sector_relative_strength:{available:false},fundamental:{available:false},
+    analysis_summary:{verdict_code:"WAIT",verdict_label:"관망",risk_level:"높음",perspective:"신규 진입",summary:"합성 판단",
+      top_strategy:{strategy:null,score:null},priority_signals:signals.slice(0,3),other_signals:signals.slice(3),key_reasons:["합성 근거"],change_conditions:["위험 해소"],navigation:[],
+      entry_timing:{relevant:false,style_context:{}},
+      action_plan:{label:"진입 보류",headline:"위험 확인 필요",summary:"합성 장문 판단",decision_scenarios:[],price_levels:[],do_now:[],avoid_now:[],conflict:{show:false,blockers:[]}}}};
+  await page.route("**/api/**",route=>{
+    const path=new URL(route.request().url()).pathname;
+    if(path==="/api/stocks/145720/context")return fulfill(route,context);
+    if(path==="/api/stocks/145720/strategy-analysis"){
+      analysisReads++;
+      const query=new URL(route.request().url()).searchParams;
+      analysisQueries.push({price:query.get("reference_price"),position:query.get("position_mode")});
+      if(rejectRerun)return fulfill(route,{detail:"합성 재분석 실패"},503);
+      if(query.get("reference_price")==="12300")return fulfill(route,{
+        ...analysis,
+        data_freshness:{...analysis.data_freshness,analysis_basis:"MANUAL_REFERENCE",price_source:"USER_INPUT"},
+        risk_analysis:{...analysis.risk_analysis,basis:"MANUAL_REFERENCE",selected_plan:{basis:"MANUAL_REFERENCE",reference_only:true,entry_price:12300,invalidation_price:11700,target1_price:12900,target2_price:13500}},
+      });
+      return fulfill(route,analysis);
+    }
+    if(new URL(page.url()).pathname==="/analysis" && route.request().method()==="GET" &&
+      !["/api/health","/api/providers/status","/api/holdings/stocks"].includes(path))
+      return fulfill(route,{detail:"합성 부가 자료 미확인"},503);
+    return route.fallback();
+  });
+  await page.locator(".scanner-selected-detail .scanner-ux5-primary-action").click();
+  await expect(page).toHaveURL(/\/analysis$/);
+  const origin=page.getByRole("region",{name:"선택 당시 Scanner 판단"});
+  await expect(origin).toContainText("2026.10.20");
+  await expect(page.locator(".stock-analysis-chart-stage")).toBeVisible();
+  const run=page.getByRole("button",{name:"전략 분석 실행",exact:true});
+  await expect(run).toBeVisible();
+  const scenario=page.getByRole("region",{name:"가상 분석 설정"});
+  await expect(scenario).toBeVisible();
+  await expect(scenario.locator("details.stock-reference-scenario")).not.toHaveAttribute("open","");
+  await expect(scenario.getByLabel("현재 참고가격",{exact:true})).not.toBeVisible();
+  await expect(page.locator(".stock-analysis-expert-details")).toHaveCount(0);
+  expect(await scenario.evaluate(el=>el.getBoundingClientRect().bottom<=document.querySelector(".stock-analysis-execution").getBoundingClientRect().top+1)).toBe(true);
+  expect(analysisReads).toBe(0);
+  await run.click();
+  const verdict=page.getByRole("region",{name:"전략 분석 요약"});
+  await expect(verdict).toContainText("진입 보류");
+  await expect(verdict).toContainText("위험 차단");
+  await expect(verdict).toContainText("2026.10.21");
+  await expect(page.locator(".stock-analysis-plan-section")).toContainText("가격 계획 미확인");
+  await expect(page.locator(".stock-analysis-plan-section")).toContainText("확정 종가 참고");
+  await expect(page.locator(".stock-analysis-evidence-columns")).toContainText("중요 위험 조건");
+  await expect(page.locator(".stock-analysis-evidence-columns")).not.toContainText("긍정 조건 3");
+  expect(analysisReads).toBe(1);
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1920,1440,1280,1024,768,390]){
+      await page.setViewportSize({width,height:900});
+      for(const target of [verdict,page.locator(".stock-analysis-plan-section"),page.locator(".stock-analysis-evidence-columns")])
+        expect(await target.evaluate(el=>el.scrollWidth-el.clientWidth),theme+" "+width).toBeLessThanOrEqual(2);
+      expect(await verdict.evaluate(el=>el.getBoundingClientRect().bottom<=document.querySelector(".stock-analysis-chart-stage").getBoundingClientRect().top+1)).toBe(true);
+      const planGrid=await page.locator(".stock-analysis-plan-section dl").evaluate(el=>{const w=el.closest(".stock-analysis-workspace"),cs=getComputedStyle(w);return {width:w.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),cols:getComputedStyle(el).gridTemplateColumns.split(" ").length};});
+      expect(planGrid.cols).toBe(planGrid.width>=680?4:planGrid.width<=245?1:2);
+      await verdict.scrollIntoViewIfNeeded();
+      await page.screenshot({path:test.info().outputPath("ux-r04-analysis-"+theme+"-"+width+".png"),animations:"disabled"});
+    }
+  }
+  await page.getByText("전체 판단 근거와 변경 조건 보기",{exact:true}).click();
+  await expect(page.locator(".stock-analysis-evidence-more")).toContainText("긍정 조건 3");
+  await scenario.locator(".stock-reference-scenario > summary").click();
+  await expect(page.locator(".stock-analysis-expert-details")).not.toHaveAttribute("open","");
+  const quick=scenario.locator(".primary-stepper-field .numeric-stepper-quick");
+  await expect(quick.getByRole("button",{name:"KRX 종가",exact:true})).toBeVisible();
+  for(const b of await quick.getByRole("button").all()){
+    expect(await b.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+    expect(await b.evaluate(el=>el.scrollHeight-el.clientHeight)).toBeLessThanOrEqual(2);
+  }
+  await quick.getByRole("button",{name:"KRX 종가",exact:true}).click();
+  await expect(scenario.getByLabel("현재 참고가격",{exact:true})).toHaveValue("12,000");
+  await scenario.getByLabel("현재 참고가격",{exact:true}).fill("12300");
+  await expect(verdict).toContainText("변경 입력 미반영");
+  expect(analysisReads).toBe(1);
+  rejectRerun=true;
+  await page.getByRole("button",{name:"변경값으로 다시 분석",exact:true}).click();
+  await expect(page.locator(".stock-analysis-execution")).toContainText("새 전략 분석을 완료하지 못했습니다.");
+  await expect(verdict).toContainText("변경 입력 미반영");
+  expect(analysisReads).toBe(2);
+  await scenario.scrollIntoViewIfNeeded();
+  await page.screenshot({path:test.info().outputPath("ux-r04-scenario-mobile-open.png"),animations:"disabled"});
+  rejectRerun=false;
+  await page.getByRole("button",{name:"변경값으로 다시 분석",exact:true}).click();
+  await expect(verdict).toContainText("가상 시나리오 진입 판단");
+  await expect(verdict).not.toContainText("변경 입력 미반영");
+  await expect(verdict).toContainText("2026.10.21");
+  const plan=page.locator(".stock-analysis-plan-section");
+  await expect(plan).toContainText("사용자 참고가격 기준");
+  await expect(plan).toContainText("공식 확정 EOD 가격 계획이 아닙니다.");
+  for(const value of ["12,300원","11,700원","12,900원","13,500원"])await expect(plan).toContainText(value);
+  await expect(origin).toContainText("2026.10.20");
+  expect(analysisReads).toBe(3);
+  expect(analysisQueries).toEqual([{price:null,position:"NOT_HELD"},{price:"12300",position:"NOT_HELD"},{price:"12300",position:"NOT_HELD"}]);
+  await scenario.locator(".stock-reference-scenario > summary").click();
+  await page.setViewportSize({width:1280,height:900});
+  await verdict.scrollIntoViewIfNeeded();
+  await page.screenshot({path:test.info().outputPath("ux-r04-manual-success-1280.png"),animations:"disabled"});
+  await page.getByRole("button",{name:"후보 목록으로 돌아가기"}).click();
+  await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toHaveAttribute("aria-pressed","true");
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
+
+test("UX-R05 tracking separates failed lookup, confirmed empty and observed prices",async({page})=>{
+  const {calls,violations}=await setup(page);
+  let mode="failed",release;
+  const tracked=[
+    {id:"r05-observed",ticker:"005930",name:"가상 추적 종목 장문 이름",market:"KOSPI",source:"MANUAL",has_manual_source:true,has_scanner_source:false,sources:["MANUAL"],recommendation_date:"2026-11-30",reference_price:"50000",status:"ACTIVE",performance:{market_date:"2026-12-03",latest_date:"2026-12-02",latest_close:"52500",price_status:"STALE",current_return_pct:"5",mfe_pct:"7.5",mae_pct:"-2",trading_days:2}},
+    {id:"r05-missing",ticker:"012345",name:"관측 미확인 종목",market:"KOSDAQ",source:"MANUAL",has_manual_source:true,has_scanner_source:false,sources:["MANUAL"],recommendation_date:"2026-12-01",reference_price:"10000",status:"ACTIVE",performance:null}
+  ];
+  await page.route("**/api/tracking/items",async route=>{
+    if(route.request().method()!=="GET")return route.fallback();
+    if(mode==="delayed")await new Promise(resolve=>{release=resolve;});
+    return mode==="failed"?fulfill(route,{detail:"합성 추적 목록 조회 실패"},503):fulfill(route,mode==="empty"?[]:tracked);
+  });
+  await page.goto("/simulation");
+  const list=page.locator(".tracking-list-always");
+  await expect(list.getByRole("alert")).toContainText("추적 목록 조회 실패");
+  await expect(list).toContainText("등록된 추적 종목 수를 확인할 수 없습니다.");
+  await expect(list).not.toContainText("아직 추적 중인 종목이 없습니다.");
+  await expect(page.locator(".tracking-summary strong")).toHaveText("—");
+  await expect(page.getByRole("button",{name:"최신 데이터 반영",exact:true})).toBeDisabled();
+  mode="delayed";
+  await list.getByRole("button",{name:"목록 다시 조회"}).click();
+  await expect(list.getByRole("status")).toHaveText("추적 목록 조회 중");
+  await expect.poll(()=>Boolean(release)).toBe(true);
+  mode="empty";release();
+  await expect(list).toContainText("아직 추적 중인 종목이 없습니다.");
+  await expect(page.locator(".tracking-summary strong")).toHaveText("0");
+  mode="records";
+  await page.reload();
+  const observed=list.locator("tbody tr").filter({hasText:"가상 추적 종목 장문 이름"}).first();
+  const missing=list.locator("tbody tr").filter({hasText:"관측 미확인 종목"}).first();
+  await expect(observed).toContainText("52,500원");
+  await expect(observed).toContainText("2026.12.02 · 지연");
+  await expect(observed).toContainText("+5.00%");
+  await expect(missing).toContainText("성과 미확인");
+  await expect(missing).not.toContainText("0D");
+  await missing.getByRole("button",{name:/관측 미확인 종목/}).click();
+  await expect(list.locator(".tracking-detail")).toContainText("관측 자료를 확인하지 못했습니다.");
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1920,1440,1280,1024,768,390]){
+      await page.setViewportSize({width,height:900});
+      expect(await list.evaluate(el=>el.scrollWidth-el.clientWidth),theme+" "+width).toBeLessThanOrEqual(2);
+      const region=list.locator(".tracking-table-wrap");
+      const compact=await list.evaluate(el=>el.clientWidth<=1100);
+      if(compact){
+        expect(await region.evaluate(el=>el.scrollWidth-el.clientWidth),theme+" "+width+" compact table").toBeLessThanOrEqual(2);
+        for(const cell of [observed.locator("td").nth(4),observed.locator("td").nth(5),list.locator(".tracking-detail dd").first()]){
+          await expect(cell).toBeVisible();
+          expect(await cell.evaluate(el=>{const b=el.getBoundingClientRect(),p=el.closest(".tracking-table-wrap").getBoundingClientRect();return b.left>=p.left-1&&b.right<=p.right+1;})).toBe(true);
+        }
+        await expect(list.locator(".tracking-compact-actions").getByRole("button",{name:"추적 종료"})).toBeVisible();
+      }
+      await list.scrollIntoViewIfNeeded();
+      await page.screenshot({path:test.info().outputPath("ux-r05-tracking-"+theme+"-"+width+".png"),animations:"disabled"});
+    }
+  }
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
+
+test("UX-R05 Holdings saved rows are keyboard selectable without writes",async({page})=>{
+  const {calls,violations}=await setup(page);
+  const stock=(id,ticker,name,held)=>({stock_id:id,ticker,name,market:"KOSPI",watch_enabled:true,is_held:held,positions:held?[{position_id:"synthetic-position",quantity:"10",average_price:"12000",account_kind:"MANUAL",provider:"MANUAL",status:"OPEN"}]:[],current_analysis:null,decision_context:null});
+  await page.route("**/api/holdings/stocks",route=>fulfill(route,[stock("r05-watch","000001","가상 관심 종목",false),stock("r05-held","000002","가상 실제 보유 종목",true)]));
+  await page.route("**/api/holdings/stocks/**",route=>route.request().method()==="GET"?fulfill(route,{detail:"합성 상세 조회 미확인"},503):route.fallback());
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목 관리",exact:true}).click();
+  const list=page.getByRole("region",{name:"내 종목 목록 표"});
+  const watch=list.getByRole("button",{name:/가상 관심 종목/});
+  const held=list.getByRole("button",{name:/가상 실제 보유 종목/});
+  await expect(watch).toBeVisible();
+  await held.focus();
+  await expect(held).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(held).toHaveAttribute("aria-pressed","true");
+  await watch.focus();
+  await page.keyboard.press("Space");
+  await expect(watch).toHaveAttribute("aria-pressed","true");
+  await expect(held).toHaveAttribute("aria-pressed","false");
+  const detail=page.locator(".holdings-detail-pane");
+  await expect(detail.getByRole("alert")).toContainText("선택 종목 상세 조회 실패");
+  await expect(detail).toContainText("보유 손익·분석·적용 계획을 확인할 수 없습니다.");
+  await expect(page.locator(".holdings-timeline-pane")).toContainText("변화 기록을 확인할 수 없습니다.");
+  await detail.getByRole("button",{name:"상세 다시 조회"}).click();
+  await expect(detail.getByRole("alert")).toContainText("선택 종목 상세 조회 실패");
+  await page.getByRole("tablist",{name:"종목 구분",exact:true}).getByRole("button",{name:"보유 1",exact:true}).click();
+  await expect(held).toBeVisible();
+  await expect(watch).toHaveCount(0);
+  await expect(list).toContainText("10주");
+  await expect(list).toContainText("12,000원");
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
+
+test("UX-R05 Holdings separates actual recorded quantities, valuation and applied plan",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  const pos={position_id:"r05-position",account_id:"r05-account",account_name:"합성 수동 계좌",account_kind:"MANUAL",provider:"MANUAL",status:"OPEN",quantity:"10",average_price:"12000",cost_basis:"120000"};
+  const stock={stock_id:"r05-complete",ticker:"000001",market:"KOSPI",name:"가상 보유 상세 종목",watch_enabled:true,is_held:true,positions:[pos],current_analysis:{market_date:"2026-11-30",revision_id:"r05-revision",revision_no:1,strategy_key:"BREAKOUT",action_state:"WATCH",risk_state:"REVIEW",reference_price:"13000",stop_price:"11800",target1_price:"14500",target2_price:"15500",horizon_context:null},decision_context:null};
+  const valuation={available:true,market_date:"2026-12-02",price:"12500",source:"CONFIRMED_EOD",message:null};
+  const pnl={...pos,market_value:"125000",unrealized_pnl:"5000",unrealized_return_pct:"4.1667",confirmed_realized_pnl:null,tracked_pnl:null,recorded_sell_count:0,calculable_sell_count:0,calculation_status:"VALUATION_ONLY",calculation_message:"합성 평가 · 실현손익 미확인",warnings:[]};
+  const plan={position_id:pos.position_id,plan_id:"r05-plan",status:"ACTIVE",version:1,applied_at:"2026-11-30T15:30:00+09:00",reference_price:"12000",stop_price:"11000",target1_price:"13500",target2_price:"15000",horizon_context:null};
+  const mgmt={position_id:pos.position_id,account_id:pos.account_id,account_name:pos.account_name,provider:pos.provider,management_state:"WITHIN_PLAN",active_plan:plan,distances:{stop:{amount:"1500",pct:"12"},target1:{amount:"1000",pct:"8"},target2:{amount:"2500",pct:"20"}},proposal:{state:"NEW_REVISION",can_apply:false,reason:"합성 제안 · 적용 불가",analysis_revision_id:stock.current_analysis.revision_id,stop_price:"11800",target1_price:"14500",target2_price:"15500"}};
+  const performance={stock_id:stock.stock_id,market:stock.market,ticker:stock.ticker,valuation,positions:[pnl],aggregate:{available:true,mode:"SINGLE",position_count:1,potential_overlap:false},calculation_status:"VALUATION_ONLY",warnings:[]};
+  const management={stock_id:stock.stock_id,market:stock.market,ticker:stock.ticker,valuation,positions:[mgmt]};
+  const status=(status)=>({status,reason_code:null});
+  const source_status={ledger:status("VALID"),analysis:status("AVAILABLE"),performance:status("AVAILABLE"),management:status("AVAILABLE"),decision:status("AVAILABLE"),recovery:status("AVAILABLE"),watch:status("UNAVAILABLE")};
+  let mode="complete";
+  const broker={...pos,position_id:"r05-broker",account_id:"r05-broker-account",account_name:"합성 연동 계좌",account_kind:"BROKER",provider:"KIS",quantity:"5",average_price:"12500",cost_basis:"62500"};
+  const brokerPnl={...pnl,...broker,market_value:"62500",unrealized_pnl:"0",unrealized_return_pct:"0"};
+  const brokerMgmt={...mgmt,position_id:broker.position_id,account_id:broker.account_id,account_name:broker.account_name,provider:broker.provider,active_plan:null,management_state:"NO_ACTIVE_PLAN"};
+  const writes=[];
+  await page.route("**/api/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(req.method()!=="GET"){writes.push(path);return fulfill(route,{detail:"blocked"},405);}
+    const overlap=mode==="overlap";
+    const selectedStock=overlap?{...stock,positions:[pos,broker]}:stock;
+    if(path==="/api/holdings/stocks")return fulfill(route,[selectedStock]);
+    if(path==="/api/holdings/stocks/"+stock.stock_id+"/workspace-context"){
+      const missing=mode==="missing";
+      return fulfill(route,{context_version:"HOLDINGS_WORKSPACE_CONTEXT_V1",checked_at:"2026-12-02T16:00:00+09:00",stock:selectedStock,context_identity:{stock_id:stock.stock_id,market:stock.market,ticker:stock.ticker,market_confirmed_date:valuation.market_date},source_status:missing?{...source_status,performance:status("UNAVAILABLE"),management:status("UNAVAILABLE")}:source_status,current_state:{held:true,analysis_status:"VALID",analysis_current_use_allowed:true,valuation,attention_required:false,review_conditions:[]},data_contract:{resources:{analysis_result:{status:"VALID"},ledger:{status:"VALID",open_position_count:1}},actions:[]},performance:missing?null:overlap?{...performance,positions:[pnl,brokerPnl],aggregate:{available:false,mode:"POTENTIAL_OVERLAP",position_count:2,potential_overlap:true}}:performance,management:missing?null:overlap?{...management,positions:[mgmt,brokerMgmt]}:management,positions:[{position:pos,performance:missing?null:pnl,management:missing?null:mgmt,decision:null,recovery:null,recovery_status:status("AVAILABLE"),watch:null,review_conditions:[]},...(overlap?[{position:broker,performance:brokerPnl,management:brokerMgmt,decision:null,recovery:null,recovery_status:status("AVAILABLE"),watch:null,review_conditions:[]}]:[])]});
+    }
+    if(path==="/api/holdings/stocks/"+stock.stock_id+"/timeline")return fulfill(route,[]);
+    if(path.startsWith("/api/holdings/") || path.startsWith("/api/stocks/") || path.includes("/data-contract") || path.includes("/market-session") || path.includes("/quote") || path.startsWith("/api/watch/"))return fulfill(route,{detail:"합성 보조 데이터 미확인"},503);
+    return route.fallback();
+  });
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목 관리",exact:true}).click();
+  const detail=page.locator(".holdings-detail-pane");
+  const pnlBlock=detail.locator(".holdings-pnl-block");
+  const managementBlock=detail.locator(".holdings-management-block");
+  await expect(detail.locator(".holdings-position-quickbar")).toContainText("10주");
+  await expect(detail.locator(".holdings-position-quickbar")).toContainText("12,000원");
+  await expect(pnlBlock).toContainText("2026.12.02 확정 종가 기준");
+  await expect(pnlBlock).toContainText("+5,000원");
+  await expect(pnlBlock).toContainText("+4.17%");
+  await expect(pnlBlock).toContainText("미확인");
+  await expect(managementBlock.locator(".holdings-management-plan-grid")).toContainText("11,000원");
+  await expect(managementBlock.locator(".holdings-management-plan-grid")).not.toContainText("11,800원");
+  await expect(managementBlock.locator(".holdings-management-proposal")).toContainText("11,800원");
+  await expect(managementBlock.locator(".holdings-management-proposal")).toContainText("현재 적용할 수 없는 제안입니다.");
+  const disclosure=detail.locator(".holdings-analysis-disclosure");
+  await expect(disclosure).not.toHaveAttribute("open","");
+  await disclosure.locator("summary").click();
+  await expect(disclosure).toContainText("기존 보유분의 매도 판단이나 적용 중인 관리 기준을 변경하지 않습니다.");
+  await disclosure.locator("summary").click();
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1920,1440,1280,1024,768,390]){
+      await page.setViewportSize({width,height:900});
+      for(const [key,target] of [["pnl",pnlBlock],["plan",managementBlock]]){
+        expect(await target.evaluate(el=>el.scrollWidth-el.clientWidth),theme+" "+width+" "+key).toBeLessThanOrEqual(2);
+        await target.scrollIntoViewIfNeeded();
+        await page.screenshot({path:test.info().outputPath("ux-r05-holdings-"+key+"-"+theme+"-"+width+".png"),animations:"disabled"});
+      }
+    }
+  }
+  mode="overlap";
+  await page.reload();
+  await expect(detail.locator(".holdings-position-quickbar")).toContainText("기록 수량 합");
+  await expect(detail.locator(".holdings-position-quickbar")).toContainText("15주");
+  await expect(detail.locator(".holdings-position-quickbar")).toContainText("실제 잔고 합계 미검증");
+  await expect(pnlBlock).toContainText("수동 보유와 증권사 보유가 함께 있어 종목 합계를 실제 자산 합계로 단정하지 않습니다.");
+  await expect(pnlBlock.locator("tbody tr")).toHaveCount(2);
+  await expect(pnlBlock.locator(".holdings-pnl-focus")).toHaveCount(0);
+  const accounts=pnlBlock.getByRole("region",{name:"계좌별 평가손익"});
+  expect(await accounts.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+  for(const cell of await accounts.locator("tbody td").all()){
+    expect(await cell.evaluate(el=>{const b=el.getBoundingClientRect(),p=el.closest(".holdings-pnl-position-table-wrap").getBoundingClientRect();return b.left>=p.left-1&&b.right<=p.right+1;})).toBe(true);
+  }
+  await expect(accounts.locator("tbody td[data-label='범위']")).toHaveCount(2);
+  await pnlBlock.scrollIntoViewIfNeeded();
+  await page.screenshot({path:test.info().outputPath("ux-r05-holdings-overlap-390.png"),animations:"disabled"});
+  mode="missing";
+  await page.reload();
+  await expect(detail).toContainText("보유 손익 미확인");
+  await expect(detail).toContainText("적용 계획 미확인");
+  await expect(pnlBlock).toHaveCount(0);
+  await expect(managementBlock).toHaveCount(0);
+  await expect(detail.locator(".holdings-position-quickbar")).toContainText("10주");
+  expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
+  expect(writes).toEqual([]);
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
+
+test("UX-R06 saved research and calendar plans precede creation and never imply approval",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  const base="/api/simulation/strategy-governance",writes=[];
+  const keys=["pullback","breakout","trend_following"];
+  const scanner_baseline={scanner_version:"test",baseline_id:"r06-baseline",production_fingerprint:"test",production_policy_fingerprint:"test"};
+  const policy={policy_id:"r06-policy",policy_hash:"r06-policy-hash",policy_source:"ACTIVE_SELECTION_POLICY",fallback_used:false,rollback_available:true,operating_strategies:keys.map(strategy_key=>({strategy_key})),scanner_baseline};
+  const criteria={development_start:"2025-01-02",development_end:"2026-06-30",holdout_start:"2026-07-01",holdout_end:"2026-12-31",minimum_delta_pp:0.5,maximum_drawdown_pct:15,minimum_signal_days:20,walk_forward_folds:2};
+  const research={id:"r06-research",hypothesis:"검증용 연구: 후보 전략을 제외한 집합의 독립 검증 근거 비교",manifest_hash:"r06-manifest-hash",registered_at:"2026-06-30",status:"REGISTERED",evaluation_status:"NOT_RUN",baseline_strategy_keys:keys,candidate_keys:keys.slice(0,2),removed_keys:keys.slice(2),criteria,production_change_allowed:false};
+  let mode="ready",planReads=0,researchReads=0;
+  const calendar={common_session_count:150,unresolved:{},conflicts:[]};
+  const plan=()=>({status:mode==="changed"?"BASELINE_CHANGED":mode==="conflict"?"CALENDAR_UNRESOLVED":"CALENDAR_PLAN_READY_EVIDENCE_REQUIRED",manifest_id:research.id,manifest_hash:research.manifest_hash,plan_hash:"r06-plan-hash",as_of_eod:"2026-12-04",baseline_matches:mode!=="changed",development_status:mode==="conflict"?"CALENDAR_UNRESOLVED":"CALENDAR_SPLIT_READY",development_test_signal_capacity:mode==="ready"?60:undefined,minimum_signal_days:20,development_calendar:mode==="conflict"?{...calendar,conflicts:["2026-04-01"],unresolved:{KOSPI:["2026-04-02"]}}:calendar,folds:mode==="ready"?[1,2].map(fold=>({fold,status:"CALENDAR_SPLIT_READY",train:{start:"2025-01-02",end:"2025-12-01",signal_capacity:100},test:{start:"2026-01-02",end:"2026-03-31",signal_capacity:30},purged_before_test:["2025-12-02"]})):[],holdout:{start:criteria.holdout_start,end:criteria.holdout_end,status:"AWAITING_FUTURE_PERIOD",window:null,calendar},actual_eligible_signal_days:null,performance:null,comparison_status:"NOT_RUN",production_change_allowed:false});
+  await page.route("**"+base+"/**",route=>{
+    const req=route.request(),path=new URL(req.url()).pathname;
+    if(req.method()!=="GET"){writes.push(path);return fulfill(route,{detail:"blocked"},405);}
+    if(path===base+"/overview")return fulfill(route,{registry:{operating_count:2,candidate_count:1,on_hold_count:1,demoted_count:0},evidence:{artifact_count:4,current_count:3,stale_or_missing_count:1},proposal:{latest_id:"proposal",gate_state:"REVIEW",verification_status:"CURRENT"},approval:{production_approval_available:false,blocked_reason:"Q7_APPROVAL_PROTOCOL_UNAPPROVED"},production_policy:policy,scanner_baseline});
+    if(path===base+"/research-manifests"){researchReads++;return fulfill(route,[research]);}
+    if(path===base+"/research-manifests/"+research.id+"/walk-forward"){planReads++;return fulfill(route,plan());}
+    return route.fallback();
+  });
+  await page.route("**/api/tracking/items",route=>fulfill(route,[]));
+  await page.route("**/api/simulation/validation-periods/preview?**",route=>fulfill(route,{detail:"테스트에서 기간 조회 생략"},503));
+  await page.route("**/api/simulation/horizon-policy",route=>fulfill(route,{options:[]}));
+  await page.goto("/simulation");
+  await page.getByRole("tab",{name:"전략 성과 검증",exact:true}).click();
+  const ops=page.getByRole("region",{name:"전략 운영",exact:true});
+  await expect(ops.getByText("운영 변경 잠금",{exact:true})).toBeVisible();
+  await expect(ops).toContainText("실제 사용 정책 전략 3개");
+  const researchPanel=ops.locator(".sim-research-panel");
+  await researchPanel.locator("summary").first().click();
+  await expect(researchPanel.getByRole("heading",{name:"등록된 연구 (1건)"})).toBeVisible();
+  const record=researchPanel.locator(".sim-research-record");
+  const create=researchPanel.locator(".sim-research-create");
+  await expect(create).not.toHaveAttribute("open","");
+  await record.locator("summary").first().click();
+  const wf=record.getByRole("region",{name:"Walk-forward 검증 구간"});
+  expect(planReads).toBe(0);
+  await wf.getByRole("button",{name:"검증 구간 확인"}).click();
+  await expect(wf.getByRole("status")).toContainText("실제 성과 비교 미실행 · 운영 변경 불가");
+  await expect(wf).toContainText("별도 격리 평가에서 성과 근거를 검증하세요.");
+  const table=wf.getByRole("region",{name:"순차 검증 구간 표"});
+  await expect(table.locator("tbody tr")).toHaveCount(2);
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1920,1440,1280,1024,768,390]){
+      await page.setViewportSize({width,height:900});
+      for(const [key,target] of [["operations",ops],["walk-forward",wf],["fold-table",table]]){
+        const layout=await target.evaluate(el=>({overflow:el.scrollWidth-el.clientWidth,client:el.clientWidth,scroll:el.scrollWidth,offenders:[...el.querySelectorAll("table,tbody tr,tbody td,tbody th")].filter(n=>n.getBoundingClientRect().right>el.getBoundingClientRect().right+2).map(n=>n.tagName+":"+n.className).slice(0,10)}));
+        expect(layout.overflow,key+" "+theme+" "+width+" "+JSON.stringify(layout)).toBeLessThanOrEqual(2);
+      }
+      for(const cell of await table.locator("tbody tr > :is(th,td)").all()){
+        expect(await cell.evaluate(el=>{const b=el.getBoundingClientRect(),p=el.closest(".sim-breakdown-scroll").getBoundingClientRect();return b.left>=p.left-1&&b.right<=p.right+1;})).toBe(true);
+      }
+      // An expanded operations panel is taller than the viewport. Anchoring
+      // its entire region would capture the middle rather than the verdict.
+      for(const [key,target] of [["operations",ops.locator(".sim-strategy-ops-head")],["folds",table]]){
+        await target.evaluate(el=>{
+          const previous=el.style.scrollMarginTop;
+          const header=document.querySelector(".topbar")?.getBoundingClientRect().bottom??0;
+          el.style.scrollMarginTop=Math.max(0,header+12)+"px";
+          el.scrollIntoView({block:"start",inline:"nearest",behavior:"instant"});
+          el.style.scrollMarginTop=previous;
+        });
+        await expect.poll(()=>target.evaluate(el=>{
+          const top=el.getBoundingClientRect().top,header=document.querySelector(".topbar")?.getBoundingClientRect().bottom??0;
+          return top>=header-2&&top<innerHeight-40;
+        }),{message:key+" screenshot anchor "+theme+" "+width}).toBe(true);
+        await page.screenshot({path:test.info().outputPath("ux-r06-"+key+"-"+theme+"-"+width+".png"),animations:"disabled"});
+      }
+    }
+  }
+  mode="conflict";
+  await wf.getByRole("button",{name:"검증 구간 확인"}).click();
+  await expect(wf.getByRole("status")).toContainText("미확인·충돌 거래일을 먼저 확인하세요.");
+  await expect(table).toHaveCount(0);
+  await wf.getByText("미확인·충돌 날짜 보기",{exact:true}).first().click();
+  await expect(wf.getByText("충돌: 2026-04-01")).toBeVisible();
+  await wf.getByText("충돌: 2026-04-01").scrollIntoViewIfNeeded();
+  await page.screenshot({path:test.info().outputPath("ux-r06-calendar-conflict-390.png"),animations:"disabled"});
+  mode="changed";
+  await wf.getByRole("button",{name:"검증 구간 확인"}).click();
+  await expect(wf.getByRole("status")).toContainText("등록 당시 기준선과 현재 정책이 다릅니다.");
+  await expect(wf.getByRole("status")).toContainText("운영 변경 불가");
+  await expect(table).toHaveCount(0);
+  expect(planReads).toBe(3);
+  expect(researchReads).toBe(1);
+  expect(writes).toEqual([]);
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+  expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
+});
+
+
+test("UX-R06 status distinguishes unavailable backend, missing configuration and mismatched market dates",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  let health=false,configured=false;
+  await page.route("**/api/health",route=>health?fulfill(route,{status:"ok"}):fulfill(route,{detail:"테스트 연결 실패"},503));
+  await page.route("**/api/providers/status",route=>health?fulfill(route,{krx:{configured,role:"market"},dart:{configured:true,role:"disclosure"},naver_news:{configured:true,provider_kind:"mock",role:"news"},kis:{enabled:false,role:"broker"},real_trading:false}):fulfill(route,{detail:"설정 미확인"},503));
+  const breadth={total:100,up:30,down:60,flat:10,up_ratio:.3,avg_abs_change_rate:2};
+  await page.route("**/api/market/dashboard",route=>fulfill(route,{
+    real_trading:false,data_date:"2026-12-03",requested_date:"2026-12-04",fallback_used:true,
+    data_freshness:{status:"FALLBACK",message:"시장 기준일 불일치",requested_date:"2026-12-04",data_date:"2026-12-03",kospi_data_date:"2026-12-04",kosdaq_data_date:"2026-12-03",aggregate_available:false},
+    market_sessions:{KOSPI:{index_date:"2026-12-04",stock_date:"2026-12-04",status:"READY",fallback_used:false,breadth,source:"KRX"},KOSDAQ:{index_date:"2026-12-03",stock_date:"2026-12-03",status:"READY",fallback_used:true,breadth,source:"KRX"}},
+    market:{regime:"미확인",volatility_proxy:"미확인",breadth},indices:{kospi:{close:2500,change_rate:1,date:"2026-12-04"},kosdaq:{close:800,change_rate:-1,date:"2026-12-03"}},history:{kospi:[{close:2500}],kosdaq:[{close:800}]},strong_groups:[],top_turnover:[],summary:"검증용 시장 자료",sources:{}
+  }));
+  await page.route("**/api/market/history?**",route=>fulfill(route,{kospi:[{close:2500}],kosdaq:[{close:800}]}));
+  await page.route("**/api/macro/reference-diagnostic**",route=>fulfill(route,{reference_diagnostic:{horizons:[],source:{current_observation_date:null}}}));
+  await page.reload();
+  const trigger=page.locator(".data-status-trigger");
+  await expect(trigger).toContainText("백엔드 상태 확인 필요");
+  await trigger.click();
+  const dialog=page.getByRole("dialog",{name:"데이터 상태",exact:true});
+  const next=dialog.locator(".data-status-next");
+  await expect(next).toContainText("서버 실행 상태를 확인한 뒤 다시 조회하세요.");
+  await expect(dialog).toContainText("기업·공시 정보의 설정을 확인하지 못했습니다.");
+  await expect(dialog).not.toContainText("기업·공시 정보만 제한됩니다.");
+  await expect(dialog.getByRole("region",{name:"기능별 데이터 설정"}).getByText("확인되지 않음",{exact:true})).toHaveCount(4);
+  health=true;
+  await next.getByRole("button",{name:"설정 상태 다시 확인"}).click();
+  await expect(next).toContainText("신규 수집에는 KRX 설정이 필요합니다.");
+  await expect(dialog).toContainText("KRX 키가 없어도 저장된 확정 일봉이 있으면");
+  await dialog.getByRole("button",{name:"시장 현황에서 기준일 확인"}).click();
+  await expect(page.getByRole("region",{name:"시장 현황",exact:true})).toBeVisible();
+  await trigger.click();
+  await expect(dialog.getByRole("region",{name:"마지막 조회 시장 자료"})).toContainText("2026-12-04");
+  await expect(dialog.getByRole("region",{name:"마지막 조회 시장 자료"})).toContainText("2026-12-03");
+  await expect(dialog).toContainText("시장 기준일 불일치 · 동일 날짜의 자료로 간주하지 않습니다.");
+  configured=true;
+  await next.getByRole("button",{name:"설정 상태 다시 확인"}).click();
+  await expect(next).toContainText("시장별 기준일이 일치하는지 시장 현황에서 확인하세요.");
+  await expect(dialog.getByText("설정됨 · 연결 확인 전",{exact:true})).toHaveCount(3);
+  await dialog.getByText("연결 오류 및 DB 복구 안내",{exact:true}).click();
+  await expect(dialog.getByText("tools/data/restore_recovery.py --check",{exact:false})).toBeVisible();
+  await expect(dialog).toContainText("운영 DB에 자동 덮어쓰거나 중단 표시를 임의로 삭제하지 않습니다.");
+  await dialog.getByText("연결 오류 및 DB 복구 안내",{exact:true}).click();
+  await page.keyboard.press("Escape");
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1920,1440,1280,1024,768,390]){
+      await page.setViewportSize({width,height:900});
+      await trigger.click();
+      await expect(next).toBeVisible();
+      expect(await dialog.evaluate(el=>el.scrollWidth-el.clientWidth),theme+" "+width).toBeLessThanOrEqual(2);
+      await page.screenshot({path:test.info().outputPath("ux-r06-status-"+theme+"-"+width+".png"),animations:"disabled"});
+      await page.keyboard.press("Escape");
+      await expect(trigger).toBeFocused();
+    }
+  }
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+  expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
+});
+
+
+test("UX-R06 saved data task separates running progress and unavailable status without restarting",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  const id="r06-status-task";
+  let available=true,reads=0,current=25;
+  await page.route("**/api/backtest/jobs/"+id,route=>{
+    reads++;
+    return available?fulfill(route,{job_id:id,status:"running",stage:"collecting",progress:{message:"검증용 시장 자료 준비",current,total:100,percent:current},updated_at:"2026-12-04T15:40:00+09:00"}):fulfill(route,{detail:"작업 상태 조회 실패"},503);
+  });
+  // This task test intentionally has no available market overview. Never return
+  // the generic success stub as MarketDashboard or MacroReference data.
+  await page.route("**/api/market/dashboard",route=>fulfill(route,{detail:"검증용 시장 조회 불가"},503));
+  await page.route("**/api/market/history?**",route=>fulfill(route,{detail:"검증용 시장 이력 조회 불가"},503));
+  await page.route("**/api/macro/reference-diagnostic**",route=>fulfill(route,{detail:"검증용 거시 자료 조회 불가"},503));
+  await page.getByRole("button",{name:"시장 현황",exact:true}).click();
+  await expect(page.getByRole("region",{name:"시장 현황",exact:true})).toBeVisible();
+  await page.evaluate(id=>{
+    sessionStorage.setItem("stockscope-active-data-task",JSON.stringify({kind:"scanner",jobId:id,scope:"ALL",allowLargeSync:true,status:"running",stage:"collecting",message:"작업 조회 중",current:null,total:null,percent:null,updatedAt:null,startedAt:Date.now()}));
+    window.dispatchEvent(new CustomEvent("stockscope:data-task"));
+  },id);
+  const trigger=page.locator(".data-status-trigger");
+  await trigger.click();
+  const dialog=page.getByRole("dialog",{name:"데이터 상태",exact:true});
+  const task=dialog.getByRole("region",{name:"저장된 데이터 작업"});
+  await expect(task).toContainText("시장 데이터 준비 중");
+  await expect(task).toContainText("25 / 100");
+  await expect(task.getByRole("button",{name:"진행 보기"})).toBeVisible();
+  current=60;
+  await expect(task).toContainText("60 / 100");
+  available=false;
+  await expect(task).toContainText("상태 확인 필요");
+  await expect(task).toContainText("마지막 확인 수치 · 60 / 100");
+  await expect(task).not.toContainText("25 / 100");
+  await expect(task).toContainText("작업이 종료됐다고 판단하지 않습니다.");
+  await expect(task.getByRole("button",{name:"진행 보기"})).toHaveCount(0);
+  await page.setViewportSize({width:390,height:900});
+  await task.scrollIntoViewIfNeeded();
+  await page.screenshot({path:test.info().outputPath("ux-r06-task-unknown-390.png"),animations:"disabled"});
+  await task.getByRole("button",{name:"상태 확인",exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"종목 후보 찾기",exact:true})).toHaveAttribute("aria-current","page");
+  await expect.poll(()=>reads).toBeGreaterThanOrEqual(4);
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+  expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
+});
+
+
+test("N01 compact policy limitation and actual disabled AI reason are distinct and read only",async({page})=>{
+  const disabled={execution_mode:"BASELINE_WITH_JEV",feature_status:"DISABLED_VALIDATION_PENDING",available:false,reason:"FEATURE_NOT_ACTIVATED"};
+  const {calls,violations,pageErrors}=await setup(page,{legacyPolicy:true,featureResponse:disabled,richList:true});
+  const notice=page.locator(".scanner-policy-notice");
+  await expect(notice).toHaveAttribute("data-policy-readiness","LEGACY_IDENTITY_LIMITED");
+  await expect(notice.locator("summary")).toContainText("기본 전략 사용 중 · 검증 근거 제한");
+  await expect(notice).not.toHaveAttribute("open","");
+  await expect(notice.locator(".scanner-policy-notice-detail")).not.toBeVisible();
+  const header=page.locator(".jev-mode-toggle");
+  await expect(header).toBeDisabled();
+  await expect(header).toContainText("미제공");
+  const before=calls.length;
+  await notice.locator("summary").click();
+  await expect(notice.locator(".scanner-policy-notice-detail")).toBeVisible();
+  await expect(notice).toContainText("LEGACY_LIMITED");
+  await expect(notice).toContainText("LOCAL_VALIDATED");
+  await notice.locator("summary").click();
+  expect(calls.slice(before).filter(x=>x.method==="POST")).toEqual([]);
+  await expect(page.locator(".scanner-selected-detail")).toContainText("가상 이전 후보");
+  for(const theme of ["light","dark"]){
+    if(await page.locator("html").getAttribute("data-theme")!==theme)
+      await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
+    for(const width of [1440,768,390]){
+      await page.setViewportSize({width,height:900});
+      await notice.scrollIntoViewIfNeeded();
+      expect(await notice.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+      expect((await notice.boundingBox()).height).toBeLessThan(75);
+      await page.screenshot({path:test.info().outputPath("n01-policy-"+theme+"-"+width+".png"),animations:"disabled"});
+    }
+  }
+  await page.getByRole("tab",{name:"AI 검토"}).click();
+  const compact=page.locator('[data-jev-primary-summary="true"]');
+  await expect(compact.locator('[data-jev-primary-status]')).toHaveAttribute("data-jev-primary-status","FEATURE_PENDING");
+  await expect(compact).toContainText("AI 검토 미제공 · 검증 대기");
+  await expect(compact).toContainText("실제 종목 AI 검토의 검증 및 외부 전송 조건 확인 전입니다.");
+  await expect(compact.getByRole("button",{name:"JEV 검토 실행 (사용 불가)"})).toBeDisabled();
+  const fit=compact.locator('[data-jev-b-fit-check="true"]');
+  const prior=calls.filter(x=>x.path==="/api/simulation/jev/review-feature").length;
+  await fit.locator("summary").click();
+  await expect(fit).toContainText("로컬에서 이미 판정됐습니다");
+  expect(calls.filter(x=>x.path==="/api/simulation/jev/review-feature")).toHaveLength(prior+1);
+  await compact.scrollIntoViewIfNeeded();
+  await page.screenshot({path:test.info().outputPath("n01-ai-disabled-390.png"),animations:"disabled"});
+  // Backend failure is not a confirmed disabled feature. A valid ACTIVE
+  // capability with the saved OFF preference is not a model result either.
+  await page.route("**/api/simulation/jev/review-feature",route=>fulfill(route,{detail:"상태 조회 실패"},503));
+  await page.reload();
+  await expect(header).toContainText("상태 확인 실패");
+  await expect(header).toBeDisabled();
+  await page.getByRole("tab",{name:"AI 검토"}).click();
+  await expect(compact.locator('[data-jev-primary-status]')).toHaveAttribute("data-jev-primary-status","FEATURE_ERROR");
+  await expect(compact).toContainText("AI 기능 상태 확인 실패");
+  await page.unroute("**/api/simulation/jev/review-feature");
+  await page.route("**/api/simulation/jev/review-feature",route=>fulfill(route,{...disabled,feature_status:"ACTIVE",available:true,reason:"AVAILABLE"}));
+  await page.reload();
+  await expect(header).toContainText("설정 꺼짐");
+  await expect(header).toBeEnabled();
+  await page.getByRole("tab",{name:"AI 검토"}).click();
+  await expect(compact.locator('[data-jev-primary-status]')).toHaveAttribute("data-jev-primary-status","OFF");
+  await expect(compact.getByRole("button",{name:"JEV 검토 실행 (사용 불가)"})).toBeDisabled();
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect(violations).toEqual([]);
+  expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
+});
+
+
+test("recommendation performance evaluates the whole saved capture with KRW amounts",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  await page.route("**/api/tracking/items",route=>fulfill(route,[]));
+  let requests=0;
+  await page.route("**/api/simulation/prospective/capture-journal/*/paper-review?*",route=>{
+    requests++;
+    const url=new URL(route.request().url());
+    expect(route.request().method()).toBe("GET");
+    expect(url.pathname).toContain(historyCaptureId);
+    expect(url.searchParams.get("purchase_budget_won")).toBe("1000000");
+    expect(url.searchParams.get("holding_days")).toBe("5");
+    expect(url.searchParams.get("round_trip_cost_pct")).toBe("0.3");
+    const summary={candidate_count:2,entry_candidate_count:1,non_entry_count:1,
+      closed_count:1,open_count:0,unexecuted_count:0,unverified_count:0,
+      realized_net_pnl_won:95836,realized_net_return_pct:9.7,closed_principal_won:988000,
+      open_mark_net_pnl_won:null,closed_win_rate_pct:100,wins:1,losses:0,flat:0,
+      after_assumed_entry_count:0,unverified_release_count:0};
+    return fulfill(route,{status:"READY",capture:{id:historyCaptureId,actual_data_date:previousDate},
+      assumptions:{purchase_budget_won:1000000,max_holding_days:5,round_trip_cost_pct:0.3,as_of_upper_bound:"2026-10-30"},
+      summary,by_strategy:[{...summary,strategy:"BREAKOUT"}],rows:[
+        {sample_index:0,name:"가상 진입 종목",ticker:"145720",market:"KOSPI",strategy:"BREAKOUT",
+          action:"ENTRY_CANDIDATE",status:"CLOSED",rank:1,shares:76,principal_won:988000,
+          entry_price:13000,entry_date:"2026-10-21",exit_date:"2026-10-23",exit_price:14300,
+          exit_reason:"TARGET_1",holding_days:3,net_pnl_won:95836,net_return_pct:9.7,
+          stop_price:12000,target1_price:14300,target2_price:15000},
+        {sample_index:1,name:"가상 관망 종목",ticker:"005930",market:"KOSPI",strategy:"BREAKOUT",
+          action:"WAIT",status:"NOT_EXECUTED",rank:2,reason:"SCANNER_NOT_ENTRY_CANDIDATE"}
+      ]});
+  });
+  await page.goto("/simulation");
+  await page.getByRole("tab",{name:"추천 성과 검증",exact:true}).click();
+  const review=page.getByRole("region",{name:"추천 성과 검증",exact:true});
+  await expect(review.getByRole("combobox",{name:"성과 검증 추천 기록"})).toHaveValue(historyCaptureId);
+  await review.getByRole("button",{name:"5일",exact:true}).click();
+  expect(requests).toBe(0);
+  await review.getByRole("button",{name:"추천 성과 계산"}).click();
+  const entry=review.getByRole("row").filter({hasText:"가상 진입 종목"});
+  const watch=review.getByRole("row").filter({hasText:"가상 관망 종목"});
+  await expect(entry).toContainText("76주");
+  await expect(entry).toContainText("+95,836원");
+  await expect(entry).toContainText("1차 목표 청산");
+  await expect(watch).toContainText("관망");
+  await expect(watch).toContainText("미진입");
+  await expect(watch).not.toContainText("0원");
+  await expect(review.locator(".paper-kpis")).toContainText("+95,836원");
+  await review.getByRole("checkbox",{name:"진입 후보만"}).check();
+  await expect(watch).toHaveCount(0);
+  expect(requests).toBe(1);
+  expect(calls.filter(x=>x.method==="POST"&&x.path==="/api/backtest/scanner/jobs")).toHaveLength(0);
+  expect(violations).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});

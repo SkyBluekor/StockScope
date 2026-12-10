@@ -1041,6 +1041,21 @@ def test_corrupt_backup_is_blocked_before_target_change(tmp_path):
     assert sha256_file(target) == before_hash
 
 
+def test_restore_rejects_shared_db_target_before_writing(tmp_path):
+    backup = create_backup(
+        destination=tmp_path / "backup",
+        include_market=True,
+        holdings_db=_holdings_db(tmp_path / "source-holdings.db"),
+        market_db=_market_db(tmp_path / "source-market.db"),
+    )
+    target = tmp_path / "target.db"
+    with pytest.raises(DataToolError, match="별도 대상 파일"):
+        restore_backup(backup, restore_market=True, target_holdings=target, target_market=target)
+    with pytest.raises(DataToolError, match="백업 폴더"):
+        restore_backup(backup, target_holdings=backup / "holdings.db")
+    assert not target.exists()
+
+
 def test_doctor_is_read_only_and_makes_no_network_request(tmp_path):
     holdings = _holdings_db(tmp_path / "holdings.db")
     market = _market_db(tmp_path / "market.db")
@@ -1789,3 +1804,316 @@ def test_jev_shadow_store_roundtrip_is_declared_and_restored(tmp_path):
             "WHERE singleton_id=1"
         ).fetchone()
         assert activation == (0, 0)
+
+
+def test_master_p4_backup_explicit_shadow_and_reports(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from app.prospective.models import digest_json
+    from app.simulation.research_manifest import ResearchManifestStore, migrate_research_store
+    from app.simulation.research_shadow import ShadowJournal, VERSION
+    from app.simulation.research_readiness import assess_readiness
+    from tools.data.research_runtime import inspect_shadow_journal
+    from tools.data.common import DataToolError, validate_manifest_hash
+    import runpy
+
+    holdings = _holdings_db(tmp_path / "holdings.db")
+    # Reuse the full migrated Governance/Prospective fixture, not a fake
+    # production schema. The holdings and simulation files are disposable.
+    helpers = runpy.run_path(str(Path(__file__).with_name("test_strategy_governance_lifecycle_vnp5s1.py")))
+    sandbox = tmp_path / "governance"
+    sandbox.mkdir()
+    simulation = helpers["_db"](sandbox)
+    from app.strategy.production_selection_policy import legacy_selection_policy
+    legacy = legacy_selection_policy()
+    baseline = {"policy_id": legacy["policy_id"], "policy_hash": legacy["policy_hash"],
+                "policy_hash_valid": True, "operating_strategies": legacy["operating_strategies"],
+                "scanner_baseline": {"baseline_id": "s", "production_fingerprint": "p",
+                                     "production_policy_fingerprint": "f"}}
+    migrate_research_store(simulation)
+    manifest = ResearchManifestStore(simulation).create({
+        "request_id": "backup-p4", "hypothesis": "synthetic research",
+        "expected_policy_hash": legacy["policy_hash"],
+        "candidate_keys": [r["strategy_key"] for r in legacy["operating_strategies"] if r["strategy_key"] != "breakout"],
+        "development_start": "2026-01-01", "development_end": "2026-10-01",
+        "holdout_start": "2026-10-03", "holdout_end": "2026-11-01",
+        "minimum_delta_pp": 0.5, "maximum_drawdown_pct": 10,
+        "minimum_signal_days": 5, "walk_forward_folds": 2,
+    }, baseline_reader=lambda: baseline, source_reader=lambda _: None,
+       now=datetime(2026, 10, 2, tzinfo=timezone.utc))
+    journal = ShadowJournal(tmp_path / "shadow.db")
+    journal.initialize()
+    record = {"version": VERSION, "status": "FORWARD_DECISIONS_RECORDED",
+              "manifest_id": manifest["id"], "manifest_hash": manifest["manifest_hash"],
+              "signal_date": "2026-11-02", "production_change_allowed": False, "learning_eligible": False}
+    record["record_hash"] = digest_json(record)
+    # Fixture inserts an already recorded decision rather than pretending the
+    # test runs during a real morning capture.
+    with sqlite3.connect(journal.path) as c:
+        c.execute("INSERT INTO p4_shadow_decision VALUES(?,?,?,?)",
+                  (manifest["id"], record["signal_date"], record["record_hash"], json.dumps(record)))
+    report = assess_readiness(manifest, as_of=date(2026, 11, 3))
+    report_path = tmp_path / "readiness.json"
+    report_path.write_text(json.dumps(report), encoding="utf-8")
+    before = (holdings.read_bytes(), simulation.read_bytes(), journal.path.read_bytes(), report_path.read_bytes())
+    kw = dict(holdings_db=holdings, simulation_db=simulation, include_tracking=False, include_macro=False)
+    backup = create_backup(destination=tmp_path / "p4-backup", shadow_journal=journal.path,
+                           research_reports=(report_path,), **kw)
+    data = json.loads((backup / "backup_manifest.json").read_text(encoding="utf-8"))
+    extension = data["extensions"]["master_p4_research_v1"]
+    assert extension["manifest_count"] == extension["shadow"]["record_count"] == 1
+    assert extension["shadow_journal_included"] is True
+    assert extension["production_change_allowed"] is False
+    assert ResearchManifestStore(backup / "simulation.db").get(manifest["id"]) == manifest
+    assert ShadowJournal(backup / "research/shadow.db").list(manifest["id"]) == [record]
+    assert inspect_shadow_journal(backup / "research/shadow.db", {manifest["id"]: manifest["manifest_hash"]}) == extension["shadow"]
+    relative = extension["reports"][0]["path"]
+    assert json.loads((backup / relative).read_text(encoding="utf-8")) == report
+    for relative in ("research/shadow.db", relative):
+        validate_manifest_hash(backup / relative, data["files"][relative], relative)
+    assert before == (holdings.read_bytes(), simulation.read_bytes(), journal.path.read_bytes(), report_path.read_bytes())
+    old_style = create_backup(destination=tmp_path / "default-backup", **kw)
+    old_data = json.loads((old_style / "backup_manifest.json").read_text(encoding="utf-8"))
+    assert old_data["extensions"]["master_p4_research_v1"]["manifest_count"] == 1
+    assert not old_data["extensions"]["master_p4_research_v1"]["shadow_journal_included"]
+    assert not (old_style / "research").exists()
+    bad = tmp_path / "wrong.json"
+    report["manifest_hash"] = "wrong"
+    report["report_hash"] = digest_json({k: v for k, v in report.items() if k != "report_hash"})
+    bad.write_text(json.dumps(report), encoding="utf-8")
+    with pytest.raises(DataToolError):
+        create_backup(destination=tmp_path / "rejected-backup", shadow_journal=journal.path,
+                      research_reports=(bad,), **kw)
+    assert not (tmp_path / "rejected-backup").exists()
+    with pytest.raises(DataToolError):
+        create_backup(destination=tmp_path / "no-journal-backup", research_reports=(report_path,), **kw)
+    assert not (tmp_path / "no-journal-backup").exists()
+
+
+    # Existing runtime restore remains explicit. The research destination is
+    # a separate new directory, never the original journal or policy folder.
+    restored = tmp_path / "restored"
+    restored.mkdir()
+    targets = dict(target_holdings=restored / "holdings.db",
+                   target_simulation=restored / "simulation.db",
+                   target_strategy_selection_runtime=restored / "selection")
+    research = restored / "research"
+    result = restore_backup(backup, restore_simulation=True, research_destination=research, **targets)
+    assert result["research"]["status"] == "RESTORED_ISOLATED"
+    assert result["research"]["record_count"] == result["research"]["report_count"] == 1
+    assert result["research"]["production_change_allowed"] is False
+    assert ResearchManifestStore(targets["target_simulation"]).get(manifest["id"]) == manifest
+    assert ShadowJournal(research / "shadow.db").list(manifest["id"]) == [record]
+    assert (research / Path(relative).name).read_bytes() == report_path.read_bytes()
+    with sqlite3.connect(research / "shadow.db") as c:
+        with pytest.raises(sqlite3.IntegrityError):
+            c.execute("DELETE FROM p4_shadow_decision")
+    restored_before = tuple(p.read_bytes() for p in (targets["target_holdings"], targets["target_simulation"], research / "shadow.db"))
+    with pytest.raises(DataToolError):
+        restore_backup(backup, restore_simulation=True, research_destination=research, **targets)
+    with pytest.raises(DataToolError):
+        restore_backup(backup, research_destination=restored / "no-simulation", **targets)
+    assert restored_before == tuple(p.read_bytes() for p in (targets["target_holdings"], targets["target_simulation"], research / "shadow.db"))
+
+    # A damaged report or unsupported backup version fails before replacing
+    # any existing runtime data, even without selecting research extraction.
+    report_copy = backup / relative
+    original_report = report_copy.read_bytes()
+    report_copy.write_bytes(original_report + b" ")
+    with pytest.raises(DataToolError):
+        restore_backup(backup, restore_simulation=True,
+                       research_destination=restored / "damaged", **targets)
+    assert not (restored / "damaged").exists()
+    assert restored_before == tuple(p.read_bytes() for p in (targets["target_holdings"], targets["target_simulation"], research / "shadow.db"))
+    report_copy.write_bytes(original_report)
+    manifest_path = backup / "backup_manifest.json"
+    original_backup_manifest = manifest_path.read_bytes()
+    tampered = json.loads(original_backup_manifest)
+    tampered["extensions"]["master_p4_research_v1"]["version"] = "UNKNOWN"
+    manifest_path.write_text(json.dumps(tampered), encoding="utf-8")
+    with pytest.raises(DataToolError):
+        restore_backup(backup, restore_simulation=True, **targets)
+    manifest_path.write_bytes(original_backup_manifest)
+
+    # An injected failure after creating the new research directory must
+    # remove that partial destination and restore the prior runtime data.
+    import tools.data.research_runtime as research_runtime
+    snapshot = research_runtime.sqlite_snapshot
+    def fail_shadow_copy(source, target):
+        if Path(target).name == "shadow.db":
+            Path(target).write_bytes(b"partial")
+            raise DataToolError("synthetic shadow copy failure")
+        return snapshot(source, target)
+    # Use another fresh set of existing targets to avoid timestamped
+    # pre_restore backup-name conflicts with earlier successful restores.
+    failure = tmp_path / "failure"
+    failure.mkdir()
+    failure_targets = dict(target_holdings=_holdings_db(failure / "holdings.db"),
+                           target_simulation=_simulation_db(failure / "simulation.db"),
+                           target_strategy_selection_runtime=failure / "selection")
+    for name in ("target_holdings", "target_simulation"):
+        with closing(sqlite3.connect(failure_targets[name])) as c, c:
+            c.execute("CREATE TABLE local_new_data(marker TEXT)")
+            c.execute("INSERT INTO local_new_data VALUES('preserve')")
+    with monkeypatch.context() as patch:
+        patch.setattr(research_runtime, "sqlite_snapshot", fail_shadow_copy)
+        with pytest.raises(DataToolError, match="synthetic shadow copy failure"):
+            restore_backup(backup, restore_simulation=True,
+                           research_destination=failure / "research", **failure_targets)
+    assert not (failure / "research").exists()
+    for name in ("target_holdings", "target_simulation"):
+        with sqlite3.connect(failure_targets[name]) as c:
+            assert c.execute("SELECT marker FROM local_new_data").fetchall() == [("preserve",)]
+            assert c.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+
+    # Old format-compatible backups do not falsely report a restored journal.
+    old_target = tmp_path / "legacy-restore"
+    old_target.mkdir()
+    old_manifest_path = old_style / "backup_manifest.json"
+    legacy_data = json.loads(old_manifest_path.read_text(encoding="utf-8"))
+    del legacy_data["extensions"]["master_p4_research_v1"]
+    old_manifest_path.write_text(json.dumps(legacy_data), encoding="utf-8")
+    old_result = restore_backup(old_style, restore_simulation=True,
+        target_holdings=old_target / "holdings.db", target_simulation=old_target / "simulation.db",
+        target_strategy_selection_runtime=old_target / "selection")
+    assert old_result["research"]["status"] == "LEGACY_UNDECLARED"
+    assert ResearchManifestStore(old_target / "simulation.db").get(manifest["id"]) == manifest
+    assert not (old_target / "research").exists()
+    assert before == (holdings.read_bytes(), simulation.read_bytes(), journal.path.read_bytes(), report_path.read_bytes())
+
+
+@pytest.mark.parametrize("interrupt_domain", ["holdings", "simulation"])
+def test_restore_interrupted_subprocess_recovers_prior_set_without_live_writes(tmp_path, interrupt_domain):
+    import subprocess
+    import sys
+    from tools.data.restore_recovery import marker_path, read_intent, recover_isolated, require_no_pending
+
+    source = tmp_path / "source"
+    source.mkdir()
+    holdings = _holdings_db(source / "holdings.db")
+    simulation = _simulation_db(source / "simulation.db")
+    live = tmp_path / "live"
+    live.mkdir()
+    prior_holdings = _holdings_db(live / "holdings.db")
+    prior_simulation = _simulation_db(live / "simulation.db")
+
+    def mark(path, value):
+        with closing(sqlite3.connect(path)) as c, c:
+            c.execute("CREATE TABLE interruption_fixture(marker TEXT)")
+            c.execute("INSERT INTO interruption_fixture VALUES(?)", (value,))
+
+    def read_marker(path):
+        with closing(sqlite3.connect(path)) as c:
+            return c.execute("SELECT marker FROM interruption_fixture").fetchone()[0]
+
+    for path in (holdings, simulation):
+        mark(path, "incoming")
+    for path in (prior_holdings, prior_simulation):
+        mark(path, "previous")
+    backup = create_backup(destination=tmp_path / "backup", holdings_db=holdings,
+                           simulation_db=simulation, include_tracking=False, include_macro=False)
+    code = """
+import os, sys
+from pathlib import Path
+from tools.data import restore_runtime as restore
+backup, holdings, simulation, domain = sys.argv[1:]
+interrupt = Path(holdings if domain == 'holdings' else simulation)
+original_replace = restore.os.replace
+def replace_then_die(src, dst):
+    original_replace(src, dst)
+    if Path(dst).resolve() == interrupt.resolve():
+        os._exit(73)
+restore.os.replace = replace_then_die
+restore.restore_backup(Path(backup), restore_simulation=True,
+                       target_holdings=Path(holdings), target_simulation=Path(simulation),
+                       target_strategy_selection_runtime=Path(simulation).parent / 'selection')
+"""
+    root = Path(__file__).resolve().parents[2]
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join((str(root), str(root / "backend"),
+                                                       os.environ.get("PYTHONPATH", ""))))
+    proc = subprocess.run([sys.executable, "-c", code, str(backup), str(prior_holdings),
+                           str(prior_simulation), interrupt_domain],
+                          cwd=root, env=env, capture_output=True, text=True, timeout=60)
+    assert proc.returncode == 73, proc.stdout + proc.stderr
+    # The real subprocess did not execute exception handlers or finally.
+    assert read_marker(prior_holdings) == "incoming"
+    assert read_marker(prior_simulation) == ("incoming" if interrupt_domain == "simulation" else "previous")
+    pending = marker_path(prior_holdings)
+    intent = read_intent(pending)
+    assert read_intent(marker_path(prior_simulation)) == intent
+    assert set(intent["targets"]) == {"holdings", "simulation"}
+    current_bytes = (prior_holdings.read_bytes(), prior_simulation.read_bytes())
+    with pytest.raises(DataToolError, match="중단된 복원"):
+        require_no_pending(prior_holdings, prior_simulation)
+    with pytest.raises(DataToolError, match="중단된 복원"):
+        restore_backup(backup, restore_simulation=True, target_holdings=prior_holdings,
+                       target_simulation=prior_simulation, target_strategy_selection_runtime=live / "selection")
+    recovered = tmp_path / "recovered"
+    result = recover_isolated(pending, recovered)
+    assert result["status"] == "PRE_RESTORE_SET_RECOVERED_ISOLATED"
+    assert result["live_runtime_modified"] is False and result["marker_retained"] is True
+    assert read_marker(recovered / "holdings.db") == read_marker(recovered / "simulation.db") == "previous"
+    assert (recovered / "recovery_manifest.json").is_file()
+    assert current_bytes == (prior_holdings.read_bytes(), prior_simulation.read_bytes())
+    assert pending.is_file() and marker_path(prior_simulation).is_file()
+    with pytest.raises(DataToolError):
+        recover_isolated(pending, recovered)
+    safe = Path(intent["targets"]["simulation"]["prior"])
+    safe.write_bytes(safe.read_bytes() + b"tamper")
+    with pytest.raises(DataToolError, match="지문 불일치"):
+        recover_isolated(pending, tmp_path / "rejected")
+    assert not (tmp_path / "rejected").exists()
+    assert current_bytes == (prior_holdings.read_bytes(), prior_simulation.read_bytes())
+
+    # Restore the disposable safety file after the corruption-rejection test.
+    import shutil
+    from tools.data.restore_recovery import verify_reconciled_prior, release_reconciled_prior
+    shutil.copyfile(recovered / "simulation.db", safe)
+    assert verify_reconciled_prior(pending)["status"] == "RECONCILIATION_REQUIRED"
+    with pytest.raises(DataToolError, match="일치하지 않습니다"):
+        release_reconciled_prior(pending, expected_intent_hash=intent["intent_hash"], writers_stopped=True)
+    assert pending.exists()
+    assert current_bytes == (prior_holdings.read_bytes(), prior_simulation.read_bytes())
+
+    # Reconcile only disposable test databases, with the exact sealed prior
+    # artifact. The production release command itself never modifies a DB.
+    shutil.copyfile(recovered / "holdings.db", prior_holdings)
+    shutil.copyfile(recovered / "simulation.db", prior_simulation)
+    exact = (prior_holdings.read_bytes(), prior_simulation.read_bytes())
+    check = verify_reconciled_prior(pending)
+    assert check["status"] == "PRIOR_SET_MATCH"
+    assert check["domains"] == {"holdings": "MATCH", "simulation": "MATCH", "strategy_selection": "MATCH"}
+    with pytest.raises(DataToolError, match="중지 확인"):
+        release_reconciled_prior(pending, expected_intent_hash=intent["intent_hash"])
+    with pytest.raises(DataToolError, match="예상 지문"):
+        release_reconciled_prior(pending, expected_intent_hash="wrong", writers_stopped=True)
+    sidecar = Path(str(prior_simulation) + "-journal")
+    sidecar.touch()
+    with pytest.raises(DataToolError, match="sidecar"):
+        verify_reconciled_prior(pending)
+    sidecar.unlink()
+    assert pending.exists()
+    # Simulate interruption during cleanup: one marker has already gone.
+    marker_path(prior_simulation).unlink()
+    result = release_reconciled_prior(pending, expected_intent_hash=intent["intent_hash"], writers_stopped=True)
+    assert result["status"] == "PRIOR_SET_RELEASED"
+    assert result["live_runtime_modified"] is False
+    assert exact == (prior_holdings.read_bytes(), prior_simulation.read_bytes())
+    receipt = json.loads(Path(result["receipt"]).read_text(encoding="utf-8"))
+    assert receipt["intent"] == intent and receipt["status"] == "PRIOR_SET_RECONCILED"
+    require_no_pending(prior_holdings, prior_simulation)
+    assert not pending.exists()
+
+
+def test_restore_completed_clears_interruption_markers(tmp_path):
+    from tools.data.restore_recovery import marker_path, require_no_pending
+    holdings = _holdings_db(tmp_path / "source-holdings.db")
+    simulation = _simulation_db(tmp_path / "source-simulation.db")
+    backup = create_backup(destination=tmp_path / "backup", holdings_db=holdings,
+                           simulation_db=simulation, include_tracking=False, include_macro=False)
+    target = tmp_path / "restored"
+    target.mkdir()
+    a, b = target / "holdings.db", target / "simulation.db"
+    restore_backup(backup, restore_simulation=True, target_holdings=a, target_simulation=b,
+                   target_strategy_selection_runtime=target / "selection")
+    assert not marker_path(a).exists() and not marker_path(b).exists()
+    require_no_pending(a, b)

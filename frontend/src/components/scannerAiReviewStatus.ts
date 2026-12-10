@@ -75,7 +75,7 @@ export function scannerAiReviewStatus({
     return { state: "FEATURE_ERROR", label: "AI 기능 상태 확인 실패", detail: "AI 기능 제공 여부를 확인하지 못했어요. 실제 모델 호출은 확인되지 않았어요.", outcome: "AI 판단 확인 불가", next: "서버 연결을 확인하고 새로고침하세요.", source: "NONE" };
   }
   if (!available || featureStatus !== "ACTIVE") {
-    return { state: "FEATURE_PENDING", label: "AI 검토 미제공", detail: "AI 검토 기능 준비 중: 현재 서버에서 TypeSafe Jev 모델 검토 기능이 활성화되지 않았습니다. 기본 분석만 제공해요.", outcome: "AI 판단 없음", next: "기능 미활성 상태이며 기다려도 자동으로 검토가 시작되지 않아요.", source: "LOCAL" };
+    return { state: "FEATURE_PENDING", label: "AI 검토 미제공", detail: featureStatus === "DISABLED_VALIDATION_PENDING" ? "실제 종목 AI 검토의 검증 및 외부 전송 조건 확인 전입니다." : "현재 서버에서 기본 AI 검토를 제공하지 않습니다.", outcome: "AI 판단 없음", next: "AI 검토 탭에서 선택 종목의 제한 사유를 확인하세요. 기본 분석은 유지됩니다.", source: "LOCAL" };
   }
   if (!enabled) {
     return { state: "OFF", label: "AI 검토 꺼짐", detail: "기본 Scanner 분석만 사용하고 있어요.", outcome: "AI 판단 없음", next: "AI 검토와 별개로 기본 분석 결과를 확인하세요.", source: "NONE" };

@@ -1193,3 +1193,246 @@
     gap: 4px;
   }
 }
+
+
+/* P5 research: separate the persisted list, input contract and status. */
+.sim-research-panel{min-width:0;border-top:1px solid var(--border-default);padding:14px 0}
+.sim-research-panel>summary,.sim-research-record>summary{cursor:pointer;overflow-wrap:anywhere}
+.sim-research-panel>summary{font-weight:750}
+.sim-research-panel>p,.sim-research-panel>.sim-notice{margin:12px 0;line-height:1.55}
+.sim-research-baseline{overflow-wrap:anywhere;color:var(--text-secondary)}
+.sim-research-form{display:flex;flex-direction:column;gap:12px;padding:16px 0;border-bottom:1px solid var(--border-default);min-width:0}
+.sim-research-form h4{margin:0;font-size:var(--font-body)}
+.sim-research-form>label{display:flex;flex-direction:column;gap:6px;color:var(--text-secondary);font-size:var(--font-body-small)}
+.sim-research-form>label>input,.sim-research-form textarea{box-sizing:border-box;min-width:0;width:100%;font:inherit;padding:9px 10px;border:1px solid var(--border-default);color:var(--text-primary);background:var(--bg-input)}
+.sim-research-form textarea{min-height:84px;resize:vertical}
+.sim-research-strategies{min-width:0;display:flex;flex-wrap:wrap;gap:10px 18px;padding:12px;border:1px solid var(--border-default)}
+.sim-research-strategies label{display:flex;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere}
+.sim-research-strategies input{flex:none}
+.sim-research-hint{margin:0!important;color:var(--text-secondary);font-size:var(--font-body-small);line-height:1.55}
+.sim-research-form .sim-prospective-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.sim-research-form .sim-prospective-form input{min-width:0;max-width:100%;box-sizing:border-box}
+.sim-research-form>.sim-primary{align-self:flex-start}
+.sim-research-record{padding:12px 0;border-top:1px solid var(--border-subtle);overflow-wrap:anywhere}
+.sim-research-record[open]>summary{margin-bottom:12px}
+.sim-research-panel .sim-notice p{margin:0 0 8px;overflow-wrap:anywhere}
+@media(max-width:680px){.sim-research-form .sim-prospective-form{grid-template-columns:minmax(0,1fr)}.sim-research-form>.sim-primary{width:100%}}
+
+
+/* P5 UX-05: readable research progression without a new visual system. */
+.sim-strategy-ops-next{margin:16px 18px 0;padding:12px 0;border-top:1px solid var(--border-subtle);line-height:1.55}
+.sim-strategy-ops-next p,.sim-research-calendar-state p,.sim-research-plan-state p{margin:5px 0;color:var(--text-secondary);overflow-wrap:anywhere}
+.sim-research-plan-state,.sim-research-calendar-state{margin:12px 0;padding:12px 0;border-top:1px solid var(--border-subtle);overflow-wrap:anywhere}
+.sim-research-plan-state strong{color:var(--text-primary)}
+.sim-research-calendar-state details summary{cursor:pointer}
+.sim-research-record .sim-breakdown-scroll:focus-visible{outline:2px solid var(--accent-primary);outline-offset:-2px}
+
+
+/* UX-R05: saved Feedback results first, with readable per-group evidence. */
+.sim-feedback-builder-disclosure {
+  margin-top: 18px;
+  border-top: 1px solid var(--border-default);
+  border-bottom: 1px solid var(--border-default);
+  padding: 10px 0;
+}
+.sim-feedback-builder-disclosure > summary {
+  cursor: pointer;
+  color: var(--accent-primary);
+  font-weight: 750;
+  padding: 6px 0;
+}
+.sim-feedback-detail {
+  min-width: 0;
+  container: feedback-detail / inline-size;
+}
+.sim-feedback-comparison-table th,
+.sim-feedback-comparison-table td {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+.sim-feedback-comparison-table .sim-feedback-metric-value strong,
+.sim-feedback-comparison-table .sim-feedback-metric-value small {
+  display: block;
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.sim-feedback-comparison-table .sim-feedback-metric-value strong {
+  font-size: 16px;
+}
+.sim-feedback-group-details {
+  text-align: left;
+  margin-top: 6px;
+}
+.sim-feedback-group-details summary {
+  cursor: pointer;
+  font-size: var(--font-meta);
+  color: var(--text-secondary);
+}
+.sim-feedback-group-details dl { margin: 6px 0; }
+.sim-feedback-group-details dl > div { padding: 5px 0; border-bottom: 1px solid var(--border-subtle); }
+.sim-feedback-group-details dt { color: var(--text-muted); }
+.sim-feedback-group-details dd { margin: 3px 0 0; }
+@container feedback-detail (max-width: 1000px) {
+  .sim-feedback-comparison-table {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+  .sim-feedback .sim-breakdown-scroll {
+    position: relative;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .sim-feedback-comparison-table thead {
+    position: absolute;
+    inset: 0 auto auto 0;
+    display: block;
+    width: 1px;
+    height: 1px;
+    margin: 0;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .sim-feedback-comparison-table thead tr,
+  .sim-feedback-comparison-table thead th {
+    display: block;
+    min-width: 0;
+    max-width: 1px;
+    padding: 0;
+    border: 0;
+  }
+  .sim-feedback-comparison-table .sim-feedback-group-details,
+  .sim-feedback-comparison-table .sim-feedback-group-details dl,
+  .sim-feedback-comparison-table .sim-feedback-group-details dd,
+  .sim-feedback-comparison-table .sim-feedback-metric-value {
+    min-width: 0;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  .sim-feedback-comparison-table .sim-feedback-group-details summary {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .sim-feedback-comparison-table tbody {
+    display: block;
+    width: 100%;
+  }
+  .sim-feedback-comparison-table tbody tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+    border: 1px solid var(--border-default);
+    margin-bottom: 12px;
+  }
+  .sim-feedback-comparison-table td {
+    display: block;
+    min-width: 0;
+    padding: 9px;
+    text-align: left;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .sim-feedback-comparison-table td::before {
+    content: attr(data-label);
+    display: block;
+    color: var(--text-muted);
+    font-size: var(--font-meta);
+    margin-bottom: 4px;
+  }
+  .sim-feedback-comparison-table td:nth-child(3),
+  .sim-feedback-comparison-table td:nth-child(5) { grid-column: 1 / -1; }
+  .sim-feedback-comparison-table tbody tr > td { box-sizing: border-box; max-width: 100%; }
+  .sim-feedback-comparison-table td:nth-child(n+7) { background: var(--surface-muted); }
+  .sim-feedback-group-details dl {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .sim-feedback-group-details dl > div { min-width: 0; }
+}
+@container feedback-detail (max-width: 490px) {
+  .sim-feedback-comparison-table tbody tr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sim-feedback-comparison-table td:nth-child(9) { grid-column: 1 / -1; }
+  .sim-feedback-group-details dl { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+  .sim-feedback-report-summary,
+  .sim-feedback-facts { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .sim-feedback-report-summary > div,
+  .sim-feedback-facts > div { min-width: 0; overflow-wrap: anywhere; }
+}
+@container feedback-detail (max-width: 245px) {
+  .sim-feedback-comparison-table tbody tr,
+  .sim-feedback-report-summary,
+  .sim-feedback-facts { grid-template-columns: minmax(0,1fr); }
+}
+
+
+/* UX-R05: preserve saved execution evidence without merging status counts. */
+.sim-prospective-execution-evidence {
+  margin-top: 12px;
+  border-top: 1px solid var(--border-subtle);
+  padding: 8px 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.sim-prospective-execution-evidence > summary {
+  cursor: pointer;
+  color: var(--text-primary);
+  font-size: var(--font-body-small);
+  font-weight: 700;
+}
+.sim-prospective-execution-row {
+  display: grid;
+  gap: 4px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border-subtle);
+  min-width: 0;
+}
+.sim-prospective-execution-row small {
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+/* UX-R05: separate execution-state denominator from the metric denominator. */
+.sim-feedback-execution-counts { display: grid; gap: 3px; margin-top: 6px; min-width: 0; text-align: left; overflow-wrap: anywhere; }
+.sim-feedback-execution-counts small { display: block; white-space: normal; }
+
+/* UX-R06: approval gate and existing research precede the create workflow. */
+.sim-strategy-ops { container: strategy-ops / inline-size; min-width: 0; }
+.sim-strategy-ops-strip > div { overflow-wrap: anywhere; }
+.sim-strategy-ops-details > p { color: var(--text-secondary); line-height: 1.55; overflow-wrap: anywhere; }
+.sim-research-record > summary > strong,
+.sim-research-record > summary > small { display: block; min-width: 0; overflow-wrap: anywhere; }
+.sim-research-record > summary > small { color: var(--text-secondary); margin-top: 4px; font-size: var(--font-meta); }
+.sim-research-create { border-top: 1px solid var(--border-default); padding: 12px 0; margin-top: 14px; }
+.sim-research-create > summary { cursor: pointer; color: var(--accent-primary); font-weight: 750; }
+.sim-research-record-next { color: var(--text-primary); font-weight: 650; }
+@container strategy-ops (max-width: 620px) {
+  .sim-strategy-ops-head { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .sim-strategy-ops-strip { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .sim-strategy-ops-strip > div { padding: 10px; }
+  .sim-research-form .sim-prospective-form { grid-template-columns: minmax(0,1fr); }
+}
+@container strategy-ops (max-width: 300px) {
+  .sim-strategy-ops-strip { grid-template-columns: minmax(0,1fr); }
+}
+
+/* UX-R06: the fold schedule is a plan, not an executed result. */
+.sim-research-walk-forward { min-width: 0; container: research-folds / inline-size; }
+.sim-research-next-step { padding: 8px 0; border-top: 1px solid var(--border-subtle); }
+.sim-research-fold-table { width: 100%; min-width: 0; table-layout: fixed; }
+.sim-research-fold-table :is(th,td) { white-space: normal; overflow-wrap: anywhere; }
+@container research-folds (max-width: 840px) {
+  .sim-research-walk-forward .sim-breakdown-scroll { position: relative; min-width: 0; }
+  .sim-research-fold-table, .sim-research-fold-table tbody { display: block; width: 100%; min-width: 0; }
+  .sim-research-fold-table thead { position: absolute; inset: 0 auto auto 0; display: block; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .sim-research-fold-table thead tr, .sim-research-fold-table thead th { display: block; min-width: 0; max-width: 1px; padding: 0; border: 0; }
+  .sim-research-fold-table tbody tr { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); border: 1px solid var(--border-subtle); margin-bottom: 8px; }
+  .sim-research-fold-table tbody :is(th,td) { display: block; min-width: 0; padding: 8px 10px; text-align: left; border-bottom: 1px solid var(--border-subtle); }
+  .sim-research-fold-table tbody :is(th,td)::before { content: attr(data-label); display: block; color: var(--text-muted); font-size: var(--font-meta); margin-bottom: 4px; }
+  .sim-research-fold-table tbody tr > :is(th,td) { box-sizing: border-box; max-width: 100%; }
+}
+@container research-folds (max-width: 260px) {
+  .sim-research-fold-table tbody tr { grid-template-columns: minmax(0,1fr); }
+}

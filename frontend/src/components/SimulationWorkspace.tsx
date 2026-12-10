@@ -203,6 +203,7 @@ export default function SimulationWorkspace() {
   const [horizonPolicy, setHorizonPolicy] = useState<HorizonPolicyCatalog | null>(null);
   const [governanceOverview, setGovernanceOverview] = useState<StrategyGovernanceOverview | null>(null);
   const [governanceBusy, setGovernanceBusy] = useState(true);
+  const [governanceRetry, setGovernanceRetry] = useState(0);
   const [governanceMessage, setGovernanceMessage] = useState<string | null>(null);
 
   function defaultName(nextPreset: Preset, nextMarket: "ALL" | "KOSPI" | "KOSDAQ", nextPreview?: ValidationPeriodPreview | null) {
@@ -259,7 +260,10 @@ export default function SimulationWorkspace() {
     setGovernanceMessage(null);
     void getStrategyGovernanceOverview()
       .then((result) => {
-        if (!disposed) setGovernanceOverview(result);
+        if (!disposed) {
+          if (!result?.registry || !result.evidence || !result.proposal || !result.approval || !result.scanner_baseline || !Array.isArray(result.production_policy?.operating_strategies)) throw new Error("전략 운영 상태 응답 형식이 올바르지 않습니다.");
+          setGovernanceOverview(result);
+        }
       })
       .catch((error) => {
         if (!disposed) {
@@ -271,7 +275,7 @@ export default function SimulationWorkspace() {
         if (!disposed) setGovernanceBusy(false);
       });
     return () => { disposed = true; };
-  }, []);
+  }, [governanceRetry]);
   useEffect(() => { if (mode === "saved") void loadSaved(); }, [mode]);
 
   useEffect(() => {
@@ -480,7 +484,7 @@ export default function SimulationWorkspace() {
         {preview && <div className="sim-date-block"><span>Market Store 최신</span><strong>{dateText(preview.market_data_latest_date)}</strong><small>{preview.partial_end_month ? "현재 월은 확보된 거래일까지" : "확정 데이터 기준"}</small></div>}
       </header>
 
-      <StrategyOperationsPanel overview={governanceOverview} loading={governanceBusy} error={governanceMessage} />
+      <StrategyOperationsPanel overview={governanceOverview} loading={governanceBusy} error={governanceMessage} onRetry={() => { setGovernanceBusy(true); setGovernanceRetry(n => n + 1); }} />
 
       <div className="sim-validation-tabs" role="tablist" aria-label="전략 성과 검증">
         <button className={mode === "new" ? "active" : ""} onClick={startNew}>새 검증</button>
