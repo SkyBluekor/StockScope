@@ -148,7 +148,7 @@ def test_timeline_observation_is_still_not_execution_return(tmp_path, monkeypatc
         def __init__(self, path):
             assert path == market
         def evaluate_sample(self, *, sample, spec):
-            assert spec["execution_mode"] == "OBSERVATION_ONLY"
+            assert spec["execution_mode"] == "PRODUCTION_POLICY"
             assert spec["require_complete_market_eod"] is True
             return {"available_trading_days": 7}
 

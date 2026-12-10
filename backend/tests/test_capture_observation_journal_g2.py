@@ -90,7 +90,7 @@ def test_journal_shows_entry_and_reference_windows_without_execution(tmp_path, m
         def __init__(self, path):
             assert path == market
         def evaluate_sample(self, *, sample, spec):
-            assert spec["execution_mode"] == "OBSERVATION_ONLY"
+            assert spec["execution_mode"] == "PRODUCTION_POLICY"
             assert spec["require_complete_market_eod"] is True
             assert "as_of_date" in spec
             assert sample["snapshot"]["private"] == "do-not-export"
@@ -98,7 +98,18 @@ def test_journal_shows_entry_and_reference_windows_without_execution(tmp_path, m
                 "available_trading_days": 0,
                 "strategy_plan": {
                     "status": "OBSERVED",
-                    "entry": {"status": "TRIGGERED", "touched": True, "touch_date": "2026-10-28"},
+                    "strategy_condition": {"status": "TOUCHED", "touched": True, "touch_date": "2026-10-28"},
+                },
+                "virtual_execution": {
+                    "execution_status": "CLOSED",
+                    "entry_date": "2026-10-28",
+                    "entry_price": 100.0,
+                    "exit_date": "2026-10-30",
+                    "exit_price": 110.0,
+                    "exit_reason": "TARGET_1",
+                    "gross_return_pct": 10.0,
+                    "net_return_pct": None,
+                    "cost_assumption_status": "UNSPECIFIED",
                 },
             }
 
@@ -130,6 +141,7 @@ def test_journal_shows_entry_and_reference_windows_without_execution(tmp_path, m
     assert "do-not-export" not in json.dumps(result)
 
     assert result["candidates"][0]["strategy_plan"]["status"] == "OBSERVED"
+    assert result["candidates"][0]["virtual_execution"]["exit_reason"] == "TARGET_1"
 
 
 def test_journal_only_displays_observed_change_when_market_window_is_proven(tmp_path, monkeypatch):
@@ -143,7 +155,7 @@ def test_journal_only_displays_observed_change_when_market_window_is_proven(tmp_
         def __init__(self, _path):
             pass
         def evaluate_sample(self, *, sample, spec):
-            assert spec["execution_mode"] == "OBSERVATION_ONLY"
+            assert spec["execution_mode"] == "PRODUCTION_POLICY"
             return {"available_trading_days": 7}
 
     monkeypatch.setattr(journal, "ProspectiveEvaluator", FakeEvaluator)
