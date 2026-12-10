@@ -156,7 +156,7 @@ export default function StrategyPlanMonitor({
   const requestStarted = useRef(false);
 
   useEffect(() => {
-    if (!isOpen || execution || executionLoading || requestStarted.current) return;
+    if (!isOpen || execution || requestStarted.current) return;
     if (!captureId || sampleIndex === undefined) {
       setExecutionError("저장된 추천 기록 식별자가 없어 가상 실행을 조회할 수 없습니다.");
       return;
@@ -179,8 +179,11 @@ export default function StrategyPlanMonitor({
       .finally(() => {
         if (active) setExecutionLoading(false);
       });
-    return () => { active = false; };
-  }, [isOpen, execution, executionLoading, captureId, sampleIndex]);
+    return () => {
+      active = false;
+      if (!execution) requestStarted.current = false;
+    };
+  }, [isOpen, execution, captureId, sampleIndex]);
 
   if (!plan) return <span className="scanner-strategy-muted">기준 정보 없음</span>;
   const simple = ["NOT_ENTRY_CANDIDATE", "INTEGRITY_NOT_VERIFIED", "MARKET_EVIDENCE_UNAVAILABLE", "PLAN_UNAVAILABLE", "AWAITING_MARKET_DATA"].includes(plan.status);
