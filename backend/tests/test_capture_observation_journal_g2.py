@@ -349,7 +349,7 @@ def test_virtual_replay_uses_only_frozen_exit_policy_from_saved_snapshot():
     )
     assert resolution is not None
     assert resolution.policy_id == "TARGET1_FULL_EXIT"
-    assert resolution.policy_version == "FROZEN_EXIT_V7"
+    assert resolution.policy_version == prospective_evaluation.PRODUCTION_EXIT_POLICY_VERSION
     assert resolution.policy_source == "CAPTURE_SNAPSHOT"
     assert resolution.fallback_used is True
 
@@ -374,6 +374,7 @@ def test_virtual_replay_uses_only_frozen_exit_policy_from_saved_snapshot():
             },
         },
     }
+    del missing_horizon["entry_risk_guide"]["historical_policy"]["post_target2_horizon_days"]
     assert prospective_evaluation._frozen_exit_policy(
         missing_horizon, prospective_evaluation.StrategyName.BREAKOUT,
     ) is None
