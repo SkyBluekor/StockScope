@@ -78,12 +78,36 @@ def _plan_from_snapshot(snapshot: dict[str, Any]) -> dict[str, Any]:
     price_rule = price_rule if isinstance(price_rule, dict) else {}
     risk = guide.get("risk")
     risk = risk if isinstance(risk, dict) else {}
+    rebound = guide.get("rebound_rule")
+    rebound = rebound if isinstance(rebound, dict) else {}
+    historical_policy = guide.get("historical_policy")
+    historical_policy = historical_policy if isinstance(historical_policy, dict) else {}
     return {
+        # price_rule is a strategy-condition reference, not an executable buy order.
         "entry_rule": {
             "kind": str(price_rule.get("kind") or "UNAVAILABLE").upper(),
             "range_low": price_rule.get("range_low"),
             "range_high": price_rule.get("range_high"),
             "trigger_price": price_rule.get("trigger_price"),
+            "user_label": price_rule.get("user_label"),
+            "semantic_role": price_rule.get("semantic_role"),
+            "semantic_note": price_rule.get("semantic_note"),
+            "executable_entry_range": bool(price_rule.get("executable_entry_range", False)),
+        },
+        "rebound_rule": {
+            "available": bool(rebound.get("available")),
+            "status": str(rebound.get("status") or "UNKNOWN"),
+            "trigger_price": _decimal(rebound.get("trigger_price")),
+            "basis": rebound.get("basis"),
+        },
+        "risk_reference_only": bool(risk.get("reference_only", True)),
+        "risk_basis_label": risk.get("basis_label"),
+        "historical_policy": {
+            "policy_id": historical_policy.get("policy_id"),
+            "policy_version": historical_policy.get("policy_version"),
+            "label": historical_policy.get("label"),
+            "target1_is_exit": historical_policy.get("target1_is_exit"),
+            "target2_included": historical_policy.get("target2_included"),
         },
         "stop_price": _decimal(
             risk.get("invalidation_price")
@@ -401,17 +425,20 @@ class ProspectiveEvaluator:
                 return "NOT_COMPARABLE"
             if not has_future_data:
                 return "AWAITING_DATA"
-            if touch_day is None:
-                return "INCOMPLETE_DATA" if partial_ohlc else "NOT_REACHED"
-            if not entry_comparable:
-                return "ENTRY_RULE_UNAVAILABLE"
-            if entry_touch_day is None:
-                return "WITHOUT_ENTRY"
-            if touch_day < entry_touch_day:
-                return "BEFORE_ENTRY"
-            if touch_day == entry_touch_day:
-                return "SAME_DAY_ORDER_UNKNOWN"
-            return "AFTER_ENTRY"
+            if touch_day is not None:
+                return "TOUCHED"
+            return "INCOMPLETE_DATA" if partial_ohlc else "NOT_TOUCHED"
+
+        if not entry_comparable:
+            strategy_condition_status = "NOT_COMPARABLE"
+        elif not has_future_data:
+            strategy_condition_status = "AWAITING_DATA"
+        elif entry_touch_day is not None:
+            strategy_condition_status = "TOUCHED"
+        elif partial_ohlc:
+            strategy_condition_status = "INCOMPLETE_DATA"
+        else:
+            strategy_condition_status = "NOT_TOUCHED"
 
         latest_day = future_days[-1] if future_days else None
         latest_close = _decimal((future_rows.get(latest_day) or {}).get("close")) if latest_day else None
@@ -426,17 +453,30 @@ class ProspectiveEvaluator:
                 "range_low": _float(_decimal(entry_rule.get("range_low"))),
                 "range_high": _float(_decimal(entry_rule.get("range_high"))),
                 "trigger_price": _float(_decimal(entry_rule.get("trigger_price"))),
+                "user_label": entry_rule.get("user_label"),
+                "semantic_role": entry_rule.get("semantic_role"),
+                "semantic_note": entry_rule.get("semantic_note"),
+                "executable_entry_range": bool(entry_rule.get("executable_entry_range", False)),
             },
+            "strategy_condition": {
+                "status": strategy_condition_status,
+                "touched": entry_touch_day is not None,
+                "touch_date": iso_day(entry_touch_day),
+            },
+            "rebound_rule": {
+                "available": bool(plan["rebound_rule"]["available"]),
+                "status": plan["rebound_rule"]["status"],
+                "trigger_price": _float(plan["rebound_rule"]["trigger_price"]),
+                "basis": plan["rebound_rule"]["basis"],
+            },
+            "risk_reference_only": plan["risk_reference_only"],
+            "risk_basis_label": plan["risk_basis_label"],
+            "historical_policy": plan["historical_policy"],
             "signal_close": _float(reference),
             "latest_close": _float(latest_close),
             "latest_date": iso_day(latest_day),
             "observed_trading_days": len(future_days),
             "valid_ohlc_days": valid_ohlc_days,
-            "entry": {
-                "status": entry_status,
-                "touched": entry_touch_day is not None,
-                "touch_date": iso_day(entry_touch_day),
-            },
             "stop_price": _float(stop),
             "stop": {
                 "status": event_status(stop, stop_touch_day),
