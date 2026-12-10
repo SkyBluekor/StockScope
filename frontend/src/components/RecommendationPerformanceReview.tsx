@@ -107,7 +107,7 @@ export default function RecommendationPerformanceReview() {
         {captures.map(c => <option value={c.id} key={c.id}>{c.actual_data_date} 기준 · {c.market_scope} · {c.returned_candidate_count}종목 · {c.created_at ? new Date(c.created_at).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"}) : ""}</option>)}
       </select></label>
       <label>종목당 매수원금<input aria-label="종목당 매수원금" type="number" min="1" max="100000000" step="10000" value={budget} disabled={busy} onChange={e=>setBudget(e.target.value)}/></label>
-      <label>보유기간 설정<span className="paper-segments">{[5,10,20].map(d=><button key={d} type="button" aria-pressed={days===d} disabled={busy} onClick={()=>setDays(d)}>{d}일</button>)}</span></label>
+      <div role="group" aria-label="보유기간 설정" style={{display:"flex",flexDirection:"column",gap:6,fontSize:".84rem",minWidth:120}}><span>보유기간 설정</span><span className="paper-segments">{[5,10,20].map(d=><button key={d} type="button" aria-label={d+"일"} aria-pressed={days===d} disabled={busy} onClick={()=>setDays(d)}>{d}일</button>)}</span></div>
       <label>왕복 비용 (%)<input aria-label="왕복 비용" type="number" min="0" max="5" step="0.05" disabled={busy} value={cost} onChange={e=>setCost(e.target.value)}/></label>
       <button className="paper-run" disabled={!selected || !valid || busy} onClick={()=>void evaluate()}>{busy ? "성과 계산 중…" : "추천 성과 계산"}</button>
       {offset!==null && <button disabled={busy||listBusy} onClick={()=>void more()}>이전 기록 더 보기</button>}
