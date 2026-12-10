@@ -247,7 +247,7 @@ def test_journal_capture_list_paginates_all_complete_runs_without_duplicates(tmp
     assert digest(sim) == before
 
 
-def test_strategy_plan_monitor_reports_first_entry_stop_and_target_touch_dates():
+def test_strategy_plan_monitor_reports_first_condition_stop_and_target_touch_dates():
     snapshot = {
         "entry_risk_guide": {
             "price_rule": {"kind": "RANGE", "range_low": 100, "range_high": 105},
@@ -274,20 +274,21 @@ def test_strategy_plan_monitor_reports_first_entry_stop_and_target_touch_dates()
     assert plan["status"] == "OBSERVED"
     assert plan["entry_rule"] == {
         "kind": "RANGE", "range_low": 100.0, "range_high": 105.0,
-        "trigger_price": None,
+        "trigger_price": None, "user_label": None, "semantic_role": None,
+        "semantic_note": None, "executable_entry_range": False,
     }
     assert plan["strategy_condition"] == {
         "status": "TOUCHED", "touched": True, "touch_date": "2026-10-28",
     }
     assert plan["stop_price"] == 90.0
     assert plan["stop"] == {
-        "status": "AFTER_ENTRY", "touched": True, "touch_date": "2026-11-02",
+        "status": "TOUCHED", "touched": True, "touch_date": "2026-11-02",
     }
     assert plan["target1"] == {
-        "status": "AFTER_ENTRY", "touched": True, "touch_date": "2026-10-29",
+        "status": "TOUCHED", "touched": True, "touch_date": "2026-10-29",
     }
     assert plan["target2"] == {
-        "status": "AFTER_ENTRY", "touched": True, "touch_date": "2026-10-30",
+        "status": "TOUCHED", "touched": True, "touch_date": "2026-10-30",
     }
     assert plan["latest_close"] == 94.0
     assert plan["latest_date"] == "2026-11-02"
@@ -311,14 +312,14 @@ def test_strategy_plan_monitor_does_not_claim_entry_or_resolve_same_day_order():
         observation_windows=[5, 10, 20],
     )
     plan = result["strategy_plan"]
-    assert plan["strategy_condition"]["status"] == "TOUCHED"
+    assert plan["strategy_condition"]["status"] == "NOT_TOUCHED"
     assert plan["stop"]["status"] == "TOUCHED"
     assert plan["target1"]["status"] == "TOUCHED"
     assert plan["same_day_stop_target_conflict"] is True
     assert plan["same_day_conflict_dates"] == ["2026-10-28"]
 
 
-def test_strategy_plan_marks_targets_before_entry_as_not_an_exit():
+def test_strategy_condition_and_target_touch_are_reported_independently():
     snapshot = {
         "entry_risk_guide": {
             "price_rule": {"kind": "ABOVE", "trigger_price": 110},
@@ -336,8 +337,9 @@ def test_strategy_plan_marks_targets_before_entry_as_not_an_exit():
         observation_windows=[5, 10, 20],
     )
     plan = result["strategy_plan"]
-    assert plan["strategy_condition"]["status"] == "NOT_TOUCHED"
+    assert plan["strategy_condition"]["status"] == "TOUCHED"
     assert plan["target1"]["status"] == "TOUCHED"
+    assert plan["stop"]["status"] == "NOT_TOUCHED"
 
 
 def test_virtual_replay_uses_only_frozen_exit_policy_from_saved_snapshot():
