@@ -103,6 +103,12 @@ def _saved_plan_matches(saved_guide: Any, rebuilt_guide: Any) -> bool:
     rebuilt_rebound = rebuilt_guide.get("rebound_rule") if isinstance(rebuilt_guide.get("rebound_rule"), dict) else {}
     if str(saved_price.get("kind") or "") != str(rebuilt_price.get("kind") or ""):
         return False
+    if str(saved_price.get("semantic_role") or "") != str(rebuilt_price.get("semantic_role") or ""):
+        return False
+    if bool(saved_price.get("executable_entry_range", False)) != bool(
+        rebuilt_price.get("executable_entry_range", False)
+    ):
+        return False
     if any(
         not _same_plan_number(saved_price.get(key), rebuilt_price.get(key))
         for key in ("range_low", "range_high", "trigger_price")
@@ -110,12 +116,28 @@ def _saved_plan_matches(saved_guide: Any, rebuilt_guide: Any) -> bool:
         return False
     if bool(saved_risk.get("reference_only", True)) != bool(rebuilt_risk.get("reference_only", True)):
         return False
+    if str(saved_risk.get("status") or "") != str(rebuilt_risk.get("status") or ""):
+        return False
+    saved_stop = (
+        saved_risk.get("invalidation_price")
+        or saved_risk.get("stop_zone_high")
+        or saved_risk.get("stop_price")
+    )
+    rebuilt_stop = (
+        rebuilt_risk.get("invalidation_price")
+        or rebuilt_risk.get("stop_zone_high")
+        or rebuilt_risk.get("stop_price")
+    )
+    if not _same_plan_number(saved_stop, rebuilt_stop):
+        return False
     if any(
         not _same_plan_number(saved_risk.get(key), rebuilt_risk.get(key))
-        for key in ("invalidation_price", "target1_price", "target2_price")
+        for key in ("target1_price", "target2_price")
     ):
         return False
     if bool(saved_rebound.get("available")) != bool(rebuilt_rebound.get("available")):
+        return False
+    if str(saved_rebound.get("status") or "") != str(rebuilt_rebound.get("status") or ""):
         return False
     return _same_plan_number(
         saved_rebound.get("trigger_price"), rebuilt_rebound.get("trigger_price"),
