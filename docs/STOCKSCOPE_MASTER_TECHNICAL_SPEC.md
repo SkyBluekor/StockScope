@@ -880,4 +880,4 @@ S14에서는 단계 1~5의 **무단 우회 차단**을 구현한다. 정식 Q7 �
 
 ## 2026-12-10 — 추천 당시 전략 가격 기준 추적
 
-`ProspectiveEvaluator._observation`이 frozen recommendation snapshot의 전략 조건 가격, 손절 무효화 가격, 1·2차 목표를 이후 확정 OHLC와 비교해 첫 도달일을 계산한다. 전략 조건 가격은 실행 가능한 매수 주문가가 아니다. `capture_observation_journal`과 종목별 저장 타임라인에 `strategy_plan`을 노출한다. 별도 `virtual_execution`은 당시 저장된 청산 정책과 재구성 일치가 확인된 진입 후보에 한해 다음 거래일 시가 진입을 가정해 재생하며, 저장된 청산 정책을 고정한다. 명시적 비용 가정이 없으면 순수익률은 제공하지 않는다. 미검증 원본·계획 불일치·정책 메타데이터 누락은 가상 실행을 보류한다. API는 SQLite read-only, 외부 호출 0, 주문 0을 유지하고 실제 체결 수익률은 측정하지 않는다.
+`ProspectiveEvaluator._observation`이 frozen recommendation snapshot의 전략 조건 가격, 손절 무효화 가격, 1·2차 목표를 이후 확정 OHLC와 비교해 첫 도달일을 계산한다. 전략 조건 가격은 실행 가능한 매수 주문가가 아니다. `capture_observation_journal`과 종목별 저장 타임라인에 `strategy_plan`을 노출한다. 별도 `virtual_execution`은 사용자가 종목 행을 펼칠 때 단일 샘플만 요청해 계산한다. 당시 저장된 청산 정책과 재구성 일치가 확인된 진입 후보에 한해 다음 거래일 시가 진입을 가정해 재생하며, 저장된 청산 정책을 고정한다. 명시적 비용 가정이 없으면 순수익률은 제공하지 않는다. 미검증 원본·계획 불일치·정책 메타데이터 누락은 가상 실행을 보류한다. API는 SQLite read-only, 외부 호출 0, 주문 0을 유지하고 실제 체결 수익률은 측정하지 않는다.

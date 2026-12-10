@@ -55,6 +55,17 @@ function reboundStatus(plan: SavedStrategyPlanMonitor): string {
   const status = rebound.status === "PASS" ? "추천 당시 통과" : rebound.status === "WARN" ? "추천 당시 미충족" : rebound.status;
   return status + (rebound.basis ? " · " + rebound.basis : "");
 }
+function policyLabel(policyId: string | undefined): string {
+  switch (policyId) {
+    case "TARGET1_FULL_EXIT": return "기존 1차 목표 전량 종료";
+    case "ATR_TRAIL_1_5": return "2차 목표 후 ATR 1.5배 추적";
+    case "ATR_TRAIL_2_0": return "2차 목표 후 ATR 2.0배 추적";
+    case "ATR_TRAIL_2_5": return "2차 목표 후 ATR 2.5배 추적";
+    case "MA20_TRAIL": return "2차 목표 후 MA20 추적";
+    case "CONFIRMED_SWING_LOW_TRAIL": return "2차 목표 후 확정 Swing Low 추적";
+    default: return policyId || "정책 정보 없음";
+  }
+}
 function exitReasonLabel(reason: string | null | undefined): string {
   if (!reason) return "청산 사유 미확인";
   if (reason.startsWith("STOP")) return "손절 기준";
@@ -118,7 +129,7 @@ function virtualExecutionDetails(execution?: SavedVirtualExecution) {
       {(status === "CLOSED" || status === "CENSORED") && (
         <p className="scanner-strategy-footnote">
           저장된 청산 정책을 적용하고 다음 거래일 시가 매수를 가정한 시뮬레이션입니다. 실제 주문이나 계좌 체결 내역은 아닙니다.
-          {execution.policy?.policy_id ? " 정책 " + execution.policy.policy_id + " · " + (execution.policy.policy_version || "") + "." : ""}
+          {execution.policy?.policy_id ? " 적용 정책: " + policyLabel(execution.policy.policy_id) + " · " + (execution.policy.policy_version || "") + "." : ""}
         </p>
       )}
     </div>
