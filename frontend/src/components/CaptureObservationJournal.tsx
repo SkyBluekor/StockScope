@@ -184,7 +184,6 @@ export default function CaptureObservationJournal({
                     <tr>
                       <th scope="col">저장 후보</th>
                       <th scope="col">근거</th>
-                      <th scope="col">전략 기준</th>
                       <th scope="col">5거래일</th>
                       <th scope="col">10거래일</th>
                       <th scope="col">20거래일</th>
@@ -210,6 +209,7 @@ export default function CaptureObservationJournal({
                           <small>{candidate.market} · {candidate.ticker}
                             {candidate.rank != null ? " · 순위 " + candidate.rank : ""}
                           </small>
+                          <StrategyPlanMonitor plan={candidate.strategy_plan} />
                         </th>
                         <td>
                           {candidate.action === "ENTRY_CANDIDATE"
@@ -218,7 +218,6 @@ export default function CaptureObservationJournal({
                             : "원본 근거 부족"
                             : "참조 기록"}
                         </td>
-                        <td><StrategyPlanMonitor plan={candidate.strategy_plan} /></td>
                         {(["5d", "10d", "20d"] as const).map(window => (
                           <td key={window} title={candidate.windows[window]?.status}>
                             {windowLabel(candidate.windows[window])}

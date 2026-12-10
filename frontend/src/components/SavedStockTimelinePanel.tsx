@@ -149,7 +149,6 @@ export default function SavedStockTimelinePanel({
                 <th scope="col">전략</th>
                 <th scope="col">당시 상태</th>
                 <th scope="col">근거</th>
-                <th scope="col">전략 기준</th>
                 <th scope="col">5거래일</th>
                 <th scope="col">10거래일</th>
                 <th scope="col">20거래일</th>
@@ -164,12 +163,11 @@ export default function SavedStockTimelinePanel({
                         <small>동일 기준일 반복 수집</small>}
                     </th>
                     <td>{entry.rank ?? "미확인"}</td>
-                    <td>{entry.strategy || "미확인"}</td>
+                    <td>{entry.strategy || "미확인"}<StrategyPlanMonitor plan={entry.strategy_plan} /></td>
                     <td>{actionLabel(entry.action)}
                       {entry.candidate_state && <small>{entry.candidate_state}</small>}
                     </td>
                     <td>{statusLabel(entry.integrity_category)}</td>
-                    <td><StrategyPlanMonitor plan={entry.strategy_plan} /></td>
                     {(["5d", "10d", "20d"] as const).map(window => (
                       <td key={window} title={entry.windows[window]?.status}>
                         {observationLabel(entry.windows[window])}
