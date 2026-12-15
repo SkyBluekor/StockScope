@@ -19,6 +19,9 @@ import {
   getLiveHoldingManagementProximity,
   getHoldingChart,
   getHoldingTimeline,
+  getHoldingDecisionTradeHistory,
+  type HoldingDecisionTradeHistory,
+  type HistoricalHoldingDecision,
   getHoldingWorkspaceContext,
   listHoldingAccounts,
   listHoldingStocks,
@@ -417,6 +420,97 @@ function HoldingsActionOverview({ stocks, refreshKey, onSelect }: {
       <small style={{color:"var(--text-muted)"}}>우선순위는 확인할 관리 조건의 순서입니다. 최신 시장 공표·증권사 잔고·주문 체결·자동매매를 증명하지 않습니다. 추가 매수 정책은 미검증 상태이며 이 화면에서 적용하지 않습니다.</small>
     </>}
   </section>;
+}
+
+const historicalAction: Record<string, string> = {
+  HOLD: "계획 유지", STOP: "손절 기준 대응", TAKE_PROFIT: "이익 실현 검토",
+  REDUCE: "일부 축소 검토", EXIT: "종료 검토", ADD: "추가 매수 검토",
+};
+const historicalStatus: Record<string, string> = {
+  ACTIONABLE: "대응 판단", REVIEW_REQUIRED: "검토 필요", DEFERRED: "판단 보류",
+  INSUFFICIENT_DATA: "자료 부족", CONFLICT: "계획 충돌",
+};
+const historicalField: Record<string, string> = {
+  status: "판단 상태", primary_action: "대응 방향", source_active_plan_id: "적용 계획",
+  source_active_plan_version: "계획 버전", source_analysis_revision_id: "분석 근거",
+  valuation_market_date: "평가 기준일", valuation_price: "평가 가격",
+  source_position_quantity: "보유 수량", source_position_average_price: "평균단가",
+  decision_policy_version: "판단 정책",
+};
+const historyLink: Record<string, string> = {
+  NO_PRIOR_DECISION: "거래 전 저장 판단 없음", TIME_UNVERIFIED: "기록 시점 확인 불가",
+  AMBIGUOUS_DECISION_TIME: "기록 순서 불확실", PRIOR_RECORD_ONLY: "시간상 앞선 저장 판단 (직접 연결 미확인)",
+  PRIOR_STATE_MISMATCH: "이전 판단과 거래 직전 보유 상태 또는 분석 근거 불일치",
+};
+function historicDecisionText(d: HistoricalHoldingDecision) {
+  return (d.primary_action ? historicalAction[d.primary_action] ?? d.primary_action : "대응 방향 미확정")
+    + " · " + (historicalStatus[d.status] ?? d.status);
+}
+function historicReason(d: HistoricalHoldingDecision) {
+  return d.alternatives?.find(o => o.action === d.primary_action)?.reason
+    ?? d.limitations?.[0]?.message ?? "별도 저장된 설명 없음";
+}
+
+function HoldingDecisionTradeReview({ stock, refreshKey }: { stock: HoldingStock; refreshKey: number }) {
+  const [opened, setOpened] = useState(false);
+  const [retry, setRetry] = useState(0);
+  const [result, setResult] = useState<{ refreshKey: number; retry: number; data: HoldingDecisionTradeHistory | null; error: string | null } | null>(null);
+  useEffect(() => {
+    if (!opened) return;
+    const controller = new AbortController();
+    void getHoldingDecisionTradeHistory(stock.stock_id, { signal: controller.signal }).then(data => {
+      if (controller.signal.aborted) return;
+      if (data.contract !== "HOLDING_DECISION_TRADE_HISTORY_V1" || data.stock_id !== stock.stock_id
+        || data.market !== stock.market || data.ticker !== stock.ticker || data.read_only !== true
+        || !Array.isArray(data.decisions) || !Array.isArray(data.trades))
+        throw new Error("선택 종목의 원본 이력 응답이 일치하지 않습니다.");
+      setResult({ refreshKey, retry, data, error: null });
+    }).catch(error => {
+      if (!controller.signal.aborted) setResult({ refreshKey, retry, data: null,
+        error: readableError(error, "저장 판단과 매매 기록을 불러오지 못했습니다.") });
+    });
+    return () => controller.abort();
+  }, [opened, stock.stock_id, stock.market, stock.ticker, refreshKey, retry]);
+  const current = result?.refreshKey === refreshKey && result.retry === retry ? result : null;
+  const report = current?.data;
+  return <details className="holdings-secondary-details" open={opened}
+    onToggle={e => setOpened(e.currentTarget.open)}>
+    <summary>보유 판단 변경 및 실제 매매 사후 검토</summary>
+    {opened && <section aria-label="보유 판단 변경 및 실제 매매 사후 검토" style={{padding:12}}>
+      <div className="holdings-section-head">
+        <div><h3>저장 판단과 거래 기록</h3><span>{stock.name} · 열린/종료된 실제 보유 기록 (가상 제외)</span></div>
+        <button type="button" className="holdings-secondary" onClick={() => setRetry(n => n+1)}>이력 다시 조회</button>
+      </div>
+      <p>과거에 실제로 저장한 판단을 비교합니다. 전 거래일 기록이 없으면 가장 가까운 이전 저장 기록만 표시하며 과거 판단을 새로 생성하지 않습니다.</p>
+      {!current && <p role="status">저장된 이력을 확인하는 중입니다.</p>}
+      {current?.error && <p role="alert">{current.error}</p>}
+      {report && <>
+        <h4>판단 변경 이력 ({report.decisions.length}건)</h4>
+        {report.decisions_truncated && <p>최근 100건만 표시합니다. 전체 이력이 아닙니다.</p>}
+        {!report.decisions.length ? <p>저장된 보유 판단이 없습니다.</p> :
+          <div className="holdings-timeline-table-wrap" role="region" aria-label="보유 판단 변경 이력" tabIndex={0}>
+          <table className="holdings-timeline-table"><thead><tr><th>저장 시각 / 계좌</th><th>이전 → 당시 판단</th><th>변경 근거</th><th>평가일 / 계획</th></tr></thead>
+          <tbody>{report.decisions.map(row => <tr key={row.decision.decision_id}>
+            <td>{compactDateTime(row.decision.created_at)}<br/><small>{row.account_name}</small></td>
+            <td>{row.previous_record ? historicDecisionText(row.previous_record) + " → " : "이전 비교 불가 · "}<strong>{historicDecisionText(row.decision)}</strong></td>
+            <td>{row.previous_record ? (row.changed_fields.map(f => historicalField[f] ?? f).join(" · ") || "표시 항목 변경 없음") : (historyLink[row.comparison_status] ?? "이전 판단 없음")}<br/>{historicReason(row.decision)}</td>
+            <td>{compactDate(row.decision.valuation_market_date)}<br/>{money(row.decision.valuation_price)} · 계획 {row.decision.source_active_plan_version ?? "없음"}</td>
+          </tr>)}</tbody></table></div>}
+        <h4>기록된 매수·매도 ({report.trades.length}건)</h4>
+        {report.trades_truncated && <p>최근 100건만 표시합니다. 전체 거래 성과가 아닙니다.</p>}
+        {!report.trades.length ? <p>기록된 매수·매도가 없습니다. 잔고 등록·동기화·정정은 거래로 간주하지 않습니다.</p> :
+          <div className="holdings-timeline-table-wrap" role="region" aria-label="실제 매매 사후 검토 표" tabIndex={0}>
+          <table className="holdings-timeline-table"><thead><tr><th>거래 시각 / 계좌</th><th>수량 / 단가</th><th>매도 손익 (비용 전)</th><th>거래 전 저장 판단 / 연결 상태</th></tr></thead>
+          <tbody>{report.trades.map(trade => <tr key={trade.event_id}>
+            <td>{trade.effective_at ? compactDateTime(trade.effective_at) : "시각 미확인"}<br/><small>{trade.account_name}</small></td>
+            <td><strong>{trade.event_type === "SELL" ? "매도" : "매수"}</strong> {quantity(trade.quantity_delta)}주<br/>{money(trade.unit_price)}</td>
+            <td className={pnlSignClass(trade.gross_realized_pnl)}>{trade.event_type === "SELL" ? signedMoney(trade.gross_realized_pnl) : "—"}{trade.event_type === "SELL" && trade.gross_realized_pnl == null && <small> 계산 근거 부족</small>}</td>
+            <td>{trade.prior_decision && <><strong>{historicDecisionText(trade.prior_decision)}</strong><br/>{compactDateTime(trade.prior_decision.created_at)}<br/></>}{historyLink[trade.link_status] ?? "연결 근거 확인 불가"}</td>
+          </tr>)}</tbody></table></div>}
+        <small>손익은 원장에 기록한 매도 수량 × (매도가 − 매도 직전 평단)으로 계산하며 수수료·세금은 미반영입니다. 시간상 앞선 판단은 직접 연결이나 당시 유효성, 실제 체결, 판단의 옳고 그름을 증명하지 않습니다.</small>
+      </>}
+    </section>}
+  </details>;
 }
 
 function historyRequirement(error: HoldingsApiError) {
@@ -924,6 +1018,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
       const rows = await listHoldingStocks();
       if (!Array.isArray(rows)) throw new Error("내 종목 목록 응답 형식이 올바르지 않습니다.");
       setStocks(rows);
+      setOverviewRefreshKey(key => key + 1);
       setStockListLoaded(true);
       const navigationTargetId = !navigationTargetConsumedRef.current && navigationTarget
         ? rows.find(
@@ -3000,6 +3095,8 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
         </div>
       </section>
 
+      {detail && detail.stock_id === selectedStockId && !selectedDetailError &&
+        <HoldingDecisionTradeReview key={detail.stock_id} stock={detail} refreshKey={overviewRefreshKey + chartRefreshKey} />}
       <section className="holdings-timeline-pane">
         <div className="holdings-section-head">
           <div>

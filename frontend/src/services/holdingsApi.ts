@@ -364,6 +364,43 @@ export type HoldingDecisionRecord = {
   }>;
 };
 
+export type HistoricalHoldingDecision = Pick<HoldingDecisionRecord,
+  "decision_id" | "position_id" | "created_at" | "status" | "primary_action"
+  | "source_active_plan_id" | "source_active_plan_version" | "source_analysis_revision_id"
+  | "source_position_quantity" | "source_position_average_price" | "source_position_status"
+  | "valuation_market_date" | "valuation_price" | "decision_policy_version"
+  | "input_fingerprint" | "alternatives" | "limitations">;
+
+export type HoldingDecisionTradeHistory = {
+  contract: "HOLDING_DECISION_TRADE_HISTORY_V1";
+  stock_id: string; market: string; ticker: string;
+  decisions: Array<{
+    decision: HistoricalHoldingDecision; account_name: string;
+    previous_record: HistoricalHoldingDecision | null;
+    comparison_status: string; changed_fields: string[];
+  }>;
+  trades: Array<{
+    event_id: string; position_id: string; account_name: string; event_type: string;
+    effective_at: string | null; created_at: string;
+    quantity_delta: string | null; unit_price: string | null;
+    before_average_price: string | null; before_quantity: string | null; after_quantity: string | null;
+    analysis_revision_id: string | null; gross_realized_pnl: string | null;
+    prior_decision: HistoricalHoldingDecision | null; link_status: string;
+    direct_decision_link_verified: false;
+  }>;
+  decisions_truncated: boolean; trades_truncated: boolean;
+  read_only: true; broker_execution_verified: false;
+};
+
+export function getHoldingDecisionTradeHistory(
+  stockId: string, options: { signal?: AbortSignal } = {},
+): Promise<HoldingDecisionTradeHistory> {
+  return requestJson<HoldingDecisionTradeHistory>(
+    `/api/holdings/stocks/${encodeURIComponent(stockId)}/decision-trade-history`,
+    { signal: options.signal },
+  );
+}
+
 export type HoldingDecisionSupportResponse = {
   stock_id: string;
   market: string;

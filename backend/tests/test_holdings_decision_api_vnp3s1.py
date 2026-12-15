@@ -753,3 +753,51 @@ def test_p004_phase9_failed_recovery_write_preserves_history_and_plan(api_env):
     assert _p004_counts(catalog, opened.position.id)["holding_recovery_assessment"] == 1
     assert _p004_counts(catalog, opened.position.id)["active_plan_ids"] == [first_plan.id]
     assert len(catalog.list_position_events(opened.position.id)) == baseline["position_events"]
+
+
+
+def test_history_is_read_only_and_does_not_create_migration(api_env):
+    client, opened = api_env["client"], api_env["opened"]
+    path = f"/api/holdings/stocks/{opened.stock_id}/decision-trade-history"
+    before = api_env["holdings_db"].read_bytes()
+    result = client.get(path)
+    assert result.status_code == 409
+    assert result.json()["detail"]["code"] == "HOLD_DECISION_MIGRATION_REQUIRED"
+    assert api_env["holdings_db"].read_bytes() == before
+    assert client.get(path + "?limit=201").status_code == 422
+
+
+def test_history_pairs_only_earlier_decision_and_closed_real_trade(api_env, monkeypatch):
+    import app.holdings.decision_support as support
+
+    client, catalog, opened = api_env["client"], api_env["catalog"], api_env["opened"]
+    migrate_holdings_decision_store(api_env["holdings_db"])
+    life = PositionLifecycleService(catalog)
+    # First sale happened before the saved decision; second afterwards.
+    life.record_sell(position_id=opened.position.id, quantity="2", unit_price="110",
+                     effective_at="2026-09-24T10:00:00+09:00")
+    monkeypatch.setattr(support, "_now", lambda: "2026-09-24T02:00:00+00:00")
+    made = client.post(f"/api/holdings/positions/{opened.position.id}/decisions/evaluate")
+    assert made.status_code == 200
+    decision = made.json()["decision"]
+    life.record_sell(position_id=opened.position.id, quantity="8", unit_price="95",
+                     effective_at="2026-09-24T12:00:00+09:00")
+    before = api_env["holdings_db"].read_bytes()
+    path = f"/api/holdings/stocks/{opened.stock_id}/decision-trade-history"
+    res = client.get(path)
+    assert res.status_code == 200
+    report = res.json()
+    assert report["read_only"] is True and report["broker_execution_verified"] is False
+    assert len(report["decisions"]) == 1
+    assert report["decisions"][0]["decision"]["decision_id"] == decision["decision_id"]
+    assert report["decisions"][0]["previous_record"] is None
+    later, earlier = report["trades"]
+    assert later["gross_realized_pnl"] == "-40"
+    assert later["link_status"] == "PRIOR_RECORD_ONLY"
+    assert later["prior_decision"]["decision_id"] == decision["decision_id"]
+    assert later["direct_decision_link_verified"] is False
+    assert earlier["gross_realized_pnl"] == "20"
+    assert earlier["link_status"] == "NO_PRIOR_DECISION"
+    assert earlier["prior_decision"] is None
+    assert client.get(path + "?limit=1").json()["trades_truncated"] is True
+    assert api_env["holdings_db"].read_bytes() == before

@@ -656,6 +656,19 @@ def stock_decision_support(stock_id: str) -> dict[str, Any]:
         _raise_holdings_error(error)
 
 
+@router.get("/stocks/{stock_id}/decision-trade-history")
+def stock_decision_trade_history(
+    stock_id: str, limit: int = Query(default=100, ge=1, le=200),
+) -> dict[str, Any]:
+    # Unlike the legacy _catalog() helper, this GET must not initialize or migrate.
+    raw = os.getenv("STOCKSCOPE_HOLDINGS_DB")
+    catalog = HoldingsCatalog(Path(raw) if raw else DEFAULT_HOLDINGS_DB)
+    try:
+        return _decision_support_service(catalog).history_for_stock(stock_id, limit=limit)
+    except (HoldingsCatalogError, HoldingsDecisionSupportError) as error:
+        _raise_holdings_error(error)
+
+
 @router.post("/positions/{position_id}/decisions/evaluate")
 def evaluate_holding_decision(position_id: str) -> dict[str, Any]:
     catalog = _catalog()
