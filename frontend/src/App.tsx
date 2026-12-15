@@ -25,6 +25,7 @@ import {
 import {
   readAnalysisSelectionContext,
   writeAnalysisSelectionContext,
+  writeTrackingMode,
 } from "./services/uiSession";
 import {
   fetchMacroReferenceDiagnostic,
@@ -1106,6 +1107,8 @@ const strategyName: Record<string, string> = {
               macroReferenceError={macroReferenceError}
               onReload={() => void loadDashboard()}
               onNavigate={navigateApp}
+              onOpenPerformance={()=>{writeTrackingMode("recommendations");navigateApp("simulation");}}
+              onOpenHolding={openHoldingsForStock}
               onMarketScan={openMarketScan}
             />
           ) : appPage === "analysis" ? (

@@ -28,3 +28,15 @@
 .paper-chart-date { display:flex; flex-wrap:wrap; align-items:center; gap:10px; margin-top:12px; font-size:.85rem; }
 .paper-chart-date input { flex:1 1 140px; min-width:0; }
 .paper-equity-chart p { font-variant-numeric:tabular-nums; margin:8px 0 0; }
+
+.today-investment { margin: 14px 0 20px; padding:16px; border:1px solid var(--border-color,#52606b55); border-radius:12px; }
+.today-investment-head { display:flex; gap:12px; align-items:center; justify-content:space-between; flex-wrap:wrap; }
+.today-investment-head h2 { margin:0; font-size:1.15rem; }
+.today-investment-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); gap:12px; margin:14px 0; }
+.today-investment-grid article { min-width:0; border:1px solid var(--border-color,#52606b55); border-radius:10px; padding:12px; }
+.today-investment-grid h3 { margin:0 0 8px; font-size:.95rem; }
+.today-investment-grid p { margin:6px 0; font-size:.85rem; }
+.today-investment-grid strong { font-variant-numeric:tabular-nums; }
+.today-investment-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+.today-investment-actions button { font-size:.85rem; }
+.today-investment-note { font-size:.8rem; opacity:.82; }

@@ -1,4 +1,5 @@
 import type { IndexPoint, MarketDashboard } from "../services/api";
+import TodayInvestmentOverview from "./TodayInvestmentOverview";
 import type { MarketScanRequest } from "../services/investmentNavigation";
 import type {
   MacroReferenceDiagnosticResponse,
@@ -14,6 +15,8 @@ type Props = {
   macroReferenceError: string | null;
   onReload: () => void;
   onNavigate: (page: "analysis" | "scanner" | "holdings") => void;
+  onOpenPerformance: () => void;
+  onOpenHolding: (target:{market:"KOSPI"|"KOSDAQ";ticker:string;name:string})=>void;
   onMarketScan?: (request: MarketScanRequest) => void;
 };
 
@@ -125,6 +128,8 @@ export default function MarketOverviewWorkspace({
   macroReferenceError,
   onReload,
   onNavigate,
+  onOpenPerformance,
+  onOpenHolding,
   onMarketScan,
 }: Props) {
   const aligned = Boolean(dashboard?.data_freshness.kospi_data_date
@@ -167,6 +172,9 @@ export default function MarketOverviewWorkspace({
           </details>}
         </div>
       </header>
+
+      <TodayInvestmentOverview commonDate={commonDate} marketLoading={loading}
+        onOpenPerformance={onOpenPerformance} onOpenHolding={onOpenHolding} onOpenHoldings={()=>onNavigate("holdings")} onMarketReload={onReload}/>
 
       {loading && <div className="market-r02-state" role="status">{dashboard ? "갱신 중 · 마지막 조회 결과" : "시장 자료 조회 중"}</div>}
       {error && (

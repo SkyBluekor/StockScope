@@ -747,8 +747,8 @@ function jsonInit(method: string, body?: unknown): RequestInit {
   };
 }
 
-export function listHoldingStocks(): Promise<HoldingStock[]> {
-  return requestJson<HoldingStock[]>("/api/holdings/stocks");
+export function listHoldingStocks(options: { savedOnly?: boolean; signal?: AbortSignal } = {}): Promise<HoldingStock[]> {
+  return requestJson<HoldingStock[]>("/api/holdings/stocks" + (options.savedOnly ? "?saved_only=true" : ""), { signal: options.signal, cache: "no-store" });
 }
 
 export function getHoldingWorkspaceContext(

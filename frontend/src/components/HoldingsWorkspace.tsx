@@ -251,7 +251,7 @@ const overviewNumber = (value: unknown): number | null => {
   return Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER ? n : null;
 };
 const overviewActual = (stock: HoldingStock) => stock.positions.filter(p =>
-  p.status === "OPEN" && p.account_kind !== "VIRTUAL");
+  p.status === "OPEN" && ["MANUAL","BROKER"].includes(p.account_kind) && p.broker_environment !== "VIRTUAL");
 const overviewPositionKey = (p: HoldingPosition) =>
   JSON.stringify([p.position_id, p.account_id, p.account_kind, p.quantity, p.average_price, p.cost_basis]);
 const overviewFallback = (stock: HoldingStock, note: string): OverviewRow => ({
@@ -341,7 +341,7 @@ function projectHoldingOverview(stock: HoldingStock, context: HoldingWorkspaceCo
     pnl: valid ? pnl : null, valuationNote, actions };
 }
 
-function HoldingsActionOverview({ stocks, refreshKey, onSelect }: {
+export function HoldingsActionOverview({ stocks, refreshKey, onSelect }: {
   stocks: HoldingStock[];
   refreshKey: number;
   onSelect: (stockId: string) => void;

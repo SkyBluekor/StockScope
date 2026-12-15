@@ -1905,3 +1905,33 @@ test("saved portfolio shows daily equity and benchmark with read-only refresh",a
   expect(violations).toEqual([]);
   expect(pageErrors).toEqual([]);
 });
+
+
+test("today investment overview opens saved holdings and recommendation performance without automatic replay",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  let listReads=0,replays=0;
+  await page.route("**/api/holdings/stocks?*",route=>{
+    listReads++;
+    expect(route.request().method()).toBe("GET");
+    expect(new URL(route.request().url()).searchParams.get("saved_only")).toBe("true");
+    return fulfill(route,[]);
+  });
+  await page.route("**/api/simulation/prospective/paper-portfolio?*",route=>{
+    replays++;
+    return fulfill(route,{contract:"STOCKSCOPE_SAVED_PORTFOLIO_V1",status:"INSUFFICIENT_EVIDENCE",read_only:true,reason:"CALENDAR_UNRESOLVED"});
+  });
+  await page.goto("/dashboard");
+  const today=page.getByRole("region",{name:"오늘의 투자 현황"});
+  await expect(today).toBeVisible();
+  await expect(today).toContainText("실제 보유 0종목");
+  expect(listReads).toBeGreaterThan(0);
+  expect(replays).toBe(0);
+  await today.getByRole("button",{name:"저장 시세로 성과 재계산",exact:true}).click();
+  await expect(today).toContainText("확정 거래일 자료 부족");
+  expect(replays).toBe(1);
+  await today.getByRole("button",{name:"추천 성과 상세",exact:true}).click();
+  await expect(page.getByRole("tab",{name:"추천 성과 검증",exact:true})).toHaveAttribute("aria-selected","true");
+  expect(calls.filter(x=>x.method==="POST"&&x.path==="/api/backtest/scanner/jobs")).toHaveLength(0);
+  expect(violations).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});

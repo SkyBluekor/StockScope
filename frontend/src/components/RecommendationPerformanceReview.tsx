@@ -163,7 +163,7 @@ type PortfolioTrade = {
   settlement_date?:string|null;
 };
 type EquityPoint = {date:string;equity_won:number;return_pct:number;drawdown_pct:number;available_cash_won:number;unsettled_won:number;open_mark_won:number;open_count:number;realized_net_pnl_won:number;kospi_return_pct:number;kosdaq_return_pct:number};
-type PortfolioReport = {
+export type PortfolioReport = {
   contract:string; status:string; reason?:string; detail?:string; read_only:boolean;
   assumptions?:{initial_capital_won:number;position_limit:number;holding_days:number;round_trip_cost_pct:number;window_days:number;reference_date:string;cutoff:string;slot_budget_won:number};
   coverage?:{capture_count:number;candidate_count:number;session_count:number};
@@ -172,6 +172,27 @@ type PortfolioReport = {
   daily_equity_curve_available?:boolean;max_drawdown_pct?:number|null;equity_curve?:EquityPoint[];
   benchmarks?:Record<string,{return_pct:number;excess_return_pp:number}>;
 };
+export type PortfolioInputs = {initial_capital_won:number;position_limit:number;window_days:number;holding_days:number;round_trip_cost_pct:number;reference_date?:string};
+export const defaultPortfolioInputs:PortfolioInputs = {initial_capital_won:10000000,position_limit:5,window_days:30,holding_days:20,round_trip_cost_pct:.3};
+let lastPortfolio: {report:PortfolioReport;inputs:PortfolioInputs;computedAt:string} | null = null;
+let lastPortfolioAttempt=0;
+export function readLastPortfolio(){return lastPortfolio;}
+export function invalidateLastPortfolio(){lastPortfolio=null;lastPortfolioAttempt++;}
+export async function calculateSavedPortfolio(inputs:PortfolioInputs,signal?:AbortSignal):Promise<PortfolioReport>{
+  const attempt=++lastPortfolioAttempt;
+  const q=new URLSearchParams(Object.entries(inputs).filter(([,v])=>v!=null&&v!=="").map(([k,v])=>[k,String(v)]));
+  const response=await fetch("/api/simulation/prospective/paper-portfolio?"+q,{cache:"no-store",signal});
+  if(!response.ok)throw Error("가상 포트폴리오 조회 실패");
+  const next:PortfolioReport=await response.json();
+  if(next.contract!=="STOCKSCOPE_SAVED_PORTFOLIO_V1"||next.read_only!==true)throw Error("가상 원장 응답 확인 실패");
+  if(next.status==="READY"&&(!next.summary||!next.assumptions||!Array.isArray(next.trades)
+    ||next.assumptions.initial_capital_won!==inputs.initial_capital_won||next.assumptions.position_limit!==inputs.position_limit
+    ||next.assumptions.window_days!==inputs.window_days||next.assumptions.holding_days!==inputs.holding_days
+    ||next.assumptions.round_trip_cost_pct!==inputs.round_trip_cost_pct||(inputs.reference_date&&next.assumptions.reference_date!==inputs.reference_date)
+    ||![next.summary.final_equity_won,next.summary.net_pnl_won,next.summary.net_return_pct,next.summary.realized_net_pnl_won,next.summary.open_net_pnl_won].every(Number.isFinite)))throw Error("계산 조건 또는 성과 근거 불일치");
+  if(attempt===lastPortfolioAttempt&&!signal?.aborted)lastPortfolio={report:next,inputs:{...inputs},computedAt:new Date().toISOString()};
+  return next;
+}
 const portfolioLabels:Record<string,string> = {
   CLOSED:"청산", OPEN:"보유 중", ALREADY_HELD:"중복 보유 차단", POSITION_LIMIT:"보유 한도",
   INSUFFICIENT_AVAILABLE_CASH:"현금 부족", NO_ENTRY:"미진입", AFTER_ASSUMED_ENTRY:"사후 생성 제외",
@@ -183,7 +204,7 @@ const portfolioLabels:Record<string,string> = {
   INVALID_QUERY:"입력 범위 확인 필요", INVALID_SIGNAL:"신호일 또는 가격 근거 불일치",
   EMPTY_CALENDAR:"확정 거래일 없음", DAILY_MARK_UNAVAILABLE:"보유 일별 종가 확인 불가",
 };
-const portfolioLabel=(v?:string)=>v?(portfolioLabels[v]||label(v)):"—";
+export const portfolioLabel=(v?:string)=>v?(portfolioLabels[v]||label(v)):"—";
 function PortfolioDailyPerformance({report}:{report:PortfolioReport}){
   const points=report.equity_curve??[],s=report.summary;
   const [metric,setMetric]=useState<"return"|"equity"|"drawdown">("return");
@@ -232,14 +253,15 @@ function PortfolioDailyPerformance({report}:{report:PortfolioReport}){
 }
 
 function SavedPortfolioReview(){
-  const [capital,setCapital]=useState("10000000");
-  const [slots,setSlots]=useState(5);
-  const [windowDays,setWindowDays]=useState(30);
-  const [days,setDays]=useState(20);
-  const [cost,setCost]=useState("0.3");
-  const [reference,setReference]=useState("");
+  const [initial]=useState(()=>readLastPortfolio());
+  const [capital,setCapital]=useState(String(initial?.inputs.initial_capital_won??10000000));
+  const [slots,setSlots]=useState(initial?.inputs.position_limit??5);
+  const [windowDays,setWindowDays]=useState(initial?.inputs.window_days??30);
+  const [days,setDays]=useState(initial?.inputs.holding_days??20);
+  const [cost,setCost]=useState(String(initial?.inputs.round_trip_cost_pct??.3));
+  const [reference,setReference]=useState(initial?.inputs.reference_date??"");
   const [busy,setBusy]=useState(false);
-  const [report,setReport]=useState<PortfolioReport|null>(null);
+  const [report,setReport]=useState<PortfolioReport|null>(initial?.report??null);
   const [error,setError]=useState("");
   const [filter,setFilter]=useState("ALL");
   const amount=Number(capital),fee=Number(cost);
@@ -248,16 +270,7 @@ function SavedPortfolioReview(){
     if(busy||!valid)return;
     setBusy(true);setError("");setReport(null);
     try{
-      const q=new URLSearchParams({initial_capital_won:String(amount),position_limit:String(slots),window_days:String(windowDays),holding_days:String(days),round_trip_cost_pct:String(fee)});
-      if(reference)q.set("reference_date",reference);
-      const response=await fetch("/api/simulation/prospective/paper-portfolio?"+q,{cache:"no-store"});
-      if(!response.ok)throw Error("가상 포트폴리오 조회 실패");
-      const next:PortfolioReport=await response.json();
-      if(next.contract!=="STOCKSCOPE_SAVED_PORTFOLIO_V1"||next.read_only!==true)throw Error("가상 원장 응답 확인 실패");
-      if(next.status==="READY"&&(!next.summary||!next.assumptions||!Array.isArray(next.trades)
-        ||next.assumptions.initial_capital_won!==amount||next.assumptions.position_limit!==slots
-        ||next.assumptions.window_days!==windowDays||next.assumptions.holding_days!==days
-        ||next.assumptions.round_trip_cost_pct!==fee||(reference&&next.assumptions.reference_date!==reference)))throw Error("계산 조건 불일치");
+      const next=await calculateSavedPortfolio({initial_capital_won:amount,position_limit:slots,window_days:windowDays,holding_days:days,round_trip_cost_pct:fee,...(reference?{reference_date:reference}:{})});
       setReport(next);
     }catch(e){setError(e instanceof Error?e.message:"가상 포트폴리오 계산 실패");}
     finally{setBusy(false);}

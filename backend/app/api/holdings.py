@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sqlite3
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -66,6 +67,7 @@ from app.holdings.lifecycle import (
 from app.holdings.performance import HoldingsPerformanceError, HoldingPerformanceService
 from app.holdings.management import HoldingsManagementError, HoldingManagementService
 from app.holdings.recovery import HoldingRecoveryService, HoldingsRecoveryError
+from app.holdings.read_only_catalog import ReadOnlyHoldingsCatalog
 from app.holdings.workspace_query import (
     HoldingsWorkspaceQueryError,
     HoldingsWorkspaceQueryService,
@@ -614,7 +616,44 @@ def _stored_analysis_payload(
 
 
 @router.get("/stocks")
-def list_stocks() -> list[dict[str, Any]]:
+def list_stocks(saved_only: bool = False) -> list[dict[str, Any]]:
+    if saved_only:
+        # Dashboard snapshot: no initialization, analysis calculation or provider calls.
+        raw = os.getenv("STOCKSCOPE_HOLDINGS_DB")
+        catalog = ReadOnlyHoldingsCatalog(Path(raw) if raw else DEFAULT_HOLDINGS_DB)
+        try:
+            with catalog.connection() as conn:
+                conn.execute("BEGIN")
+                rows = conn.execute("""
+                    SELECT s.id AS stock_id,s.market,s.ticker,s.name,s.watch_enabled,
+                           p.id AS position_id,p.position_account_id AS account_id,p.status,
+                           p.current_quantity AS quantity,p.current_average_price AS average_price,
+                           p.current_cost_basis AS cost_basis,p.opened_at,p.closed_at,p.opened_reason,
+                           p.last_observed_at,a.provider,a.account_kind,a.broker_environment,a.display_name AS account_name
+                    FROM monitored_stock s
+                    JOIN holding_position p ON p.monitored_stock_id=s.id
+                    JOIN position_account a ON a.id=p.position_account_id
+                    WHERE p.status='OPEN' AND a.account_kind IN ('MANUAL','BROKER')
+                      AND COALESCE(a.broker_environment,'REAL')!='VIRTUAL'
+                    ORDER BY s.market,s.ticker,p.id
+                """).fetchall()
+                result = {}
+                for row in rows:
+                    stock = result.setdefault(row["stock_id"], {
+                        "stock_id": row["stock_id"], "market": row["market"], "ticker": row["ticker"],
+                        "name": row["name"], "watch_enabled": bool(row["watch_enabled"]),
+                        "is_held": True, "positions": [], "current_analysis": None, "decision_context": None,
+                    })
+                    stock["positions"].append({k: row[k] for k in (
+                        "position_id","account_id","status","quantity","average_price","cost_basis",
+                        "opened_at","closed_at","opened_reason","last_observed_at","provider",
+                        "account_kind","broker_environment","account_name",
+                    )})
+                return list(result.values())
+        except HoldingsCatalogError as error:
+            _raise_holdings_error(error)
+        except sqlite3.Error as error:
+            raise HTTPException(status_code=409, detail={"code":"HOLD_SAVED_LIST_UNAVAILABLE","message":"저장 보유 원장을 확인할 수 없습니다."}) from error
     catalog = _catalog()
     try:
         targets = _history_service(catalog).list_analysis_targets()
