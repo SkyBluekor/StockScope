@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { listSavedCaptureJournal, type SavedCaptureJournalItem } from "../services/api";
 import CaptureObservationJournal from "./CaptureObservationJournal";
+import SavedLossReview from "./SavedLossReview";
 import "./captureObservationJournal.css";
 import "./recommendationPerformanceReview.css";
 
@@ -313,14 +314,15 @@ function SavedPortfolioReview(){
 }
 
 export default function RecommendationPerformanceReview() {
-  const [mode,setMode]=useState<"series"|"single"|"portfolio">("series");
+  const [mode,setMode]=useState<"series"|"single"|"portfolio"|"loss">("series");
   return <div>
     <div className="paper-segments" role="group" aria-label="추천 성과 조회 방식" style={{marginBottom:12}}>
       <button type="button" aria-pressed={mode==="series"} onClick={()=>setMode("series")}>지속 추적</button>
       <button type="button" aria-pressed={mode==="portfolio"} onClick={()=>setMode("portfolio")}>가상 포트폴리오</button>
+      <button type="button" aria-pressed={mode==="loss"} onClick={()=>setMode("loss")}>실패 분석</button>
       <button type="button" aria-pressed={mode==="single"} onClick={()=>setMode("single")}>추천 회차 상세</button>
     </div>
-    {mode==="series"?<RecommendationSeriesReview/>:mode==="portfolio"?<SavedPortfolioReview/>:<SingleRecommendationPerformanceReview/>}
+    {mode==="series"?<RecommendationSeriesReview/>:mode==="portfolio"?<SavedPortfolioReview/>:mode==="loss"?<SavedLossReview/>:<SingleRecommendationPerformanceReview/>}
   </div>;
 }
 

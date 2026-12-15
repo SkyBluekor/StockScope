@@ -1,0 +1,64 @@
+import {useState} from "react";
+import "./recommendationPerformanceReview.css";
+type Loss={capture_id:string;sample_index:number;market:string;ticker:string;name?:string;strategy:string;signal_date:string;entry_date:string;exit_date:string;entry_price?:number;exit_price?:number;stop_price?:number;signal_close?:number;signal_reference_stop?:number;target1_price?:number;net_pnl_won:number;net_return_pct?:number;exit_reason?:string;classification:string;snapshot_hash?:string;policy_id?:string;source_scanner_version?:string;source_input_fingerprint?:string;integrity_category?:string};
+type Blocked={capture_id:string;sample_index:number;market:string;ticker:string;name?:string;signal_date:string;prior_loss_capture_id:string;prior_loss_sample_index:number;prior_loss_exit_date:string;net_pnl_won:number|null};
+type Comparison={cooldown_sessions:number;status:string;blocked_count:number;avoided_loss_won:number|null;missed_gain_won:number|null;net_difference_won:number|null;baseline_closed_pnl_won:number|null;restricted_closed_pnl_won:number|null;unknown_blocked_count:number;blocked:Blocked[]};
+type Report={contract:string;status:string;read_only:boolean;production_change_allowed:boolean;reason?:string;detail?:string;
+  assumptions?:{purchase_budget_won:number;holding_days:number;round_trip_cost_pct:number;window_days:number;reference_date:string;cutoff:string};
+  coverage?:{capture_count:number;candidate_count:number;closed_eligible_count:number;loss_count:number;excluded_count:number;excluded?:Record<string,number>};
+  losses?:Loss[];strategies?:{strategy:string;closed_count:number;loss_count:number;loss_won:number;net_pnl_won:number;types:Record<string,number>}[];comparisons?:Comparison[]};
+const classes:Record<string,string>={GAP_STOP:"갭 손절",STOP:"손절",SAME_DAY_STOP_PRIORITY:"동일봉 손절 우선",COST_ERODED_GAIN:"거래비용으로 손실 전환",TRAILING_LOSS:"추적 보호선 청산 손실",TIME_EXIT_LOSS:"기간 종료 손실",OTHER_LOSS:"기타 청산 손실"};
+const reasons:Record<string,string>={CAPTURE_LIMIT:"추천 회차 한도 초과",CANDIDATE_LIMIT:"후보 수 한도 초과",CALENDAR_UNRESOLVED:"확정 거래일 자료 부족",NO_CAPTURES:"저장 추천 없음",CAPTURE_UNAVAILABLE:"추천 원본 확인 불가",SOURCE_CHANGED:"조회 중 자료 변경",SOURCE_UNAVAILABLE:"저장 자료 확인 불가",INVALID_SIGNAL:"추천 근거 불일치",INVALID_QUERY:"입력 범위 확인 필요"};
+const money=(v?:number|null,signed=false)=>v==null?"—":(signed&&v>0?"+":"")+v.toLocaleString("ko-KR",{maximumFractionDigits:0})+"원";
+const hypothesis=(k:string)=>({GAP_STOP:"갭 위험 또는 종목 변동성 조건이 부족했는지 조사",STOP:"진입 조건·손절 거리와 시장 환경 조사",SAME_DAY_STOP_PRIORITY:"일봉 내 체결 순서 불확실성 검토",COST_ERODED_GAIN:"비용 대비 목표 이익 폭 검토",TRAILING_LOSS:"보호선 갱신 및 이익 반납 범위 조사",TIME_EXIT_LOSS:"보유기간·추세 지속성 검토"} as Record<string,string>)[k]??"당시 청산 정책과 가격 근거 검토";
+export default function SavedLossReview(){
+  const [windowDays,setWindowDays]=useState(30),[days,setDays]=useState(20),[budget,setBudget]=useState("1000000"),[cost,setCost]=useState(".3");
+  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[report,setReport]=useState<Report|null>(null);
+  const [filter,setFilter]=useState("ALL"),[search,setSearch]=useState(""),[cooldown,setCooldown]=useState(5);
+  const amount=Number(budget),fee=Number(cost);
+  const valid=budget.trim()!==""&&cost.trim()!==""&&Number.isInteger(amount)&&amount>=1&&amount<=100000000&&Number.isFinite(fee)&&fee>=0&&fee<=5;
+  const a=report?.assumptions,c=report?.coverage;
+  const dirty=!!a&&(a.window_days!==windowDays||a.holding_days!==days||a.purchase_budget_won!==amount||a.round_trip_cost_pct!==fee);
+  const rows=(report?.losses??[]).filter(r=>(filter==="ALL"||r.classification===filter)&&[r.name,r.ticker,r.strategy].some(v=>String(v??"").toLowerCase().includes(search.trim().toLowerCase())));
+  const comparison=report?.comparisons?.find(r=>r.cooldown_sessions===cooldown);
+  async function run(){
+    if(!valid||busy)return;setBusy(true);setError("");setReport(null);
+    try{
+      const q=new URLSearchParams({window_days:String(windowDays),holding_days:String(days),purchase_budget_won:String(amount),round_trip_cost_pct:String(fee)});
+      const response=await fetch("/api/simulation/prospective/paper-loss-review?"+q,{cache:"no-store"});
+      if(!response.ok)throw Error("실패 분석 조회 실패");
+      const result:Report=await response.json();
+      if(result.contract!=="STOCKSCOPE_SAVED_LOSS_REVIEW_V1"||result.read_only!==true||result.production_change_allowed!==false)throw Error("실패 분석 계약 확인 실패");
+      if(result.status==="READY"&&(!result.assumptions||!result.coverage||!Array.isArray(result.losses)||!Array.isArray(result.strategies)||!Array.isArray(result.comparisons)
+        ||result.assumptions.window_days!==windowDays||result.assumptions.holding_days!==days||result.assumptions.purchase_budget_won!==amount||result.assumptions.round_trip_cost_pct!==fee))throw Error("조회 조건 불일치");
+      setReport(result);
+    }catch(e){setError(e instanceof Error?e.message:"실패 분석 조회 실패");}finally{setBusy(false);}
+  }
+  return <section className="scanner-capture-journal paper-review" aria-label="추천 실패 분석">
+    <header className="scanner-capture-journal-head"><div><strong>추천 실패 분석</strong><p>추천 당시 원본과 가상 청산 결과를 연결해 손실 유형과 반복 추천 제한의 반례를 확인합니다.</p></div></header>
+    <div className="paper-controls"><label>조회 기간<select value={windowDays} disabled={busy} onChange={e=>setWindowDays(Number(e.target.value))}>{[[7,"1주"],[30,"1개월"],[90,"3개월"]].map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
+      <label>종목당 가상 원금<input type="number" min="1" max="100000000" value={budget} disabled={busy} onChange={e=>setBudget(e.target.value)}/></label>
+      <label>보유기간<select value={days} disabled={busy} onChange={e=>setDays(Number(e.target.value))}>{[5,10,20].map(v=><option key={v} value={v}>{v}거래일</option>)}</select></label>
+      <label>왕복 비용 (%)<input type="number" min="0" max="5" step=".05" value={cost} disabled={busy} onChange={e=>setCost(e.target.value)}/></label>
+      <button type="button" className="paper-run" disabled={busy||!valid} onClick={()=>void run()}>{busy?"분석 중…":"저장 추천 실패 분석"}</button></div>
+    <p className="scanner-capture-journal-note">실제 추천 정책 변경 없음 · 저장 원본 재생만 수행합니다. 손절 유형은 관측 사실이고 원인 설명은 검증해야 할 가설입니다. 최대 30회차·1,000후보.</p>
+    {error&&<p role="alert">{error}</p>}{busy&&<p role="status">저장 추천과 확정 시세를 대조합니다.</p>}
+    {report&&report.status!=="READY"&&<p role="status">분석 보류 · {reasons[report.reason??""]??report.reason??report.status} {report.detail}</p>}
+    {report?.status==="READY"&&a&&c&&<>
+      {dirty&&<p className="scanner-capture-journal-warning">이전 조회 조건의 결과입니다. 다시 계산하세요.</p>}
+      <p>평가일 {a.cutoff} · {a.window_days}일 · {c.capture_count}회차 / {c.candidate_count}후보 · 청산 적격 {c.closed_eligible_count}건 · 비진입/미확인 등 제외 {c.excluded_count}건</p>
+      <div className="paper-kpis"><div><small>청산 손실 신호</small><strong>{c.loss_count}건</strong></div><div><small>독립 신호 손실 합계</small><strong className="paper-negative">{money(c.loss_count?-(report.losses??[]).reduce((sum,r)=>sum-r.net_pnl_won,0):null,true)}</strong></div><div><small>청산 손실 비율</small><strong>{c.closed_eligible_count?(100*c.loss_count/c.closed_eligible_count).toFixed(1)+"%":"—"}</strong></div></div>
+      <h3>전략별 손실 유형</h3>
+      <div className="scanner-capture-journal-table-wrap"><table className="paper-table"><thead><tr><th>전략</th><th>청산 / 손실</th><th>손실 합계</th><th>청산 순손익</th><th>관측 유형</th></tr></thead><tbody>{report.strategies?.map(r=><tr key={r.strategy}><th>{r.strategy}</th><td>{r.closed_count} / {r.loss_count}</td><td>{money(-r.loss_won,true)}</td><td>{money(r.net_pnl_won,true)}</td><td>{Object.entries(r.types).map(([k,v])=>(classes[k]??k)+" "+v+"건").join(" · ")||"손실 없음"}</td></tr>)}</tbody></table></div>
+      <div className="paper-list-head"><strong>개별 손실 사례</strong><label>유형 <select value={filter} onChange={e=>setFilter(e.target.value)}><option value="ALL">전체</option>{Object.entries(classes).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label><label>종목·전략 <input value={search} onChange={e=>setSearch(e.target.value)}/></label></div>
+      <div className="scanner-capture-journal-table-wrap" role="region" aria-label="개별 추천 손실 사례" tabIndex={0}><table className="paper-table"><thead><tr><th>추천일 / 종목</th><th>진입 / 청산</th><th>손실 / 관측 유형</th><th>당시 근거와 조사 가설</th></tr></thead><tbody>{rows.map(r=><tr key={r.capture_id+":"+r.sample_index}><th>{r.name||r.ticker}<small>{r.signal_date} · {r.market} {r.ticker}</small><small>{r.strategy}</small></th><td>{r.entry_date} · {money(r.entry_price)}<small>{r.exit_date} · {money(r.exit_price)}</small><small>적용 손절 {money(r.stop_price)}</small></td><td className="paper-negative">{money(r.net_pnl_won,true)}<small>{r.net_return_pct?.toFixed(2)}%</small><small>{classes[r.classification]??r.classification}</small></td><td>{hypothesis(r.classification)}<details><summary>추천 원본 식별 정보</summary><small>회차 {r.capture_id} / 후보 {r.sample_index}</small><small>원본 지문 {r.snapshot_hash??"미확인"}</small><small>신호 종가 {money(r.signal_close)} · 당시 손절 참고 {money(r.signal_reference_stop)}</small><small>당시 정책 {r.policy_id??"미확인"} · {r.source_scanner_version??"버전 미확인"}</small><small>근거 {r.integrity_category??"미확인"} · 시장/업종/기업행위 등 대립 설명 미검증</small></details></td></tr>)}</tbody></table>{!rows.length&&<p>해당 조건의 적격 손실 사례가 없습니다.</p>}</div>
+      <h3>재추천 대기 규칙 비교 (연구 전용)</h3><p>이전 허용 신호의 손실 청산일 다음 날 이후에 생성된 같은 종목의 추천만 제한합니다. 제한된 거래는 대기 기간을 다시 연장하지 않습니다. 조회 기간 이전 손실은 포함되지 않으며 독립 가상 원금 기준입니다.</p>
+      <div className="paper-segments" role="group" aria-label="재추천 대기 거래일">{[5,10,20].map(n=><button type="button" key={n} aria-pressed={cooldown===n} onClick={()=>setCooldown(n)}>{n}거래일</button>)}</div>
+      {comparison&&<><p>{comparison.status==="PARTIAL_DESCRIPTIVE_ONLY"?"미확인 결과 포함 · 부분 관측":"관측된 결과의 설명적 비교 · 독립 검증 전"} · 제한 {comparison.blocked_count}건 · 결과 미확인 {comparison.unknown_blocked_count}건</p>
+      <div className="paper-kpis"><div><small>피했을 손실</small><strong>{money(comparison.avoided_loss_won)}</strong></div><div><small>놓쳤을 이익</small><strong>{money(comparison.missed_gain_won)}</strong></div><div><small>관측 순손익 차이</small><strong>{money(comparison.net_difference_won,true)}</strong></div></div>
+      <p>기존 적격 청산 {money(comparison.baseline_closed_pnl_won,true)} · 제한 가정 청산 {money(comparison.restricted_closed_pnl_won,true)}</p>
+      <details><summary>제한 사례 및 반례 ({comparison.blocked.length}건)</summary><div className="scanner-capture-journal-table-wrap"><table className="paper-table"><thead><tr><th>새 추천</th><th>이전 손실 청산</th><th>제한하지 않았을 때 손익</th></tr></thead><tbody>{comparison.blocked.map(r=><tr key={r.capture_id+":"+r.sample_index}><th>{r.name||r.ticker} · {r.signal_date}</th><td>{r.prior_loss_exit_date}<small>{r.prior_loss_capture_id} / {r.prior_loss_sample_index}</small></td><td>{money(r.net_pnl_won,true)}</td></tr>)}</tbody></table></div></details></>}
+      <p className="scanner-capture-journal-note">재추천 제한의 효과·최적 기간을 확정하는 검증이 아닙니다. 새 증거 기반 제한 해제, 독립 기간 검증, 공유자본·놓친 기회 대체 진입, 운영 정책 승인은 별도입니다.</p>
+    </>}
+  </section>;
+}

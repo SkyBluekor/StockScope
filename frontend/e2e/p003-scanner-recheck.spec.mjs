@@ -1920,7 +1920,20 @@ test("today investment overview opens saved holdings and recommendation performa
     replays++;
     return fulfill(route,{contract:"STOCKSCOPE_SAVED_PORTFOLIO_V1",status:"INSUFFICIENT_EVIDENCE",read_only:true,reason:"CALENDAR_UNRESOLVED"});
   });
-  await page.goto("/dashboard");
+  // The isolated setup defaults unspecified GETs to a generic disabled object.
+  // A real dashboard contract (or an HTTP error) is needed, not that object.
+  const breadth={total:2,up:1,down:1,flat:0,up_ratio:.5,avg_abs_change_rate:1};
+  await page.route("**/api/market/dashboard**",route=>fulfill(route,{
+    real_trading:false,data_date:previousDate,requested_date:previousDate,fallback_used:false,
+    data_freshness:{status:"CONFIRMED",message:"합성 확정 자료",requested_date:previousDate,data_date:previousDate,
+      kospi_data_date:previousDate,kosdaq_data_date:previousDate,aggregate_available:true,retry_note:""},
+    market:{regime:"중립",volatility_proxy:"보통",breadth},
+    indices:{kospi:{close:3000,change_rate:1,date:previousDate},kosdaq:{close:900,change_rate:-1,date:previousDate}},
+    history:{kospi:[],kosdaq:[]},strong_groups:[],top_turnover:[],summary:"합성 자료",sources:{}
+  }));
+  await page.route("**/api/market/history?**",route=>fulfill(route,{kospi:[],kosdaq:[]}));
+  await page.route("**/api/macro/reference-diagnostic**",route=>fulfill(route,{reference_diagnostic:{horizons:[],source:{current_observation_date:null}}}));
+  await page.getByRole("button",{name:"시장 현황",exact:true}).click();
   const today=page.getByRole("region",{name:"오늘의 투자 현황"});
   await expect(today).toBeVisible();
   await expect(today).toContainText("실제 보유 0종목");
@@ -1934,4 +1947,35 @@ test("today investment overview opens saved holdings and recommendation performa
   expect(calls.filter(x=>x.method==="POST"&&x.path==="/api/backtest/scanner/jobs")).toHaveLength(0);
   expect(violations).toEqual([]);
   expect(pageErrors).toEqual([]);
+});
+
+
+test("loss review shows observed losses and research-only cooldown counterexamples",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  let requests=0;
+  await page.route("**/api/simulation/prospective/paper-loss-review?*",route=>{
+    requests++;
+    expect(route.request().method()).toBe("GET");
+    return fulfill(route,{contract:"STOCKSCOPE_SAVED_LOSS_REVIEW_V1",status:"READY",read_only:true,
+      production_change_allowed:false,assumptions:{purchase_budget_won:1000000,holding_days:20,round_trip_cost_pct:.3,window_days:30,reference_date:"2026-10-30",cutoff:"2026-10-29"},
+      coverage:{capture_count:2,candidate_count:3,closed_eligible_count:3,loss_count:1,excluded_count:0},
+      losses:[{capture_id:"a",sample_index:0,market:"KOSPI",ticker:"145720",name:"가상 손실 사례",strategy:"BREAKOUT",
+        signal_date:"2026-10-21",entry_date:"2026-10-22",exit_date:"2026-10-23",entry_price:10000,exit_price:9000,
+        stop_price:9500,net_pnl_won:-103000,net_return_pct:-10.3,exit_reason:"STOP_GAP",classification:"GAP_STOP",
+        snapshot_hash:"fixturehash",policy_id:"TARGET1_FULL_EXIT",signal_close:10000}],
+      strategies:[{strategy:"BREAKOUT",closed_count:3,loss_count:1,loss_won:103000,net_pnl_won:-1000,types:{GAP_STOP:1}}],
+      comparisons:[{cooldown_sessions:5,status:"DESCRIPTIVE_ONLY",blocked_count:2,avoided_loss_won:30000,missed_gain_won:40000,net_difference_won:-10000,baseline_closed_pnl_won:-1000,restricted_closed_pnl_won:-11000,unknown_blocked_count:0,blocked:[]} ]});
+  });
+  await page.goto("/simulation");
+  await page.getByRole("tab",{name:"추천 성과 검증",exact:true}).click();
+  await page.getByRole("button",{name:"실패 분석",exact:true}).click();
+  const panel=page.getByRole("region",{name:"추천 실패 분석"});
+  expect(requests).toBe(0);
+  await panel.getByRole("button",{name:"저장 추천 실패 분석",exact:true}).click();
+  await expect(panel.getByRole("row").filter({hasText:"가상 손실 사례"})).toContainText("갭 손절");
+  await expect(panel).toContainText("40,000원");
+  await expect(panel).toContainText("실제 추천 정책 변경 없음");
+  expect(requests).toBe(1);
+  expect(calls.filter(x=>x.method==="POST"&&x.path==="/api/backtest/scanner/jobs")).toHaveLength(0);
+  expect(violations).toEqual([]);expect(pageErrors).toEqual([]);
 });

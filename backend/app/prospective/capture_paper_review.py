@@ -150,7 +150,10 @@ def review_capture(simulation_db: Path, market_db: Path, *, capture_id: str,
             identity = {k: sample.get(k) for k in
                         ("sample_index", "market", "ticker", "name", "strategy", "action", "rank", "signal_date")}
             category = assess_frozen_candidate(source, sample)["category"]
-            row = {**identity, "integrity_category": category}
+            row = {**identity, "integrity_category": category,
+                   "snapshot_hash": sample.get("snapshot_hash"),
+                   "source_scanner_version": source.get("scanner_version"),
+                   "source_input_fingerprint": source.get("input_fingerprint")}
             if sample.get("action") != "ENTRY_CANDIDATE":
                 row.update(status="NOT_EXECUTED", reason="SCANNER_NOT_ENTRY_CANDIDATE")
             elif category not in {"LOCAL_VALIDATED", "LEGACY_LIMITED"}:
@@ -164,7 +167,11 @@ def review_capture(simulation_db: Path, market_db: Path, *, capture_id: str,
                     })
                     plan = result.get("strategy_plan") or {}
                     available = result.get("available_trading_days", 0)
-                    row.update(available_trading_days=available, evaluated_through=result.get("evaluated_through"))
+                    row.update(available_trading_days=available, evaluated_through=result.get("evaluated_through"),
+                               signal_close=plan.get("signal_close"),
+                               signal_reference_stop=plan.get("stop_price"),
+                               signal_reference_target1=plan.get("target1_price"),
+                               signal_reference_target2=plan.get("target2_price"))
                     if not available:
                         row.update(status="NOT_EVALUATED", reason="AWAITING_CONFIRMED_DATA")
                     elif plan.get("valid_ohlc_days") != available:
