@@ -1915,9 +1915,17 @@ test("saved portfolio shows daily equity and benchmark with read-only refresh",a
 });
 
 
-test("today investment overview opens saved holdings and recommendation performance without automatic replay",async({page})=>{
+for(const serverArchive of [false,true])test("today investment overview opens saved holdings and recommendation performance without automatic replay "+(serverArchive?"with opt-in server archive":"local only"),async({page})=>{
   const {calls,violations,pageErrors}=await setup(page);
-  let listReads=0,replays=0;
+  let listReads=0,replays=0,archives=0;
+  await page.route("**/api/simulation/prospective/paper-portfolio-history",route=>{
+    archives++;
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON().expected_cutoff).toBe(previousDate.replace(/^(\d{4})(\d{2})(\d{2})$/,"$1-$2-$3"));
+    return fulfill(route,{contract:"STOCKSCOPE_PAPER_HISTORY_WRITE_V1",production_change_allowed:false,source_db_writes:0,
+      report:{contract:"STOCKSCOPE_SAVED_PORTFOLIO_V1",status:"INSUFFICIENT_EVIDENCE",read_only:true,reason:"CALENDAR_UNRESOLVED"},
+      archive:{status:"NOT_SAVED",reason:"EVALUATION_INCOMPLETE"}});
+  });
   await page.route("**/api/holdings/stocks?*",route=>{
     listReads++;
     expect(route.request().method()).toBe("GET");
@@ -1950,14 +1958,25 @@ test("today investment overview opens saved holdings and recommendation performa
   await today.getByRole("button",{name:"저장 시세로 성과 재계산",exact:true}).click();
   await expect(today).toContainText("확정 거래일 자료 부족");
   expect(replays).toBe(1);
+  const archiveOption=today.getByRole("checkbox",{name:"자동 평가 성공 결과 서버에도 저장"});
+  await expect(archiveOption).not.toBeChecked();
+  if(serverArchive)await archiveOption.check();
+  expect(archives).toBe(0);
   await today.getByRole("checkbox",{name:"새 확정 거래일에 자동 평가"}).check();
-  await expect.poll(()=>replays).toBe(2);
+  await expect.poll(()=>replays+archives).toBe(2);
   await expect(today).toContainText("확정 거래일 자료 부족");
+  if(serverArchive)await expect(today).toContainText("서버 이력 저장 보류");
+  expect(replays).toBe(serverArchive?1:2);
+  expect(archives).toBe(serverArchive?1:0);
   await page.reload();
   await expect(today.getByRole("checkbox",{name:"새 확정 거래일에 자동 평가"})).toBeChecked();
+  if(serverArchive)await expect(archiveOption).toBeChecked();
+  else await expect(archiveOption).not.toBeChecked();
   await expect(today).toContainText("실제 보유 0종목");
-  expect(replays).toBe(2);
+  expect(replays).toBe(serverArchive?1:2);
+  expect(archives).toBe(serverArchive?1:0);
   await today.getByRole("checkbox",{name:"새 확정 거래일에 자동 평가"}).uncheck();
+  if(serverArchive)await archiveOption.uncheck();
   await today.getByRole("button",{name:"추천 성과 상세",exact:true}).click();
   await expect(page.getByRole("tab",{name:"추천 성과 검증",exact:true})).toHaveAttribute("aria-selected","true");
   expect(calls.filter(x=>x.method==="POST"&&x.path==="/api/backtest/scanner/jobs")).toHaveLength(0);

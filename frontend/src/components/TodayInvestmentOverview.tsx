@@ -4,7 +4,7 @@ import { listHoldingStocks, type HoldingStock } from "../services/holdingsApi";
 import { HoldingsActionOverview } from "./HoldingsWorkspace";
 import { calculateSavedPortfolio, defaultPortfolioInputs, invalidateLastPortfolio, portfolioLabel, readLastPortfolio } from "./RecommendationPerformanceReview";
 import "./recommendationPerformanceReview.css";
-import { readDailyPortfolioRefresh, setDailyPortfolioRefresh, claimDailyPortfolioRefresh, normalizeConfirmedDate } from "../services/portfolioSnapshot";
+import { readDailyPortfolioRefresh, setDailyPortfolioRefresh, claimDailyPortfolioRefresh, normalizeConfirmedDate, readDailyServerArchive, setDailyServerArchive } from "../services/portfolioSnapshot";
 
 type Props={commonDate:string|null;marketLoading:boolean;onOpenPerformance:()=>void;onOpenHoldings:()=>void;
   onOpenHolding:(target:{market:"KOSPI"|"KOSDAQ";ticker:string;name:string})=>void;onMarketReload:()=>void};
@@ -21,6 +21,7 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
   const [details,setDetails]=useState(false);
   const [last,setLast]=useState(readLastPortfolio);
   const [auto,setAuto]=useState(readDailyPortfolioRefresh);
+  const [autoArchive,setAutoArchive]=useState(readDailyServerArchive);
   const [busy,setBusy]=useState<"market"|"performance"|null>(null);
   const [message,setMessage]=useState("");
   const [error,setError]=useState("");
@@ -53,9 +54,9 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
   useEffect(()=>{
     if(!auto||marketLoading||busy||running.current||!confirmedDay)return;
     if(last?.report.status==="READY"&&!last.stale&&!historical&&normalizeConfirmedDate(last.report.assumptions?.cutoff)===confirmedDay)return;
-    if(claimDailyPortfolioRefresh(confirmedDay))void recalculate();
-  },[auto,marketLoading,busy,confirmedDay,last,historical]);
-  async function recalculate(saveToServer=false){
+    if(claimDailyPortfolioRefresh(confirmedDay))void recalculate(autoArchive,autoArchive?confirmedDay:undefined);
+  },[auto,autoArchive,marketLoading,busy,confirmedDay,last,historical]);
+  async function recalculate(saveToServer=false,expectedCutoff?:string){
     if(running.current)return;
     running.current=true;setBusy("performance");setMessage("");setError("");
     const controller=new AbortController();calculation.current=controller;
@@ -63,7 +64,7 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
     // Dashboard always follows the latest day, not a historical replay.
     delete inputs.reference_date;
     try{
-      const next=await calculateSavedPortfolio(inputs,controller.signal,saveToServer);
+      const next=await calculateSavedPortfolio(inputs,controller.signal,saveToServer,expectedCutoff);
       if(!alive.current||controller.signal.aborted)return;
       setLast(readLastPortfolio());
       setMessage(next.status==="READY"?"저장 확정 시세 기준 가상 성과를 다시 계산했습니다.":"성과 계산 보류 · "+portfolioLabel(next.reason||next.status));
@@ -106,10 +107,15 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
           if(setDailyPortfolioRefresh(enabled)){setAuto(enabled);setError("");}
           else setError("브라우저 저장 설정을 변경하지 못했습니다.");
         }}/> 새 확정 거래일에 자동 평가</label>
-        <p className="today-investment-note">선택 시 대시보드가 열린 동안 새 확정일마다 저장 시세로 최대 1회 자동 계산합니다. 실패 시 수동 재시도하세요. 외부 시세 수집이나 백그라운드 실행은 하지 않습니다.</p>
+        <label className="today-investment-note"><input type="checkbox" checked={autoArchive} disabled={!!busy} onChange={e=>{
+          const enabled=e.currentTarget.checked;
+          if(setDailyServerArchive(enabled)){setAutoArchive(enabled);setError("");}
+          else setError("서버 자동 저장 설정을 변경하지 못했습니다.");
+        }}/> 자동 평가 성공 결과 서버에도 저장</label>
+        <p className="today-investment-note">자동 평가를 켠 경우 대시보드가 열린 동안 새 확정일마다 브라우저당 최대 1회 계산합니다. 서버 자동 저장도 켜면 해당 확정일과 결과 평가일이 일치하는 성공 결과만 별도 이력에 저장합니다. 이미 평가한 날짜는 수동 저장하세요. 실패 시 수동 재시도하며 외부 시세 수집·백그라운드 실행은 하지 않습니다.</p>
         <button type="button" disabled={!!busy} onClick={()=>void recalculate()}>{busy==="performance"?"성과 재계산 중…":"저장 시세로 성과 재계산"}</button>
         <button type="button" disabled={!!busy} onClick={()=>void recalculate(true)}>재계산 후 서버 이력 저장</button>
-        {last?.serverArchive&&<p role="status">{["SAVED","EXISTS"].includes(last.serverArchive.status)?"서버 이력 저장 확인":"서버 이력 저장 보류 · "+(last.serverArchive.reason??last.serverArchive.status)}</p>}
+        {last?.serverArchive&&<p role="status">{["SAVED","EXISTS"].includes(last.serverArchive.status)?"서버 이력 저장 확인":"서버 이력 저장 보류 · "+portfolioLabel(last.serverArchive.reason??last.serverArchive.status)}</p>}
       </article>
     </div>
     <p className="today-investment-note">시장 확정 기준 {commonDate??"미확인"} · 시세 갱신은 사용자 요청 시 기존 수집 API를 호출합니다. 성과 재계산은 저장 자료만 읽습니다. 주문·새 추천 생성 없음.</p>

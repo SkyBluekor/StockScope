@@ -36,7 +36,7 @@ export default function PaperPortfolioHistory({disabled,refreshKey,onRestore}:{d
   }
   return <section className="paper-daily-performance" aria-label="서버 성과 이력">
     <div className="paper-list-head"><strong>서버 성과 이력</strong><button type="button" disabled={busy||disabled} onClick={()=>void load()}>서버 성과 이력 조회</button></div>
-    <p className="scanner-capture-journal-note">명시적으로 서버 저장한 성공 결과만 조회합니다. 동일 결과는 중복 저장하지 않으며, 원본이 달라진 계산은 별도 이력입니다. 이전 계산은 최신 시세로 재평가한 결과가 아닙니다.</p>
+    <p className="scanner-capture-journal-note">명시적 저장 또는 사용자가 켠 자동 서버 저장의 성공 결과만 조회합니다. 동일 결과는 중복 저장하지 않으며, 원본이 달라진 계산은 별도 이력입니다. 이전 계산은 최신 시세로 재평가한 결과가 아닙니다.</p>
     {busy&&<p role="status">이력 확인 중…</p>}{error&&<p role="alert">{error}</p>}
     {rows&&loadedKey!==refreshKey&&<p>새 저장 결과가 있을 수 있습니다. 목록을 다시 조회하세요.</p>}
     {rows&&<>{rows.length===0?<p>저장된 서버 성과 이력 없음</p>:<div className="scanner-capture-journal-table-wrap"><table className="paper-table"><thead><tr><th>평가일 / 저장일</th><th>시작 투자금 / 기간</th><th>순손익</th><th>조회</th></tr></thead><tbody>{rows.map(r=><tr key={r.id}><th>{r.cutoff}<small>{new Date(r.created_at).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})}</small></th><td>{money(r.initial_capital_won)}<small>{r.window_days}일</small></td><td>{money(r.net_pnl_won)}<small>{r.net_return_pct.toFixed(2)}%</small></td><td><button type="button" disabled={busy||disabled} onClick={()=>void restore(r.id)}>이전 결과 열기</button></td></tr>)}</tbody></table></div>}

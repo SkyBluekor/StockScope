@@ -16,6 +16,7 @@ from app.jev.decision_reviewer_offline import DecisionReviewContractError
 from app.jev.scanner_integrity_s7_1 import assess_frozen_candidate
 from app.jev.scanner_shadow_s7 import load_frozen_candidates
 from app.prospective.evaluation import ProspectiveEvaluator, ProspectiveEvaluationError
+from app.prospective.capture_market_batch import CaptureMarketBatch
 
 
 def _number(value: Any) -> Decimal | None:
@@ -146,43 +147,48 @@ def review_capture(simulation_db: Path, market_db: Path, *, capture_id: str,
             return _base("CAPTURE_CHANGED_DURING_READ", **base)
         evaluator = ProspectiveEvaluator(market_db)
         rows = []
-        for source, sample in frozen:
-            identity = {k: sample.get(k) for k in
-                        ("sample_index", "market", "ticker", "name", "strategy", "action", "rank", "signal_date")}
-            category = assess_frozen_candidate(source, sample)["category"]
-            row = {**identity, "integrity_category": category,
-                   "snapshot_hash": sample.get("snapshot_hash"),
-                   "source_scanner_version": source.get("scanner_version"),
-                   "source_input_fingerprint": source.get("input_fingerprint")}
-            if sample.get("action") != "ENTRY_CANDIDATE":
-                row.update(status="NOT_EXECUTED", reason="SCANNER_NOT_ENTRY_CANDIDATE")
-            elif category not in {"LOCAL_VALIDATED", "LEGACY_LIMITED"}:
-                row.update(status="NOT_EVALUATED", reason="INTEGRITY_NOT_VERIFIED")
-            else:
-                try:
-                    result = evaluator.evaluate_sample(sample=sample, spec={
-                        "observation_windows": [holding_days], "max_holding_days": holding_days,
-                        "execution_mode": "PRODUCTION_POLICY", "require_complete_market_eod": True,
-                        "as_of_date": cutoff.isoformat(), "round_trip_cost_pct": float(cost),
-                    })
-                    plan = result.get("strategy_plan") or {}
-                    available = result.get("available_trading_days", 0)
-                    row.update(available_trading_days=available, evaluated_through=result.get("evaluated_through"),
-                               signal_close=plan.get("signal_close"),
-                               signal_reference_stop=plan.get("stop_price"),
-                               signal_reference_target1=plan.get("target1_price"),
-                               signal_reference_target2=plan.get("target2_price"))
-                    if not available:
-                        row.update(status="NOT_EVALUATED", reason="AWAITING_CONFIRMED_DATA")
-                    elif plan.get("valid_ohlc_days") != available:
-                        row.update(status="NOT_EVALUATED", reason="INCOMPLETE_OHLC")
-                    else:
-                        row.update(_amounts(result.get("virtual_execution") or {}, purchase_budget_won))
-                        if row["status"] in {"CLOSED", "CENSORED"}:
-                            row["release_timing"] = _release_timing(capture["completed_at"], row.get("entry_date"))
-                except (ProspectiveEvaluationError, sqlite3.Error, OSError, ValueError, TypeError, KeyError, OverflowError):
-                    row.update(status="NOT_EVALUATED", reason="MARKET_OR_EXECUTION_EVIDENCE_UNAVAILABLE")
-            rows.append(row)
+        # Pin one read-only market snapshot for the entire capture.
+        # Cache only shared calendar/index queries; retain each stock's replay.
+        with closing(evaluator.market.connect()) as market_conn:
+            market_conn.execute("BEGIN")
+            evaluator.market = CaptureMarketBatch(market_db, market_conn)
+            for source, sample in frozen:
+                identity = {k: sample.get(k) for k in
+                            ("sample_index", "market", "ticker", "name", "strategy", "action", "rank", "signal_date")}
+                category = assess_frozen_candidate(source, sample)["category"]
+                row = {**identity, "integrity_category": category,
+                       "snapshot_hash": sample.get("snapshot_hash"),
+                       "source_scanner_version": source.get("scanner_version"),
+                       "source_input_fingerprint": source.get("input_fingerprint")}
+                if sample.get("action") != "ENTRY_CANDIDATE":
+                    row.update(status="NOT_EXECUTED", reason="SCANNER_NOT_ENTRY_CANDIDATE")
+                elif category not in {"LOCAL_VALIDATED", "LEGACY_LIMITED"}:
+                    row.update(status="NOT_EVALUATED", reason="INTEGRITY_NOT_VERIFIED")
+                else:
+                    try:
+                        result = evaluator.evaluate_sample(sample=sample, spec={
+                            "observation_windows": [holding_days], "max_holding_days": holding_days,
+                            "execution_mode": "PRODUCTION_POLICY", "require_complete_market_eod": True,
+                            "as_of_date": cutoff.isoformat(), "round_trip_cost_pct": float(cost),
+                        })
+                        plan = result.get("strategy_plan") or {}
+                        available = result.get("available_trading_days", 0)
+                        row.update(available_trading_days=available, evaluated_through=result.get("evaluated_through"),
+                                   signal_close=plan.get("signal_close"),
+                                   signal_reference_stop=plan.get("stop_price"),
+                                   signal_reference_target1=plan.get("target1_price"),
+                                   signal_reference_target2=plan.get("target2_price"))
+                        if not available:
+                            row.update(status="NOT_EVALUATED", reason="AWAITING_CONFIRMED_DATA")
+                        elif plan.get("valid_ohlc_days") != available:
+                            row.update(status="NOT_EVALUATED", reason="INCOMPLETE_OHLC")
+                        else:
+                            row.update(_amounts(result.get("virtual_execution") or {}, purchase_budget_won))
+                            if row["status"] in {"CLOSED", "CENSORED"}:
+                                row["release_timing"] = _release_timing(capture["completed_at"], row.get("entry_date"))
+                    except (ProspectiveEvaluationError, sqlite3.Error, OSError, ValueError, TypeError, KeyError, OverflowError):
+                        row.update(status="NOT_EVALUATED", reason="MARKET_OR_EXECUTION_EVIDENCE_UNAVAILABLE")
+                rows.append(row)
         by_strategy = []
         for strategy in sorted({str(r["strategy"] or "UNKNOWN") for r in rows}):
             group = [r for r in rows if str(r["strategy"] or "UNKNOWN") == strategy]
@@ -193,7 +199,7 @@ def review_capture(simulation_db: Path, market_db: Path, *, capture_id: str,
                                   "entry_basis": "NEXT_TRADING_DAY_OPEN", "independent_candidate_budgets": True},
                      summary=_summary(rows), by_strategy=by_strategy,
                      performance_conclusion_allowed=False, portfolio_simulated=False)
-    except (DecisionReviewContractError, sqlite3.Error, OSError, ValueError, KeyError, TypeError):
+    except (DecisionReviewContractError, ProspectiveEvaluationError, sqlite3.Error, OSError, ValueError, KeyError, TypeError):
         return _base("SOURCE_INTEGRITY_OR_SCHEMA_UNAVAILABLE", **base)
 
 

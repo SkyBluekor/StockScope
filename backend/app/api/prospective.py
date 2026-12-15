@@ -204,6 +204,7 @@ class PaperHistoryRequest(BaseModel):
     round_trip_cost_pct: float = Field(default=0.3, ge=0, le=5)
     window_days: Literal[7, 30, 90] = 30
     reference_date: date | None = None
+    expected_cutoff: date | None = None
 
 
 def _paper_history():
@@ -231,10 +232,15 @@ def get_paper_portfolio_history(snapshot_id: str):
 def calculate_and_archive_paper_portfolio(request: PaperHistoryRequest):
     """Explicit archive write only. Never accept client-supplied performance."""
     archive, simulation_db, market_db = _paper_history()
-    inputs = request.model_dump(mode="json", exclude_none=True)
-    report = review_saved_portfolio(simulation_db, market_db, **request.model_dump())
-    saved = archive.save(inputs, report) if report.get("status") == "READY" else {
-        "status": "NOT_SAVED", "reason": "EVALUATION_INCOMPLETE"}
+    # expected_cutoff is a precondition on automated writes, not a replay input.
+    inputs = request.model_dump(mode="json", exclude_none=True, exclude={"expected_cutoff"})
+    report = review_saved_portfolio(simulation_db, market_db, **request.model_dump(exclude={"expected_cutoff"}))
+    if report.get("status") != "READY":
+        saved = {"status": "NOT_SAVED", "reason": "EVALUATION_INCOMPLETE"}
+    elif request.expected_cutoff is not None and report.get("assumptions", {}).get("cutoff") != request.expected_cutoff.isoformat():
+        saved = {"status": "NOT_SAVED", "reason": "CONFIRMED_DATE_CHANGED"}
+    else:
+        saved = archive.save(inputs, report)
     return {"contract":"STOCKSCOPE_PAPER_HISTORY_WRITE_V1","report":report,"archive":saved,
             "production_change_allowed":False,"source_db_writes":0,"real_orders":0}
 

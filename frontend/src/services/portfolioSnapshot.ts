@@ -5,6 +5,7 @@ export type PortfolioSnapshot={report:PortfolioReport;inputs:PortfolioInputs;com
   serverArchive?:{status:string;id?:string;reason?:string}};
 const KEY="stockscope-paper-portfolio-snapshot-v1";
 const AUTO="stockscope-paper-portfolio-auto-v1";
+const AUTO_ARCHIVE="stockscope-paper-portfolio-auto-archive-v1";
 const ATTEMPT="stockscope-paper-portfolio-auto-attempt-v1";
 const MAX_CHARS=2_000_000;
 const finite=(n:unknown):n is number=>typeof n==="number"&&Number.isFinite(n);
@@ -69,6 +70,12 @@ export function readDailyPortfolioRefresh(){
 }
 export function setDailyPortfolioRefresh(enabled:boolean){
   try{window.localStorage.setItem(AUTO,enabled?"on":"off");return true;}catch{return false;}
+}
+export function readDailyServerArchive(){
+  try{return window.localStorage.getItem(AUTO_ARCHIVE)==="on";}catch{return false;}
+}
+export function setDailyServerArchive(enabled:boolean){
+  try{window.localStorage.setItem(AUTO_ARCHIVE,enabled?"on":"off");return true;}catch{return false;}
 }
 export function claimDailyPortfolioRefresh(day:string){
   // Single browser storage, not a cross-process lock. Never automatically retry

@@ -190,11 +190,11 @@ export function invalidateLastPortfolio(){
   const previous=readLastPortfolio();
   lastPortfolio=previous?{...previous,stale:true}:null;
 }
-export async function calculateSavedPortfolio(inputs:PortfolioInputs,signal?:AbortSignal,saveToServer=false):Promise<PortfolioReport>{
+export async function calculateSavedPortfolio(inputs:PortfolioInputs,signal?:AbortSignal,saveToServer=false,expectedCutoff?:string):Promise<PortfolioReport>{
   const attempt=++lastPortfolioAttempt;
   const q=new URLSearchParams(Object.entries(inputs).filter(([,v])=>v!=null&&v!=="").map(([k,v])=>[k,String(v)]));
   const response=saveToServer
-    ?await fetch("/api/simulation/prospective/paper-portfolio-history",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(inputs),cache:"no-store",signal})
+    ?await fetch("/api/simulation/prospective/paper-portfolio-history",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({...inputs,...(expectedCutoff?{expected_cutoff:expectedCutoff}:{})}),cache:"no-store",signal})
     :await fetch("/api/simulation/prospective/paper-portfolio?"+q,{cache:"no-store",signal});
   if(!response.ok)throw Error("가상 포트폴리오 조회 실패");
   const payload=await response.json();
@@ -226,6 +226,7 @@ const portfolioLabels:Record<string,string> = {
   MARK_UNAVAILABLE:"보유 평가 기준일 불일치", SOURCE_UNAVAILABLE:"저장 자료 확인 불가",
   INVALID_QUERY:"입력 범위 확인 필요", INVALID_SIGNAL:"신호일 또는 가격 근거 불일치",
   EMPTY_CALENDAR:"확정 거래일 없음", DAILY_MARK_UNAVAILABLE:"보유 일별 종가 확인 불가",
+  CONFIRMED_DATE_CHANGED:"요청 확정일과 평가일 불일치", EVALUATION_INCOMPLETE:"평가 미완료", ARCHIVE_LIMIT:"서버 저장 한도 초과", ARCHIVE_UNAVAILABLE:"서버 이력 저장소 확인 불가",
 };
 export const portfolioLabel=(v?:string)=>v?(portfolioLabels[v]||label(v)):"—";
 function PortfolioDailyPerformance({report}:{report:PortfolioReport}){

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from collections import Counter, defaultdict
 from contextlib import closing
+from functools import lru_cache
 from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
@@ -338,6 +339,7 @@ def review_saved_portfolio(simulation_db: Path, market_db: Path, *,
                 or len(rows)!=sum(c["returned_candidate_count"] for c in selected)
                 or versions!=[conn.execute("PRAGMA data_version").fetchone()[0] for conn in (sim,market)]):
                 return _out("SOURCE_CHANGED")
+            @lru_cache(maxsize=4096)
             def read_close(m,t,d):
                 return _close(_market_row(market,m,t,d),d,t)
             result=allocate_saved_signals(rows,captures,sessions,initial_capital_won=initial_capital_won,
