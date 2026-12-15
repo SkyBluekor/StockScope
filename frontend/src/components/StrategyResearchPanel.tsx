@@ -1,8 +1,9 @@
 import {useEffect,useState} from "react";
 import ResearchWalkForwardPanel from "./ResearchWalkForwardPanel";
+import ResearchReadinessPanel from "./ResearchReadinessPanel";
 import {createResearchManifest,listResearchManifests,type ResearchManifest,type ProductionSelectionPolicyStatus} from "../services/strategyGovernanceApi";
-export default function StrategyResearchPanel({policy}:{policy:ProductionSelectionPolicyStatus}){
- const [open,setOpen]=useState(false);
+export default function StrategyResearchPanel({policy,initialOpen=false}:{policy:ProductionSelectionPolicyStatus;initialOpen?:boolean}){
+ const [open,setOpen]=useState(initialOpen);
  const [rows,setRows]=useState<ResearchManifest[]>([]);
  const [message,setMessage]=useState("");
  const [busy,setBusy]=useState(false);
@@ -66,6 +67,7 @@ export default function StrategyResearchPanel({policy}:{policy:ProductionSelecti
     <p className="sim-research-record-next">다음 확인: 검증 구간 및 독립 평가 가능 여부</p>
     <details><summary>등록 기술 정보</summary><small>지문 {r.manifest_hash} · {r.status} · {r.evaluation_status}</small></details>
     <ResearchWalkForwardPanel key={r.manifest_hash} id={r.id} hash={r.manifest_hash}/>
+    <ResearchReadinessPanel manifest={r}/>
    </details>)}</>}
    {ready&&<details className="sim-research-create"><summary>+ 새 연구 조건 등록</summary><form className="sim-research-form" onSubmit={e=>{e.preventDefault();void save()}}>
     <h4>새 연구 조건</h4>

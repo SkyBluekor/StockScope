@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import os
+import json
+from datetime import date, datetime
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Request
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.config import PROJECT_ROOT
@@ -213,6 +216,64 @@ def research_walk_forward(manifest_id: str):
                             detail={"code":exc.code,"message":exc.message}) from exc
     except (StrategyGovernanceQueryError,SelectionPolicyError) as exc:
         _http_error(exc)
+
+
+MAX_RESEARCH_REFERENCE_BYTES = 8_000_000
+
+
+def _readiness_reference(manifest_id, as_of, observation=None, portfolio=None):
+    from app.simulation.research_manifest import ResearchManifestStore, ResearchError, KST
+    from app.simulation.research_readiness import assess_readiness
+    try:
+        manifest=ResearchManifestStore(_simulation_db()).get(manifest_id)
+        result=assess_readiness(manifest,as_of=as_of or datetime.now(KST).date(),
+                                observation=observation,portfolio=portfolio)
+        return {"contract":"STOCKSCOPE_RESEARCH_READINESS_VIEW_V1",
+                "report":result,"read_only":True,"source_db_writes":0,
+                "production_change_allowed":False,
+                "input_origin":"CLIENT_REFERENCE_REPORTS" if observation is not None else "REGISTERED_MANIFEST_ONLY",
+                "source_execution_verified":False}
+    except ResearchError as exc:
+        raise HTTPException(status_code=404 if exc.code=="RESEARCH_NOT_FOUND" else 409,
+                            detail={"code":exc.code,"message":exc.message}) from exc
+    except (ValueError,TypeError,KeyError,AttributeError,OverflowError,RecursionError,IndexError) as exc:
+        raise HTTPException(status_code=409,detail={"code":"RESEARCH_REFERENCE_INVALID",
+                            "message":"연구 참고 보고서 형식 또는 근거 연결이 올바르지 않습니다."}) from exc
+
+
+@router.get("/research-manifests/{manifest_id}/readiness")
+def research_readiness(manifest_id: str, as_of: date | None = Query(default=None)):
+    """Registered manifest only; never manufactures an observation."""
+    return _readiness_reference(manifest_id,as_of)
+
+
+def _reject_nonfinite_reference(value):
+    raise ValueError("Nonfinite JSON number")
+
+
+@router.post("/research-manifests/{manifest_id}/readiness")
+async def inspect_research_reference(manifest_id: str, request: Request):
+    """Read-only inspection of caller-selected JSON artifacts, no path access.
+
+    Not evidence registration, verification of execution origin, or policy mutation.
+    """
+    body=bytearray()
+    async for chunk in request.stream():
+        if len(body)+len(chunk)>MAX_RESEARCH_REFERENCE_BYTES:
+            raise HTTPException(status_code=413,detail={"code":"RESEARCH_REFERENCE_LIMIT","message":"보고서 합계 8MB 제한을 초과했습니다."})
+        body.extend(chunk)
+    try:
+        data=json.loads(body,parse_constant=_reject_nonfinite_reference)
+        if (not isinstance(data,dict) or set(data)!={"as_of","observation","portfolio"}
+                or not isinstance(data["as_of"],str) or len(data["as_of"])!=10
+                or not isinstance(data["observation"],dict)
+                or (data["portfolio"] is not None and not isinstance(data["portfolio"],dict))):
+            raise ValueError("invalid reference envelope")
+        as_of=date.fromisoformat(data["as_of"])
+    except (ValueError,TypeError,UnicodeError,RecursionError) as exc:
+        raise HTTPException(status_code=422,detail={"code":"RESEARCH_REFERENCE_INVALID",
+                            "message":"관측 기준일과 JSON 보고서 형식을 확인하세요."}) from exc
+    return await run_in_threadpool(_readiness_reference,manifest_id,as_of,data["observation"],data["portfolio"])
 
 
 @router.get("/overview")

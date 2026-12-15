@@ -1553,7 +1553,7 @@ test("UX-R06 saved research and calendar plans precede creation and never imply 
   const policy={policy_id:"r06-policy",policy_hash:"r06-policy-hash",policy_source:"ACTIVE_SELECTION_POLICY",fallback_used:false,rollback_available:true,operating_strategies:keys.map(strategy_key=>({strategy_key})),scanner_baseline};
   const criteria={development_start:"2025-01-02",development_end:"2026-06-30",holdout_start:"2026-07-01",holdout_end:"2026-12-31",minimum_delta_pp:0.5,maximum_drawdown_pct:15,minimum_signal_days:20,walk_forward_folds:2};
   const research={id:"r06-research",hypothesis:"검증용 연구: 후보 전략을 제외한 집합의 독립 검증 근거 비교",manifest_hash:"r06-manifest-hash",registered_at:"2026-06-30",status:"REGISTERED",evaluation_status:"NOT_RUN",baseline_strategy_keys:keys,candidate_keys:keys.slice(0,2),removed_keys:keys.slice(2),criteria,production_change_allowed:false};
-  let mode="ready",planReads=0,researchReads=0;
+  let mode="ready",planReads=0,researchReads=0,readinessReads=0;
   const calendar={common_session_count:150,unresolved:{},conflicts:[]};
   const plan=()=>({status:mode==="changed"?"BASELINE_CHANGED":mode==="conflict"?"CALENDAR_UNRESOLVED":"CALENDAR_PLAN_READY_EVIDENCE_REQUIRED",manifest_id:research.id,manifest_hash:research.manifest_hash,plan_hash:"r06-plan-hash",as_of_eod:"2026-12-04",baseline_matches:mode!=="changed",development_status:mode==="conflict"?"CALENDAR_UNRESOLVED":"CALENDAR_SPLIT_READY",development_test_signal_capacity:mode==="ready"?60:undefined,minimum_signal_days:20,development_calendar:mode==="conflict"?{...calendar,conflicts:["2026-04-01"],unresolved:{KOSPI:["2026-04-02"]}}:calendar,folds:mode==="ready"?[1,2].map(fold=>({fold,status:"CALENDAR_SPLIT_READY",train:{start:"2025-01-02",end:"2025-12-01",signal_capacity:100},test:{start:"2026-01-02",end:"2026-03-31",signal_capacity:30},purged_before_test:["2025-12-02"]})):[],holdout:{start:criteria.holdout_start,end:criteria.holdout_end,status:"AWAITING_FUTURE_PERIOD",window:null,calendar},actual_eligible_signal_days:null,performance:null,comparison_status:"NOT_RUN",production_change_allowed:false});
   await page.route("**"+base+"/**",route=>{
@@ -1562,6 +1562,16 @@ test("UX-R06 saved research and calendar plans precede creation and never imply 
     if(path===base+"/overview")return fulfill(route,{registry:{operating_count:2,candidate_count:1,on_hold_count:1,demoted_count:0},evidence:{artifact_count:4,current_count:3,stale_or_missing_count:1},proposal:{latest_id:"proposal",gate_state:"REVIEW",verification_status:"CURRENT"},approval:{production_approval_available:false,blocked_reason:"Q7_APPROVAL_PROTOCOL_UNAPPROVED"},production_policy:policy,scanner_baseline});
     if(path===base+"/research-manifests"){researchReads++;return fulfill(route,[research]);}
     if(path===base+"/research-manifests/"+research.id+"/walk-forward"){planReads++;return fulfill(route,plan());}
+    if(path===base+"/research-manifests/"+research.id+"/readiness"){
+      readinessReads++;
+      return fulfill(route,{contract:"STOCKSCOPE_RESEARCH_READINESS_VIEW_V1",read_only:true,source_db_writes:0,production_change_allowed:false,source_execution_verified:false,input_origin:"REGISTERED_MANIFEST_ONLY",
+        report:{version:"MASTER_P4_RESEARCH_READINESS_V1",status:"RESEARCH_READINESS_REFERENCE_ONLY",manifest_id:research.id,manifest_hash:research.manifest_hash,as_of:new URL(req.url()).searchParams.get("as_of"),report_hash:"ref-hash",
+          holdout_period_ended:false,holdout_result_verified:false,mature_signal_days:null,missing_mature_capture_dates:null,
+          paired_raw_signal_days:null,changed_mature_projection_days:null,nonoverlapping_raw_windows_reference_count:null,
+          verified_independent_sample_count:null,confidence_interval_pp:null,verified_net_delta_pp:null,verified_max_drawdown_pct:null,
+          reference_checks:{paired_raw_signal_day_floor:{observed:null,threshold:20,status:"NOT_ASSESSABLE",verified:false},hypothetical_net_delta:{observed:null,threshold:.5,status:"NOT_ASSESSABLE",verified:false},hypothetical_candidate_drawdown:{observed:null,threshold:15,status:"NOT_ASSESSABLE",verified:false}},
+          reference_screen:"NOT_ASSESSABLE",decision:"INSUFFICIENT_VERIFIED_EVIDENCE",decision_blockers:["HOLDOUT_PERIOD_NOT_ENDED","INDEPENDENT_SHADOW_NOT_VERIFIED","Q7_UNAPPROVED"],learning_eligible:false,production_change_allowed:false,independent_shadow_verified:false,source_observation_hash:null,source_portfolio_hash:null}});
+    }
     return route.fallback();
   });
   await page.route("**/api/tracking/items",route=>fulfill(route,[]));
@@ -1631,6 +1641,15 @@ test("UX-R06 saved research and calendar plans precede creation and never imply 
   await expect(table).toHaveCount(0);
   expect(planReads).toBe(3);
   expect(researchReads).toBe(1);
+  const readiness=record.getByRole("region",{name:"미래 성과 검증 근거"});
+  expect(readinessReads).toBe(0);
+  await readiness.getByLabel("관측 기준일").fill("2026-12-04");
+  await readiness.getByRole("button",{name:"등록 기준 및 검증 상태 확인",exact:true}).click();
+  await expect(readiness).toContainText("검증할 자료 부족");
+  await expect(readiness).toContainText("독립 Shadow 검증 미완료");
+  await expect(readiness).toContainText("검증된 독립 표본 없음");
+  await expect(readiness).toContainText("운영 변경 불가");
+  expect(readinessReads).toBe(1);
   expect(writes).toEqual([]);
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);

@@ -5,6 +5,7 @@ import { listSavedCaptureJournal, type SavedCaptureJournalItem } from "../servic
 import CaptureObservationJournal from "./CaptureObservationJournal";
 import SavedLossReview from "./SavedLossReview";
 import SavedStrategyComparison from "./SavedStrategyComparison";
+import RegisteredResearchWorkspace from "./RegisteredResearchWorkspace";
 import {readRecommendationReviewMode,writeRecommendationReviewMode,type RecommendationReviewMode} from "../services/uiSession";
 import "./captureObservationJournal.css";
 import "./recommendationPerformanceReview.css";
@@ -372,7 +373,7 @@ export default function RecommendationPerformanceReview() {
       improvement:"선택 전략 제외 전후의 동일 자본 성과를 비교합니다. 운영 정책 변경은 하지 않습니다.",
       single:"선택한 추천 회차의 원본과 개별 종목 결과를 확인합니다."
     }[mode]}</p>
-    {mode==="series"?<RecommendationSeriesReview/>:mode==="portfolio"?<SavedPortfolioReview/>:mode==="loss"?<SavedLossReview/>:mode==="improvement"?<SavedStrategyComparison/>:<SingleRecommendationPerformanceReview/>}
+    {mode==="series"?<RecommendationSeriesReview/>:mode==="portfolio"?<SavedPortfolioReview/>:mode==="loss"?<SavedLossReview/>:mode==="improvement"?<><SavedStrategyComparison/><RegisteredResearchWorkspace/></>:<SingleRecommendationPerformanceReview/>}
   </div>;
 }
 

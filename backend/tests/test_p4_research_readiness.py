@@ -104,3 +104,38 @@ def test_observation_only_keeps_portfolio_and_verified_metrics_unknown(tmp_path)
     assert result["reference_screen"] == "NOT_ASSESSABLE"
     assert "HYPOTHETICAL_PORTFOLIO_NOT_AVAILABLE" in result["decision_blockers"]
     assert result["verified_max_drawdown_pct"] is None
+
+
+def test_readiness_http_reference_only_and_rejects_tampered_report(tmp_path,monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.api import strategy_governance as api
+    from app.simulation.research_manifest import ResearchManifestStore
+    m,days,obs,port=fixture(tmp_path)
+    monkeypatch.setattr(ResearchManifestStore,"get",lambda self,ident:m if ident==m["id"] else (_ for _ in ()).throw(ResearchError("RESEARCH_NOT_FOUND","missing")))
+    source=tmp_path/"unmodified.db"
+    source.write_bytes(b"unchanged")
+    monkeypatch.setattr(api,"_simulation_db",lambda:source)
+    app=FastAPI()
+    app.include_router(api.router,prefix="/api")
+    client=TestClient(app)
+    url="/api/simulation/strategy-governance/research-manifests/"+m["id"]+"/readiness"
+    only=client.get(url,params={"as_of":m["registered_kst_date"]})
+    assert only.status_code==200
+    assert only.json()["input_origin"]=="REGISTERED_MANIFEST_ONLY"
+    assert only.json()["report"]["reference_screen"]=="NOT_ASSESSABLE"
+    body={"as_of":days[20].isoformat(),"observation":obs,"portfolio":port}
+    response=client.post(url,json=body)
+    assert response.status_code==200
+    view=response.json()
+    assert view["report"]==assess_readiness(m,as_of=days[20],observation=obs,portfolio=port)
+    assert view["source_db_writes"]==0 and view["source_execution_verified"] is False
+    assert view["production_change_allowed"] is False
+    bad=deepcopy(body)
+    bad["portfolio"]["hypothetical_net_delta_pp"]=999
+    assert client.post(url,json=bad).status_code==409
+    assert client.post(url,json={**body,"path":"C:/arbitrary.json"}).status_code==422
+    assert client.post(url,json={**body,"observation":None}).status_code==422
+    monkeypatch.setattr(api,"MAX_RESEARCH_REFERENCE_BYTES",32)
+    assert client.post(url,json=body).status_code==413
+    assert source.read_bytes()==b"unchanged"

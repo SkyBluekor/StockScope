@@ -46,3 +46,13 @@
 .paper-view-description {margin:0 0 14px;font-size:.86rem;opacity:.85;}
 .today-investment-grid article label.today-investment-note {display:block;margin:8px 0;}
 .today-investment-grid article>button {margin:4px 6px 0 0;}
+
+.paper-registered-research {margin-top:16px;}
+.paper-readiness {margin:12px 0;padding:12px;border:1px solid var(--border-color,#52606b55);border-radius:10px;min-width:0;overflow-wrap:anywhere;}
+.paper-readiness h4 {margin:0 0 8px;font-size:1rem;}
+.paper-readiness .paper-controls {margin-top:8px;}
+.paper-readiness .paper-controls label {max-width:100%;min-width:0;}
+.paper-readiness input[type=file] {max-width:100%;min-width:0;}
+.paper-readiness .paper-kpis {grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));}
+.paper-readiness .paper-kpis > div {min-width:0;overflow-wrap:anywhere;}
+.paper-readiness ul {padding-left:20px;}
