@@ -1866,3 +1866,42 @@ test("recommendation performance evaluates the whole saved capture with KRW amou
   expect(violations).toEqual([]);
   expect(pageErrors).toEqual([]);
 });
+
+
+test("saved portfolio shows daily equity and benchmark with read-only refresh",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  let requests=0;
+  await page.route("**/api/simulation/prospective/paper-portfolio?*",route=>{
+    requests++;
+    expect(route.request().method()).toBe("GET");
+    expect(new URL(route.request().url()).searchParams.get("initial_capital_won")).toBe("10000000");
+    return fulfill(route,{contract:"STOCKSCOPE_SAVED_PORTFOLIO_V1",status:"READY",read_only:true,
+      assumptions:{initial_capital_won:10000000,position_limit:5,holding_days:20,round_trip_cost_pct:0.3,window_days:30,reference_date:"2026-10-30",cutoff:"2026-10-29",slot_budget_won:2000000},
+      coverage:{capture_count:1,candidate_count:2,session_count:2},
+      summary:{available_cash_won:8000000,unsettled_won:2100000,open_mark_won:0,final_equity_won:10100000,net_pnl_won:100000,net_return_pct:1,realized_net_pnl_won:100000,open_net_pnl_won:0,cost_won:6000,open_count:0,closed_count:2,wins:1,losses:1,flat:0,closed_win_rate_pct:50,profit_factor:2,average_win_won:200000,average_loss_won:-100000},
+      daily_equity_curve_available:true,max_drawdown_pct:0,
+      benchmarks:{KOSPI:{return_pct:0.5,excess_return_pp:0.5},KOSDAQ:{return_pct:-1,excess_return_pp:2}},
+      equity_curve:[
+        {date:"2026-10-28",equity_won:10000000,return_pct:0,drawdown_pct:0,available_cash_won:10000000,unsettled_won:0,open_mark_won:0,open_count:0,realized_net_pnl_won:0,kospi_return_pct:0,kosdaq_return_pct:0},
+        {date:"2026-10-29",equity_won:10100000,return_pct:1,drawdown_pct:0,available_cash_won:8000000,unsettled_won:2100000,open_mark_won:0,open_count:0,realized_net_pnl_won:100000,kospi_return_pct:0.5,kosdaq_return_pct:-1}],
+      states:{CLOSED:2},trades:[]});
+  });
+  await page.goto("/simulation");
+  await page.getByRole("tab",{name:"추천 성과 검증",exact:true}).click();
+  await page.getByRole("button",{name:"가상 포트폴리오",exact:true}).click();
+  const panel=page.getByRole("region",{name:"공유자본 가상 포트폴리오",exact:true});
+  expect(requests).toBe(0);
+  await panel.getByRole("button",{name:"가상 포트폴리오 계산",exact:true}).click();
+  const daily=panel.getByRole("region",{name:"일별 가상 성과"});
+  await expect(daily).toContainText("손익계수 (PF)");
+  await expect(daily).toContainText("2.00");
+  await expect(daily.getByRole("img",{name:"가상 포트폴리오와 KOSPI·KOSDAQ 누적 수익률"})).toBeVisible();
+  await daily.getByRole("button",{name:"자산",exact:true}).click();
+  await expect(daily.getByRole("img",{name:"일별 가상 자산"})).toBeVisible();
+  await daily.getByRole("button",{name:"일별 자산 원장 보기"}).click();
+  await expect(daily.getByRole("region",{name:"일별 자산 원장"})).toContainText("10,100,000원");
+  expect(requests).toBe(1);
+  expect(calls.filter(x=>x.method==="POST"&&x.path==="/api/backtest/scanner/jobs")).toHaveLength(0);
+  expect(violations).toEqual([]);
+  expect(pageErrors).toEqual([]);
+});

@@ -162,12 +162,15 @@ type PortfolioTrade = {
   shares?:number; entry_price?:number; principal_won?:number; cost_won?:number; net_pnl_won?:number;
   settlement_date?:string|null;
 };
+type EquityPoint = {date:string;equity_won:number;return_pct:number;drawdown_pct:number;available_cash_won:number;unsettled_won:number;open_mark_won:number;open_count:number;realized_net_pnl_won:number;kospi_return_pct:number;kosdaq_return_pct:number};
 type PortfolioReport = {
   contract:string; status:string; reason?:string; detail?:string; read_only:boolean;
   assumptions?:{initial_capital_won:number;position_limit:number;holding_days:number;round_trip_cost_pct:number;window_days:number;reference_date:string;cutoff:string;slot_budget_won:number};
   coverage?:{capture_count:number;candidate_count:number;session_count:number};
-  summary?:{available_cash_won:number;unsettled_won:number;open_mark_won:number;final_equity_won:number;net_pnl_won:number;net_return_pct:number;realized_net_pnl_won:number;open_net_pnl_won:number;cost_won:number;open_count:number;closed_count:number;wins:number;losses:number};
+  summary?:{available_cash_won:number;unsettled_won:number;open_mark_won:number;final_equity_won:number;net_pnl_won:number;net_return_pct:number;realized_net_pnl_won:number;open_net_pnl_won:number;cost_won:number;open_count:number;closed_count:number;wins:number;losses:number;flat?:number;closed_win_rate_pct?:number|null;average_win_won?:number|null;average_loss_won?:number|null;profit_factor?:number|null;profit_factor_status?:string};
   states?:Record<string,number>; trades?:PortfolioTrade[];
+  daily_equity_curve_available?:boolean;max_drawdown_pct?:number|null;equity_curve?:EquityPoint[];
+  benchmarks?:Record<string,{return_pct:number;excess_return_pp:number}>;
 };
 const portfolioLabels:Record<string,string> = {
   CLOSED:"청산", OPEN:"보유 중", ALREADY_HELD:"중복 보유 차단", POSITION_LIMIT:"보유 한도",
@@ -178,9 +181,56 @@ const portfolioLabels:Record<string,string> = {
   SOURCE_CHANGED:"계산 중 저장 자료 변경", NO_CAPTURES:"저장 추천 없음",
   MARK_UNAVAILABLE:"보유 평가 기준일 불일치", SOURCE_UNAVAILABLE:"저장 자료 확인 불가",
   INVALID_QUERY:"입력 범위 확인 필요", INVALID_SIGNAL:"신호일 또는 가격 근거 불일치",
-  EMPTY_CALENDAR:"확정 거래일 없음",
+  EMPTY_CALENDAR:"확정 거래일 없음", DAILY_MARK_UNAVAILABLE:"보유 일별 종가 확인 불가",
 };
 const portfolioLabel=(v?:string)=>v?(portfolioLabels[v]||label(v)):"—";
+function PortfolioDailyPerformance({report}:{report:PortfolioReport}){
+  const points=report.equity_curve??[],s=report.summary;
+  const [metric,setMetric]=useState<"return"|"equity"|"drawdown">("return");
+  const [showTable,setShowTable]=useState(false);
+  const [selected,setSelected]=useState<number|null>(null);
+  if(!s)return null;
+  const valid=report.daily_equity_curve_available===true&&points.length>0&&points.length===report.coverage?.session_count&&
+    points.every((p,i)=>[p.equity_won,p.return_pct,p.drawdown_pct,p.kospi_return_pct,p.kosdaq_return_pct,p.available_cash_won,p.unsettled_won,p.open_mark_won,p.realized_net_pnl_won].every(Number.isFinite)&&(!i||p.date>points[i-1].date))&&
+    Math.abs(points[points.length-1].equity_won-s.final_equity_won)<.01;
+  const curves=metric==="return"?[
+    {name:"가상 포트폴리오",color:"#478cbd",values:points.map(p=>p.return_pct),dash:""},
+    {name:"KOSPI",color:"#c58343",values:points.map(p=>p.kospi_return_pct),dash:"6 4"},
+    {name:"KOSDAQ",color:"#55a795",values:points.map(p=>p.kosdaq_return_pct),dash:"2 4"},
+  ]:[{name:metric==="equity"?"가상 자산":"고점 대비 낙폭",color:"#478cbd",values:points.map(p=>metric==="equity"?p.equity_won:-p.drawdown_pct),dash:""}];
+  const all=curves.flatMap(c=>c.values),baseline=metric==="equity"?(report.assumptions?.initial_capital_won??s.final_equity_won):0;
+  const low=Math.min(baseline,...all),high=Math.max(baseline,...all);
+  const pad=Math.max((high-low)*.08,metric==="equity"?Math.max(1,baseline*.002):.2);
+  const min=low-pad,max=high+pad,x=(i:number)=>88+i*604/Math.max(1,points.length-1),y=(v:number)=>18+(max-v)*174/(max-min);
+  const fmt=(v:number)=>metric==="equity"?money(v):pct(v);
+  const active=points[selected??points.length-1];
+  return <section className="paper-daily-performance" aria-label="일별 가상 성과">
+    <h3>누적 성과 및 위험 지표</h3>
+    <div className="paper-kpis">
+      <div><small>최대 낙폭 (MDD)</small><strong>{valid&&report.max_drawdown_pct!=null?pct(-report.max_drawdown_pct):"—"}</strong><small>초기 자산 포함 · 종가 기준</small></div>
+      <div><small>손익계수 (PF)</small><strong>{s.profit_factor==null?"—":s.profit_factor.toFixed(2)}</strong><small>{s.profit_factor_status==="NO_LOSS_DENOMINATOR"?"손실 분모 없음":s.profit_factor_status==="NO_CLOSED_TRADES"?"청산 거래 없음":"청산 이익 합계 ÷ 손실 절댓값 합계"}</small></div>
+      <div><small>청산 승률</small><strong>{s.closed_win_rate_pct==null?"—":s.closed_win_rate_pct.toFixed(1)+"%"}</strong><small>이익 {s.wins} · 손실 {s.losses} · 보합 {s.flat??0}</small></div>
+      <div><small>평균 이익 / 평균 손실</small><strong>{money(s.average_win_won,true)} / {money(s.average_loss_won,true)}</strong><small>비용 차감 청산 거래</small></div>
+    </div>
+    {!valid?<p role="status">연속된 일별 평가 자료를 확인할 수 없어 자산곡선과 낙폭을 표시하지 않습니다.</p>:<>
+      <div className="paper-list-head"><strong>일별 누적 자산 변화</strong><div className="paper-segments" role="group" aria-label="성과 그래프 지표">{([["return","수익률 비교"],["equity","자산"],["drawdown","낙폭"]] as const).map(([key,n])=><button type="button" key={key} aria-pressed={metric===key} onClick={()=>setMetric(key)}>{n}</button>)}</div></div>
+      <div className="paper-equity-chart"><svg viewBox="0 0 712 224" role="img" aria-label={metric==="return"?"가상 포트폴리오와 KOSPI·KOSDAQ 누적 수익률":metric==="equity"?"일별 가상 자산":"일별 고점 대비 낙폭"}>
+        {[0,.25,.5,.75,1].map(f=>{const v=min+(max-min)*f;return <g key={f}><line x1={88} x2={692} y1={y(v)} y2={y(v)} stroke="currentColor" opacity=".12"/><text x={82} y={y(v)+3} textAnchor="end" fill="currentColor" fontSize="9">{fmt(v)}</text></g>;})}
+        {curves.map(curve=><g key={curve.name}><polyline fill="none" stroke={curve.color} strokeWidth="2.2" strokeDasharray={curve.dash} points={curve.values.map((v,i)=>x(i)+","+y(v)).join(" ")}/>{curve.values.length===1&&<circle cx={x(0)} cy={y(curve.values[0])} r="3" fill={curve.color}/>}</g>)}
+        <text x={88} y={214} fontSize="10" fill="currentColor">{points[0].date}</text><text x={692} y={214} textAnchor="end" fontSize="10" fill="currentColor">{points[points.length-1].date}</text>
+        {active&&<line x1={x(selected??points.length-1)} x2={x(selected??points.length-1)} y1={18} y2={192} stroke="currentColor" opacity=".3" strokeDasharray="3 3"/>}
+      </svg>
+      <div className="paper-chart-legend">{curves.map(curve=><span key={curve.name}><i style={{background:curve.color}}/>{curve.name}</span>)}</div>
+      <label className="paper-chart-date">평가일 선택 <input aria-label="일별 평가일 선택" type="range" min={0} max={points.length-1} value={selected??points.length-1} onChange={e=>setSelected(Number(e.target.value))}/><strong>{active?.date}</strong></label>
+      {active&&<p>{money(active.equity_won)} · 누적 {pct(active.return_pct)} · 낙폭 {pct(-active.drawdown_pct)} · 보유 {active.open_count}개</p>}</div>
+      <div className="paper-kpis">{Object.entries(report.benchmarks??{}).map(([market,b])=><div key={market}><small>{market} 지수 수익률</small><strong className={tone(b.return_pct)}>{pct(b.return_pct)}</strong><small>가상 포트폴리오 차이 {b.excess_return_pp>0?"+":""}{b.excess_return_pp.toFixed(2)}%p</small></div>)}</div>
+      <button className="paper-run" type="button" aria-expanded={showTable} onClick={()=>setShowTable(v=>!v)}>{showTable?"일별 자산 원장 접기":"일별 자산 원장 보기"}</button>
+      {showTable&&<div className="scanner-capture-journal-table-wrap" role="region" aria-label="일별 자산 원장" tabIndex={0}><table className="paper-table"><thead><tr><th>확정일</th><th>가용 현금</th><th>결제 대기</th><th>보유 평가액</th><th>총 자산</th><th>누적 수익률</th><th>낙폭</th></tr></thead><tbody>{points.map(p=><tr key={p.date}><th>{p.date}</th><td>{money(p.available_cash_won)}</td><td>{money(p.unsettled_won)}</td><td>{money(p.open_mark_won)}</td><td>{money(p.equity_won)}</td><td className={tone(p.return_pct)}>{pct(p.return_pct)}</td><td>{pct(-p.drawdown_pct)}</td></tr>)}</tbody></table></div>}
+      <p className="scanner-capture-journal-note">시장 비교는 동일한 첫·마지막 확정 거래일의 가격 지수이며 배당·비용을 포함하지 않습니다. 일별 낙폭은 장중 손실이 아닌 종가 평가이고, 기업행위 및 실제 체결 검증은 별도입니다.</p>
+    </>}
+  </section>;
+}
+
 function SavedPortfolioReview(){
   const [capital,setCapital]=useState("10000000");
   const [slots,setSlots]=useState(5);
@@ -240,10 +290,11 @@ function SavedPortfolioReview(){
         <div><small>보유 평가손익 · {s.open_count}건</small><strong className={tone(s.open_net_pnl_won)}>{money(s.open_net_pnl_won,true)}</strong><small>평가액 {money(s.open_mark_won)}</small></div>
         <div><small>가용 현금</small><strong>{money(s.available_cash_won)}</strong><small>결제 대기 {money(s.unsettled_won)} · 비용 {money(s.cost_won)}</small></div>
       </div>
+      <PortfolioDailyPerformance key={a.reference_date+":"+a.window_days+":"+a.initial_capital_won+":"+a.position_limit+":"+a.holding_days+":"+a.round_trip_cost_pct} report={report}/>
       <p>{Object.entries(report.states||{}).map(([k,v])=>portfolioLabel(k)+" "+v+"건").join(" · ")}</p>
       <div className="paper-list-head"><strong>가상 거래 원장</strong><label>상태 <select value={filter} onChange={e=>setFilter(e.target.value)}>{[["ALL","전체"],["OPEN","보유 중"],["CLOSED","청산"],["SKIPPED","미진입·제외"]].map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label></div>
       <div className="scanner-capture-journal-table-wrap" role="region" aria-label="공유자본 가상 거래 원장" tabIndex={0}><table className="paper-table"><thead><tr><th>추천일 / 종목</th><th>진입 / 수량</th><th>상태 / 청산</th><th>순손익</th></tr></thead><tbody>{rows.map(r=><tr key={r.capture_id+":"+r.sample_index}><th>{r.name||r.ticker}<small>{r.signal_date} · {r.market} {r.ticker}</small></th><td>{r.shares? <>{r.shares}주 × {money(r.entry_price)}<small>{r.entry_date} · 원금 {money(r.principal_won)}</small></>:"—"}</td><td>{portfolioLabel(r.state)}<small>{portfolioLabel(r.reason)}{r.exit_date?" · "+r.exit_date:""}</small>{r.settlement_date&&<small>결제 {r.settlement_date}</small>}</td><td className={tone(r.net_pnl_won)}>{money(r.net_pnl_won,true)}</td></tr>)}</tbody></table></div>
-      <p className="scanner-capture-journal-note">저장된 추천의 시점·정책을 재생한 가상 결과입니다. 기간 시작 전 보유분은 없다고 가정하며, 실제 체결·기업행위·독립 검증은 미확인입니다. 일별 평가 자산곡선 및 MDD는 이 원장에 아직 제공하지 않습니다.</p>
+      <p className="scanner-capture-journal-note">저장된 추천의 시점·정책을 재생한 가상 결과입니다. 기간 시작 전 보유분은 없다고 가정하며, 실제 체결·기업행위·독립 검증은 미확인입니다. 확정 자료를 다시 조회하여 계산하며 장중 낙폭·실계좌 성과와는 구분합니다.</p>
     </>}
   </section>;
 }

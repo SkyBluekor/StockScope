@@ -58,3 +58,44 @@ def test_same_day_exit_does_not_free_slot():
     result=run(candidate(1,D[0],D[1],D[2]),candidate(2,D[1],D[2],D[3],ticker="000660"))
     assert result["status"]=="READY"
     assert result["trades"][1]["state"]=="POSITION_LIMIT"
+
+
+
+def test_daily_equity_mdd_and_profit_factor():
+    pairs=[candidate(1,D[0],D[1],D[2],gross=-10),
+           candidate(2,D[3],D[4],D[4],ticker="000660",gross=20)]
+    def mark(market,ticker,day):
+        assert (ticker,day)==("005930",D[1])
+        return 80
+    result=allocate_saved_signals([r for r,c in pairs],[c for r,c in pairs],D,
+        initial_capital_won=1000,position_limit=1,round_trip_cost_pct=1,close_reader=mark)
+    assert result["status"]=="READY"
+    assert result["daily_equity_curve_available"]
+    assert [r["equity_won"] for r in result["equity_curve"]]==[1000,811,901,901,1053]
+    assert result["max_drawdown_pct"]==18.9
+    assert result["summary"]["final_equity_won"]==1053
+    assert result["summary"]["profit_factor"]==1.5354
+    assert result["summary"]["average_win_won"]==152
+    assert result["summary"]["average_loss_won"]==-99
+    assert result["summary"]["closed_win_rate_pct"]==50
+
+
+def test_missing_daily_close_and_final_mark_mismatch():
+    r,c=candidate(1,D[0],D[1],None,gross=-10,status="CENSORED")
+    common=dict(initial_capital_won=1000,position_limit=1,round_trip_cost_pct=1)
+    missing=allocate_saved_signals([r],[c],D,**common,close_reader=lambda *args:None)
+    assert missing["reason"]=="DAILY_MARK_UNAVAILABLE"
+    assert "summary" not in missing
+    mismatch=allocate_saved_signals([r],[c],D,**common,close_reader=lambda *args:95)
+    assert mismatch["reason"]=="MARK_UNAVAILABLE"
+    good=allocate_saved_signals([r],[c],D,**common,close_reader=lambda *args:90)
+    assert good["summary"]["final_equity_won"]==901
+    assert good["equity_curve"][-1]["equity_won"]==901
+    assert good["summary"]["profit_factor"] is None
+    assert good["summary"]["profit_factor_status"]=="NO_CLOSED_TRADES"
+
+
+def test_profit_factor_no_loss_denominator():
+    result=run(candidate(1,D[0],D[1],D[1]))
+    assert result["summary"]["profit_factor"] is None
+    assert result["summary"]["profit_factor_status"]=="NO_LOSS_DENOMINATOR"

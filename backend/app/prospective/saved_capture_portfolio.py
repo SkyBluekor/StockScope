@@ -7,11 +7,12 @@ from datetime import date, datetime, timedelta
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 import sqlite3
+import json
 from typing import Any
 
 from app.prospective.capture_observation_journal import KST, _base, _conn
 from app.prospective.capture_paper_review import _date, _number, _release_timing, review_capture_series
-from app.jev.prospective_incremental_s22 import IncrementalObservationError
+from app.jev.prospective_incremental_s22 import IncrementalObservationError, _market_days, _market_row, _close
 from app.jev.decision_reviewer_offline import DecisionReviewContractError
 from app.simulation.research_walk_forward import _calendar
 
@@ -37,7 +38,7 @@ def _cash(value):
     return float(value.quantize(Decimal("0.0001")))
 
 
-def allocate_saved_signals(rows, captures, sessions, *, initial_capital_won, position_limit, round_trip_cost_pct):
+def allocate_saved_signals(rows, captures, sessions, *, initial_capital_won, position_limit, round_trip_cost_pct, close_reader=None):
     """Allocate by signal/creation/rank order only; future return never chooses a buy.
 
     Charge the complete modeled round-trip fee at entry. For multi-leg policies,
@@ -107,6 +108,10 @@ def allocate_saved_signals(rows, captures, sessions, *, initial_capital_won, pos
     realized=Decimal(0)
     total_cost=Decimal(0)
     closed=[]
+    equity_curve=[]
+    peak=capital
+    max_drawdown=Decimal(0)
+    final_marks={}
     for i,day in enumerate(sessions):
         cash+=sum((value for due,value in receivables if due<=i),Decimal(0))
         receivables=[(due,value) for due,value in receivables if due>i]
@@ -142,10 +147,34 @@ def allocate_saved_signals(rows, captures, sessions, *, initial_capital_won, pos
                          settlement_date=sessions[due].isoformat() if due<len(sessions) else None,
                          net_pnl_won=_cash(pnl))
             del held[stock]
+        if close_reader is not None:
+            daily_mark=Decimal(0)
+            for stock,(trade,principal,cost,gross,exit_day,reason) in held.items():
+                price=_number(close_reader(*stock,day))
+                if price is None or price<=0:
+                    return _out("DAILY_MARK_UNAVAILABLE",f"{day.isoformat()} {stock[1]}: 보유 중 확정 종가를 확인할 수 없습니다.")
+                value=price*trade["shares"]
+                if i==len(sessions)-1:
+                    if abs((value/principal-1)*100-gross)>Decimal("0.0001"):
+                        return _out("MARK_UNAVAILABLE",f"{stock[1]}: 재생 평가수익률과 확정 종가가 일치하지 않습니다.")
+                    final_marks[stock]=value
+                daily_mark+=value
+            pending=sum((value for _,value in receivables),Decimal(0))
+            daily_equity=cash+pending+daily_mark
+            if daily_equity<0 or cash<0:
+                return _out("INVALID_SIGNAL","일별 원장 대사가 일치하지 않습니다.")
+            peak=max(peak,daily_equity)
+            drawdown=(peak-daily_equity)/peak*100
+            max_drawdown=max(max_drawdown,drawdown)
+            equity_curve.append({"date":day.isoformat(),"available_cash_won":_cash(cash),
+                "unsettled_won":_cash(pending),"open_mark_won":_cash(daily_mark),
+                "equity_won":_cash(daily_equity),"return_pct":_cash((daily_equity/capital-1)*100),
+                "drawdown_pct":_cash(drawdown),"open_count":len(held),
+                "realized_net_pnl_won":_cash(realized)})
     mark=Decimal(0)
     open_pnl=Decimal(0)
-    for trade,principal,cost,gross,_,_ in held.values():
-        value=principal*(1+gross/100)
+    for stock,(trade,principal,cost,gross,_,_) in held.items():
+        value=final_marks[stock] if close_reader is not None else principal*(1+gross/100)
         pnl=value-principal-cost
         trade["net_pnl_won"]=_cash(pnl)
         mark+=value
@@ -154,13 +183,28 @@ def allocate_saved_signals(rows, captures, sessions, *, initial_capital_won, pos
     equity=cash+unsettled+mark
     if cash<0 or equity<0 or abs(equity-capital-realized-open_pnl)>Decimal("0.0001"):
         return _out("INVALID_SIGNAL","가상 자산 원장 대사가 일치하지 않습니다.")
+    wins=[p for p in closed if p>0]
+    losses=[p for p in closed if p<0]
+    profit=sum(wins,Decimal(0))
+    loss=-sum(losses,Decimal(0))
+    if equity_curve and equity_curve[-1]["equity_won"]!=_cash(equity):
+        return _out("INVALID_SIGNAL","최종 자산과 일별 자산이 일치하지 않습니다.")
     return _out(summary={"available_cash_won":_cash(cash),"unsettled_won":_cash(unsettled),
                          "open_mark_won":_cash(mark),"final_equity_won":_cash(equity),
                          "net_pnl_won":_cash(equity-capital),"net_return_pct":_cash((equity/capital-1)*100),
                          "realized_net_pnl_won":_cash(realized),"open_net_pnl_won":_cash(open_pnl),
                          "cost_won":_cash(total_cost),"open_count":len(held),"closed_count":len(closed),
-                         "wins":sum(p>0 for p in closed),"losses":sum(p<0 for p in closed)},
-                states=dict(Counter(t["state"] for t in ledger)),trades=ledger)
+                         "wins":len(wins),"losses":len(losses),"flat":len(closed)-len(wins)-len(losses),
+                         "closed_win_rate_pct":_cash(Decimal(len(wins))/len(closed)*100) if closed else None,
+                         "gross_profit_won":_cash(profit) if closed else None,
+                         "gross_loss_won":_cash(loss) if closed else None,
+                         "average_win_won":_cash(profit/len(wins)) if wins else None,
+                         "average_loss_won":_cash(-loss/len(losses)) if losses else None,
+                         "profit_factor":_cash(profit/loss) if loss>0 else None,
+                         "profit_factor_status":"AVAILABLE" if loss>0 else "NO_LOSS_DENOMINATOR" if closed else "NO_CLOSED_TRADES"},
+                states=dict(Counter(t["state"] for t in ledger)),trades=ledger,
+                equity_curve=equity_curve,daily_equity_curve_available=close_reader is not None,
+                max_drawdown_pct=_cash(max_drawdown) if close_reader is not None else None)
 
 
 def review_saved_portfolio(simulation_db: Path, market_db: Path, *,
@@ -223,16 +267,36 @@ def review_saved_portfolio(simulation_db: Path, market_db: Path, *,
                 or len(rows)!=sum(c["returned_candidate_count"] for c in selected)
                 or versions!=[conn.execute("PRAGMA data_version").fetchone()[0] for conn in (sim,market)]):
                 return _out("SOURCE_CHANGED")
+            def read_close(m,t,d):
+                return _close(_market_row(market,m,t,d),d,t)
             result=allocate_saved_signals(rows,captures,sessions,initial_capital_won=initial_capital_won,
-                                          position_limit=position_limit,round_trip_cost_pct=cost)
+                                          position_limit=position_limit,round_trip_cost_pct=cost,
+                                          close_reader=read_close)
             if result["status"]!="READY":
                 return result
-            return {**result,"assumptions":{"initial_capital_won":initial_capital_won,"position_limit":position_limit,
+            benchmarks={}
+            for code in ("KOSPI","KOSDAQ"):
+                index_rows=_market_days(market,code,sessions[0]-timedelta(days=1),sessions[-1])
+                if [d for d,_ in index_rows]!=sessions:
+                    return _out("CALENDAR_UNRESOLVED","시장 지수 비교 거래일이 일치하지 않습니다.")
+                closes=[_number(json.loads(raw)["close"]) for _,raw in index_rows]
+                if any(p is None or p<=0 for p in closes):
+                    return _out("CALENDAR_UNRESOLVED","시장 지수 종가 근거가 부족합니다.")
+                returns=[_cash((p/closes[0]-1)*100) for p in closes]
+                benchmarks[code]={"return_pct":returns[-1],
+                    "excess_return_pp":_cash(Decimal(str(result["summary"]["net_return_pct"]))-Decimal(str(returns[-1]))),
+                    "basis":"PRICE_INDEX_FIRST_TO_LAST_CONFIRMED_CLOSE"}
+                for point,value in zip(result["equity_curve"],returns):
+                    point[code.lower()+"_return_pct"]=value
+            if versions!=[conn.execute("PRAGMA data_version").fetchone()[0] for conn in (sim,market)]:
+                return _out("SOURCE_CHANGED")
+            return {**result,"benchmarks":benchmarks,"assumptions":{"initial_capital_won":initial_capital_won,"position_limit":position_limit,
                 "holding_days":holding_days,"round_trip_cost_pct":float(cost),"window_days":window_days,
                 "reference_date":reference.isoformat(),"cutoff":sessions[-1].isoformat(),
                 "slot_budget_won":_cash(Decimal(initial_capital_won)/position_limit),
                 "settlement_days":2,"interim_exit_proceeds_reusable":False},
                 "coverage":{"capture_count":len(captures),"candidate_count":len(rows),"session_count":len(sessions)},
-                "daily_equity_curve_available":False,"max_drawdown_pct":None}
+                "equity_basis":"CONFIRMED_EOD_CASH_PLUS_RECEIVABLES_PLUS_OPEN_CLOSE_VALUE",
+                "benchmark_basis":"FIRST_TO_LAST_COMMON_CONFIRMED_CLOSE_PRICE_INDEX_ONLY"}
     except (DecisionReviewContractError,IncrementalObservationError,sqlite3.Error,OSError,ValueError,TypeError,KeyError,OverflowError,InvalidOperation):
         return _out("SOURCE_UNAVAILABLE","저장 자료 또는 실행 근거를 확인할 수 없습니다.")
