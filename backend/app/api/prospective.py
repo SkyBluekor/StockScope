@@ -196,6 +196,34 @@ def get_saved_capture_portfolio(
                                   window_days=window_days, reference_date=reference_date)
 
 
+@router.get("/paper-strategy-comparison")
+def get_saved_strategy_comparison(
+    excluded_strategy: str = Query(default="", max_length=100),
+    initial_capital_won: int = Query(default=10000000, ge=1, le=100000000),
+    position_limit: int = Query(default=5, ge=1, le=20),
+    holding_days: int = Query(default=20, ge=5, le=20),
+    round_trip_cost_pct: float = Query(default=0.3, ge=0, le=5),
+    window_days: int = Query(default=30, ge=7, le=90),
+    reference_date: date | None = Query(default=None),
+):
+    """Compare saved-signal strategy exclusion, on the same read-only source snapshot."""
+    service = _service()
+    result = review_saved_portfolio(service.catalog.db_path, service.evaluator.market.db_path,
+        initial_capital_won=initial_capital_won, position_limit=position_limit,
+        holding_days=holding_days, round_trip_cost_pct=round_trip_cost_pct,
+        window_days=window_days, reference_date=reference_date, comparison_strategy=excluded_strategy)
+    body = {k: result.get(k) for k in ("status","reason","detail","assumptions","coverage","benchmarks")}
+    comparison = result.get("strategy_comparison")
+    if result["status"] == "READY":
+        if comparison is None:
+            body.update(status="INSUFFICIENT_EVIDENCE", reason="COMPARISON_UNAVAILABLE")
+        else:
+            body.update(status=comparison["status"], reason=comparison.get("reason"), detail=comparison.get("detail"))
+    return {**body,"contract":"STOCKSCOPE_SAVED_STRATEGY_COMPARISON_V1","read_only":True,
+            "production_change_allowed":False,"performance_conclusion_allowed":False,
+            "comparison":comparison}
+
+
 @router.get("/paper-loss-review")
 def get_saved_loss_review(
     purchase_budget_won: int = Query(default=1000000, ge=1, le=100000000),

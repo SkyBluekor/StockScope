@@ -207,10 +207,80 @@ def allocate_saved_signals(rows, captures, sessions, *, initial_capital_won, pos
                 max_drawdown_pct=_cash(max_drawdown) if close_reader is not None else None)
 
 
+def compare_saved_strategy(rows, captures, sessions, baseline, *, excluded_strategy,
+                           initial_capital_won, position_limit, round_trip_cost_pct, close_reader):
+    """Same frozen signals, dates and capital; remove one selected strategy.
+
+    This is descriptive selection ablation, NOT a regenerated Scanner ranking,
+    an independently validated strategy, a manifest result or policy approval.
+    """
+    options=sorted({r["strategy"] for r in rows if r.get("action")=="ENTRY_CANDIDATE"
+                    and isinstance(r.get("strategy"),str) and r["strategy"].strip()})
+    def arm_summary(report):
+        trades=report["trades"]
+        summary=report["summary"]
+        entered=[t for t in trades if t["state"] in {"OPEN","CLOSED"}]
+        entered_dates={t["signal_date"] for t in entered}
+        signal_dates={_date(c["actual_data_date"]).isoformat() for c in captures
+                      if _date(c["actual_data_date"]) in sessions[:-1]}
+        closed=[t for t in entered if t["state"]=="CLOSED"]
+        return {**summary,"max_drawdown_pct":report["max_drawdown_pct"],
+                "entered_count":len(entered),"entry_signal_day_count":len(entered_dates),
+                "observed_signal_day_count":len(signal_dates),
+                "no_entry_signal_day_count":len(signal_dates-entered_dates),
+                "average_closed_net_pnl_won":_cash(Decimal(str(summary["realized_net_pnl_won"]))/len(closed)) if closed else None,
+                "states":report["states"]}
+    base={"strategy_options":options,"excluded_strategy":excluded_strategy,
+          "baseline":arm_summary(baseline),"candidate":None,"delta":None,
+          "production_change_allowed":False,"independent_validation_completed":False,
+          "comparison_basis":"SAVED_SIGNAL_EXCLUSION_NO_RERANK",
+          "decision":"RESEARCH_ONLY_NOT_VALIDATED","changed_trades":[],"paired_daily":[]}
+    if excluded_strategy=="":
+        return {**base,"status":"SELECT_STRATEGY"}
+    if excluded_strategy not in options:
+        return {**base,"status":"INSUFFICIENT_EVIDENCE","reason":"STRATEGY_NOT_IN_SAVED_SIGNALS"}
+    excluded=[r for r in rows if r.get("action")=="ENTRY_CANDIDATE" and r.get("strategy")==excluded_strategy]
+    filtered=[{**r,"action":"NO_TRADE","reason":"RESEARCH_STRATEGY_EXCLUDED"}
+              if r.get("action")=="ENTRY_CANDIDATE" and r.get("strategy")==excluded_strategy else r for r in rows]
+    candidate=allocate_saved_signals(filtered,captures,sessions,initial_capital_won=initial_capital_won,
+                                    position_limit=position_limit,round_trip_cost_pct=round_trip_cost_pct,
+                                    close_reader=close_reader)
+    if candidate["status"]!="READY":
+        return {**base,"status":"INSUFFICIENT_EVIDENCE","reason":candidate.get("reason"),
+                "detail":candidate.get("detail")}
+    b=base["baseline"]
+    a=arm_summary(candidate)
+    bmap={(t["capture_id"],t["sample_index"]):t for t in baseline["trades"]}
+    changed=[]
+    for t in candidate["trades"]:
+        before=bmap[(t["capture_id"],t["sample_index"])]
+        if (t["state"],t.get("shares"),t.get("net_pnl_won"))!=(before["state"],before.get("shares"),before.get("net_pnl_won")):
+            changed.append({k:t.get(k) for k in ("capture_id","sample_index","market","ticker","name","strategy","signal_date")}
+                           | {"baseline_state":before["state"],"candidate_state":t["state"],
+                              "candidate_reason":t.get("reason"),
+                              "baseline_shares":before.get("shares"),"candidate_shares":t.get("shares"),
+                              "baseline_net_pnl_won":before.get("net_pnl_won"),"candidate_net_pnl_won":t.get("net_pnl_won")})
+    paired=[]
+    if ([p["date"] for p in baseline["equity_curve"]] != [p["date"] for p in candidate["equity_curve"]]):
+        return {**base,"status":"INSUFFICIENT_EVIDENCE","reason":"PAIRED_DATES_MISMATCH"}
+    for left,right in zip(baseline["equity_curve"],candidate["equity_curve"]):
+        paired.append({"date":left["date"],"baseline_return_pct":left["return_pct"],
+                       "candidate_return_pct":right["return_pct"]})
+    def delta(k):
+        return _cash(Decimal(str(a[k]))-Decimal(str(b[k]))) if a[k] is not None and b[k] is not None else None
+    return {**base,"status":"READY","candidate":a,
+            "excluded_signal_count":len(excluded),"changed_trades":changed,"paired_daily":paired,
+            "delta":{"net_pnl_won":delta("net_pnl_won"),"net_return_pp":delta("net_return_pct"),
+                     "max_drawdown_pp":delta("max_drawdown_pct"),
+                     "closed_win_rate_pp":delta("closed_win_rate_pct"),
+                     "profit_factor":delta("profit_factor")},
+            "cash_only_candidate":a["entered_count"]==0}
+
+
 def review_saved_portfolio(simulation_db: Path, market_db: Path, *,
                            initial_capital_won=10_000_000, position_limit=5,
                            holding_days=20, round_trip_cost_pct=0.3, window_days=30,
-                           reference_date=None):
+                           reference_date=None, comparison_strategy=None):
     today=datetime.now(KST).date()
     cost=_number(round_trip_cost_pct)
     if (type(initial_capital_won) is not int or not 1<=initial_capital_won<=100_000_000
@@ -288,9 +358,14 @@ def review_saved_portfolio(simulation_db: Path, market_db: Path, *,
                     "basis":"PRICE_INDEX_FIRST_TO_LAST_CONFIRMED_CLOSE"}
                 for point,value in zip(result["equity_curve"],returns):
                     point[code.lower()+"_return_pct"]=value
+            comparison=None
+            if comparison_strategy is not None:
+                comparison=compare_saved_strategy(rows,captures,sessions,result,excluded_strategy=comparison_strategy,
+                    initial_capital_won=initial_capital_won,position_limit=position_limit,round_trip_cost_pct=cost,
+                    close_reader=read_close)
             if versions!=[conn.execute("PRAGMA data_version").fetchone()[0] for conn in (sim,market)]:
                 return _out("SOURCE_CHANGED")
-            return {**result,"benchmarks":benchmarks,"assumptions":{"initial_capital_won":initial_capital_won,"position_limit":position_limit,
+            return {**result,**({"strategy_comparison":comparison} if comparison is not None else {}),"benchmarks":benchmarks,"assumptions":{"initial_capital_won":initial_capital_won,"position_limit":position_limit,
                 "holding_days":holding_days,"round_trip_cost_pct":float(cost),"window_days":window_days,
                 "reference_date":reference.isoformat(),"cutoff":sessions[-1].isoformat(),
                 "slot_budget_won":_cash(Decimal(initial_capital_won)/position_limit),

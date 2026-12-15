@@ -1979,3 +1979,39 @@ test("loss review shows observed losses and research-only cooldown counterexampl
   expect(calls.filter(x=>x.method==="POST"&&x.path==="/api/backtest/scanner/jobs")).toHaveLength(0);
   expect(violations).toEqual([]);expect(pageErrors).toEqual([]);
 });
+
+
+test("strategy improvement compares same-capital saved signals without activating a policy",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  let requests=0;
+  const arm={net_pnl_won:-10000,net_return_pct:-.1,max_drawdown_pct:2,closed_win_rate_pct:50,
+    profit_factor:.9,average_win_won:10000,average_loss_won:-20000,average_closed_net_pnl_won:-5000,
+    closed_count:2,open_count:0,entered_count:2,entry_signal_day_count:2,observed_signal_day_count:2,no_entry_signal_day_count:0};
+  await page.route("**/api/simulation/prospective/paper-strategy-comparison?*",route=>{
+    requests++;
+    expect(route.request().method()).toBe("GET");
+    const key=new URL(route.request().url()).searchParams.get("excluded_strategy")||"";
+    return fulfill(route,{contract:"STOCKSCOPE_SAVED_STRATEGY_COMPARISON_V1",read_only:true,production_change_allowed:false,
+      performance_conclusion_allowed:false,status:key?"READY":"SELECT_STRATEGY",
+      assumptions:{initial_capital_won:10000000,position_limit:5,holding_days:20,round_trip_cost_pct:.3,window_days:30,reference_date:"2026-10-30",cutoff:"2026-10-29"},
+      coverage:{capture_count:2,candidate_count:2,session_count:2},
+      comparison:{status:key?"READY":"SELECT_STRATEGY",strategy_options:["BREAKOUT","TREND"],excluded_strategy:key,baseline:arm,
+        candidate:key?{...arm,net_pnl_won:20000,net_return_pct:.2,max_drawdown_pct:1}:null,
+        delta:key?{net_pnl_won:30000,net_return_pp:.3,max_drawdown_pp:-1}:null,
+        excluded_signal_count:1,changed_trades:[],paired_daily:[],production_change_allowed:false,
+        independent_validation_completed:false,decision:"RESEARCH_ONLY_NOT_VALIDATED"}});
+  });
+  await page.goto("/simulation");
+  await page.getByRole("tab",{name:"추천 성과 검증",exact:true}).click();
+  await page.getByRole("button",{name:"전략 개선",exact:true}).click();
+  const panel=page.getByRole("region",{name:"저장 추천 기반 전략 개선"});
+  expect(requests).toBe(0);
+  await panel.getByRole("button",{name:"기준 전략 확인",exact:true}).click();
+  await panel.getByRole("combobox",{name:"제외 전략"}).selectOption("BREAKOUT");
+  await panel.getByRole("button",{name:"동일 자본 비교",exact:true}).click();
+  await expect(panel).toContainText("+30,000원");
+  await expect(panel).toContainText("독립 검증 미완료");
+  expect(requests).toBe(2);
+  expect(calls.filter(x=>x.method==="POST"&&x.path.includes("strategy-governance"))).toHaveLength(0);
+  expect(violations).toEqual([]);expect(pageErrors).toEqual([]);
+});

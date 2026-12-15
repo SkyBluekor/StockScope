@@ -99,3 +99,47 @@ def test_profit_factor_no_loss_denominator():
     result=run(candidate(1,D[0],D[1],D[1]))
     assert result["summary"]["profit_factor"] is None
     assert result["summary"]["profit_factor_status"]=="NO_LOSS_DENOMINATOR"
+
+
+def test_saved_strategy_exclusion_reallocates_cash_without_using_future_return():
+    from app.prospective.saved_capture_portfolio import compare_saved_strategy
+    a,ca=candidate(1,D[0],D[1],D[1],gross=-10)
+    b,cb=candidate(2,D[0],D[1],D[1],ticker="000660",gross=20)
+    a["strategy"]="BREAKOUT"
+    b["strategy"]="TREND"
+    rows=[a,b];captures=[ca,cb]
+    args=dict(initial_capital_won=1000,position_limit=1,round_trip_cost_pct=1,
+              close_reader=lambda *args:None)
+    base=allocate_saved_signals(rows,captures,D,**args)
+    result=compare_saved_strategy(rows,captures,D,base,excluded_strategy="BREAKOUT",**args)
+    assert result["status"]=="READY"
+    assert result["baseline"]["net_pnl_won"]==-99
+    assert result["candidate"]["net_pnl_won"]==171
+    assert result["delta"]["net_pnl_won"]==270
+    assert result["delta"]["max_drawdown_pp"]==-9.9
+    assert result["excluded_signal_count"]==1
+    assert len(result["changed_trades"])==2
+    assert result["production_change_allowed"] is False
+    assert len(result["paired_daily"])==len(D)
+    assert rows[0]["action"]=="ENTRY_CANDIDATE"
+
+
+def test_saved_strategy_options_and_cash_only_control():
+    from app.prospective.saved_capture_portfolio import compare_saved_strategy
+    a,ca=candidate(1,D[0],D[1],D[1],gross=10)
+    a["strategy"]="BREAKOUT"
+    args=dict(initial_capital_won=1000,position_limit=1,round_trip_cost_pct=1,
+              close_reader=lambda *args:None)
+    base=allocate_saved_signals([a],[ca],D,**args)
+    options=compare_saved_strategy([a],[ca],D,base,excluded_strategy="",**args)
+    assert options["status"]=="SELECT_STRATEGY"
+    assert options["strategy_options"]==["BREAKOUT"]
+    unknown=compare_saved_strategy([a],[ca],D,base,excluded_strategy="UNKNOWN",**args)
+    assert unknown["reason"]=="STRATEGY_NOT_IN_SAVED_SIGNALS"
+    cash=compare_saved_strategy([a],[ca],D,base,excluded_strategy="BREAKOUT",**args)
+    assert cash["cash_only_candidate"]
+    assert cash["candidate"]["net_pnl_won"]==0
+    assert cash["candidate"]["closed_win_rate_pct"] is None
+    assert cash["candidate"]["no_entry_signal_day_count"]==1
+    assert cash["delta"]["net_pnl_won"]==-81
+    assert cash["independent_validation_completed"] is False

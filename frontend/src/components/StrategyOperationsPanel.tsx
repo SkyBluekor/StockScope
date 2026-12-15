@@ -1,5 +1,6 @@
 import type { StrategyGovernanceOverview } from "../services/strategyGovernanceApi";
 import StrategyResearchPanel from "./StrategyResearchPanel";
+import SavedStrategyComparison from "./SavedStrategyComparison";
 
 function productionSourceLabel(source: string) {
   if (source === "ACTIVE_SELECTION_POLICY") return "승인된 운영 정책";
@@ -116,6 +117,7 @@ export default function StrategyOperationsPanel({
             </p>
           )}
 
+          <details className="sim-research-panel"><summary><strong>저장 추천 기반 전략 개선 후보 비교</strong></summary><SavedStrategyComparison/></details>
           <div className="sim-strategy-ops-next"><strong>연구 진행 순서</strong><p>연구 조건 고정 → 거래일·검증 구간 확인 → 별도 격리 평가 → 성과 근거 검토 → 별도 운영 승인. 구간 확인이나 연구 등록만으로 전략이 변경되지는 않습니다.</p></div>
           {!knownPolicy ? <p role="status" className="sim-strategy-ops-warning">정책 유형을 확인할 수 없어 신규 연구 등록을 제공하지 않습니다.</p> : <StrategyResearchPanel key={overview.production_policy.policy_hash} policy={overview.production_policy}/>}
           <details className="sim-strategy-ops-details">
