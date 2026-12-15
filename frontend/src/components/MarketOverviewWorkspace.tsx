@@ -1,5 +1,6 @@
 import type { IndexPoint, MarketDashboard } from "../services/api";
 import TodayInvestmentOverview from "./TodayInvestmentOverview";
+import type {RecommendationReviewMode} from "../services/uiSession";
 import type { MarketScanRequest } from "../services/investmentNavigation";
 import type {
   MacroReferenceDiagnosticResponse,
@@ -15,7 +16,7 @@ type Props = {
   macroReferenceError: string | null;
   onReload: () => void;
   onNavigate: (page: "analysis" | "scanner" | "holdings") => void;
-  onOpenPerformance: () => void;
+  onOpenPerformance: (mode?:RecommendationReviewMode) => void;
   onOpenHolding: (target:{market:"KOSPI"|"KOSDAQ";ticker:string;name:string})=>void;
   onMarketScan?: (request: MarketScanRequest) => void;
 };

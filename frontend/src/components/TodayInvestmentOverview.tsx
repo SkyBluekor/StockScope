@@ -4,9 +4,10 @@ import { listHoldingStocks, type HoldingStock } from "../services/holdingsApi";
 import { HoldingsActionOverview } from "./HoldingsWorkspace";
 import { calculateSavedPortfolio, defaultPortfolioInputs, invalidateLastPortfolio, portfolioLabel, readLastPortfolio } from "./RecommendationPerformanceReview";
 import "./recommendationPerformanceReview.css";
+import type {RecommendationReviewMode} from "../services/uiSession";
 import { readDailyPortfolioRefresh, setDailyPortfolioRefresh, claimDailyPortfolioRefresh, normalizeConfirmedDate, readDailyServerArchive, setDailyServerArchive } from "../services/portfolioSnapshot";
 
-type Props={commonDate:string|null;marketLoading:boolean;onOpenPerformance:()=>void;onOpenHoldings:()=>void;
+type Props={commonDate:string|null;marketLoading:boolean;onOpenPerformance:(mode?:RecommendationReviewMode)=>void;onOpenHoldings:()=>void;
   onOpenHolding:(target:{market:"KOSPI"|"KOSDAQ";ticker:string;name:string})=>void;onMarketReload:()=>void};
 const normalize=(d:string|null|undefined)=>d?.replace(/-/g,"")??null;
 const won=(v:number|undefined,signed=false)=>v==null?"—":(signed&&v>0?"+":"")+v.toLocaleString("ko-KR",{maximumFractionDigits:0})+"원";
@@ -97,7 +98,9 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
       <article><h3>최근 저장 추천</h3><p><strong>{captureError?captureError:latest?latest.actual_data_date??"기준일 미확인":captures?"저장 추천 없음":"저장 추천 확인 중…"}</strong></p>
         <p>{latest?latest.market_scope+" · "+latest.returned_candidate_count+"후보 (진입 후보만을 뜻하지 않음)":"저장 완료된 추천 회차 기준"}</p>
         {latest&&commonDate&&normalize(latest.actual_data_date)!==normalize(commonDate)&&<p>시장 기준일과 다릅니다. 이전 추천도 계속 추적합니다.</p>}
-        <button type="button" onClick={onOpenPerformance}>추천 성과 상세</button></article>
+        <div className="today-investment-actions"><button type="button" onClick={()=>onOpenPerformance("series")}>추천 성과 상세</button>
+        <button type="button" onClick={()=>onOpenPerformance("loss")}>실패 분석 바로가기</button>
+        <button type="button" onClick={()=>onOpenPerformance("improvement")}>전략 개선 바로가기</button></div></article>
       <article><h3>가상 포트폴리오 성과</h3>
         {s&&a?<><p><strong className={tone(s.net_pnl_won)}>{won(s.net_pnl_won,true)} · {pct(s.net_return_pct)}</strong></p><p>청산 {won(s.realized_net_pnl_won,true)} · 보유 평가 {won(s.open_net_pnl_won,true)}</p><p>초기 {won(a.initial_capital_won)} · {a.fixed_start?"시작 "+a.fixed_start+" · "+a.span_days:a.window_days}일 · 평가일 {a.cutoff}</p><p>마지막 계산 {last?new Date(last.computedAt).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"}):"—"}</p>
         {(mismatch||historical||last?.stale)&&<p className="scanner-capture-journal-warning">이전 기준일의 가상 결과 · 재평가 필요</p>}</>:<p><strong>{report?"성과 계산 보류 · "+portfolioLabel(report.reason||report.status):"아직 계산한 가상 성과 없음"}</strong></p>}
@@ -115,6 +118,7 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
         <p className="today-investment-note">자동 평가를 켠 경우 대시보드가 열린 동안 새 확정일마다 브라우저당 최대 1회 계산합니다. 서버 자동 저장도 켜면 해당 확정일과 결과 평가일이 일치하는 성공 결과만 별도 이력에 저장합니다. 이미 평가한 날짜는 수동 저장하세요. 실패 시 수동 재시도하며 외부 시세 수집·백그라운드 실행은 하지 않습니다.</p>
         <button type="button" disabled={!!busy} onClick={()=>void recalculate()}>{busy==="performance"?"성과 재계산 중…":"저장 시세로 성과 재계산"}</button>
         <button type="button" disabled={!!busy} onClick={()=>void recalculate(true)}>재계산 후 서버 이력 저장</button>
+        <button type="button" onClick={()=>onOpenPerformance("portfolio")}>가상 계좌 및 이력 상세</button>
         {last?.serverArchive&&<p role="status">{["SAVED","EXISTS"].includes(last.serverArchive.status)?"서버 이력 저장 확인":"서버 이력 저장 보류 · "+portfolioLabel(last.serverArchive.reason??last.serverArchive.status)}</p>}
       </article>
     </div>

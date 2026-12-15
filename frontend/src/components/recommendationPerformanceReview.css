@@ -40,3 +40,9 @@
 .today-investment-actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
 .today-investment-actions button { font-size:.85rem; }
 .today-investment-note { font-size:.8rem; opacity:.82; }
+
+.paper-review-navigation {flex-wrap:wrap;gap:8px;margin-bottom:8px;}
+.paper-review-navigation button {min-height:38px;flex:1 1 110px;}
+.paper-view-description {margin:0 0 14px;font-size:.86rem;opacity:.85;}
+.today-investment-grid article label.today-investment-note {display:block;margin:8px 0;}
+.today-investment-grid article>button {margin:4px 6px 0 0;}

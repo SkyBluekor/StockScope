@@ -22,6 +22,7 @@ from app.backtest.production_exit_policy import (
 from app.backtest.scanner import StockScannerService
 from app.market.providers import KrxProvider
 from app.strategy.models import StrategyName
+from app.prospective.replay_execution_cache import reuse_mature_execution
 
 
 class ProspectiveEvaluationError(RuntimeError):
@@ -413,6 +414,16 @@ class ReadOnlyMarketEvidence:
             payload.setdefault("date", str(row["bas_dd"]))
             result.append(payload)
         return result
+
+
+def complete_only_for_cache(spec):
+    # Narrow opt-in for the paper-review contract. Other prospective protocols
+    # and externally supplied exit-policy tokens always use their normal path.
+    return (spec.get("require_complete_market_eod") is True
+            and set(spec)<= {"observation_windows","max_holding_days","execution_mode",
+                           "require_complete_market_eod","as_of_date","round_trip_cost_pct",
+                           "reuse_mature_paper_execution"}
+            and spec.get("execution_mode")=="PRODUCTION_POLICY")
 
 
 class ProspectiveEvaluator:
@@ -978,14 +989,14 @@ class ProspectiveEvaluator:
                         "execution_reason": "SIGNAL_DATA_MISSING",
                     }
                 else:
-                    execution = self._execution(
-                        sample=sample,
-                        stock_rows=stock_rows,
-                        index_rows=index_rows,
-                        signal_index=signal_indices[0],
-                        spec=spec,
-                        available_future_days=len(future_days),
-                    )
+                    execution_inputs = dict(sample=sample, stock_rows=stock_rows,
+                        index_rows=index_rows, signal_index=signal_indices[0],
+                        spec=spec, available_future_days=len(future_days))
+                    if (spec.get("reuse_mature_paper_execution") is True
+                            and len(future_days)>=requested_future and complete_only_for_cache(spec)):
+                        execution = reuse_mature_execution(self._execution, execution_inputs, future_days)
+                    else:
+                        execution = self._execution(**execution_inputs)
 
         mature = len(future_days) >= max_observation
         if split in {"PURGED", "EXCLUDED"}:

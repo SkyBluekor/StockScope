@@ -5,6 +5,7 @@ import { listSavedCaptureJournal, type SavedCaptureJournalItem } from "../servic
 import CaptureObservationJournal from "./CaptureObservationJournal";
 import SavedLossReview from "./SavedLossReview";
 import SavedStrategyComparison from "./SavedStrategyComparison";
+import {readRecommendationReviewMode,writeRecommendationReviewMode,type RecommendationReviewMode} from "../services/uiSession";
 import "./captureObservationJournal.css";
 import "./recommendationPerformanceReview.css";
 
@@ -354,15 +355,23 @@ function SavedPortfolioReview(){
 }
 
 export default function RecommendationPerformanceReview() {
-  const [mode,setMode]=useState<"series"|"single"|"portfolio"|"loss"|"improvement">("series");
+  const [mode,setModeState]=useState<RecommendationReviewMode>(readRecommendationReviewMode);
+  function setMode(next:RecommendationReviewMode){setModeState(next);writeRecommendationReviewMode(next);}
   return <div>
-    <div className="paper-segments" role="group" aria-label="추천 성과 조회 방식" style={{marginBottom:12}}>
+    <div className="paper-segments paper-review-navigation" role="group" aria-label="추천 성과 조회 방식">
       <button type="button" aria-pressed={mode==="series"} onClick={()=>setMode("series")}>지속 추적</button>
       <button type="button" aria-pressed={mode==="portfolio"} onClick={()=>setMode("portfolio")}>가상 포트폴리오</button>
       <button type="button" aria-pressed={mode==="loss"} onClick={()=>setMode("loss")}>실패 분석</button>
       <button type="button" aria-pressed={mode==="improvement"} onClick={()=>setMode("improvement")}>전략 개선</button>
       <button type="button" aria-pressed={mode==="single"} onClick={()=>setMode("single")}>추천 회차 상세</button>
     </div>
+    <p className="paper-view-description">{{
+      series:"저장된 과거 추천을 계속 추적하며 진입·미진입·청산·보유 평가를 확인합니다.",
+      portfolio:"동일 자본으로 가상 매매, 누적 손익, 일별 자산과 서버 이력을 확인합니다.",
+      loss:"실제 확인된 가상 손실을 유형별로 검토하고 재추천 제한의 영향을 비교합니다.",
+      improvement:"선택 전략 제외 전후의 동일 자본 성과를 비교합니다. 운영 정책 변경은 하지 않습니다.",
+      single:"선택한 추천 회차의 원본과 개별 종목 결과를 확인합니다."
+    }[mode]}</p>
     {mode==="series"?<RecommendationSeriesReview/>:mode==="portfolio"?<SavedPortfolioReview/>:mode==="loss"?<SavedLossReview/>:mode==="improvement"?<SavedStrategyComparison/>:<SingleRecommendationPerformanceReview/>}
   </div>;
 }

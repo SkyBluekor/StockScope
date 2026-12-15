@@ -170,6 +170,7 @@ def review_capture(simulation_db: Path, market_db: Path, *, capture_id: str,
                             "observation_windows": [holding_days], "max_holding_days": holding_days,
                             "execution_mode": "PRODUCTION_POLICY", "require_complete_market_eod": True,
                             "as_of_date": cutoff.isoformat(), "round_trip_cost_pct": float(cost),
+                            "reuse_mature_paper_execution": True,
                         })
                         plan = result.get("strategy_plan") or {}
                         available = result.get("available_trading_days", 0)

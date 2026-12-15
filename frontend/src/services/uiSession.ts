@@ -17,6 +17,19 @@ export type HoldingsViewContext = {
 };
 
 export type TrackingMode = "recommendations" | "tracking" | "historical";
+export type RecommendationReviewMode = "series" | "single" | "portfolio" | "loss" | "improvement";
+const REVIEW_KEY = "stockscope-recommendation-review-mode-v1";
+
+export function readRecommendationReviewMode():RecommendationReviewMode {
+  try {
+    const value=window.sessionStorage.getItem(REVIEW_KEY);
+    if(value==="single"||value==="portfolio"||value==="loss"||value==="improvement")return value;
+  } catch { /* storage unavailable */ }
+  return "series";
+}
+export function writeRecommendationReviewMode(value:RecommendationReviewMode) {
+  try { window.sessionStorage.setItem(REVIEW_KEY,value); } catch { /* storage unavailable */ }
+}
 
 const ANALYSIS_KEY = "stockscope-analysis-context-v1";
 const HOLDINGS_KEY = "stockscope-holdings-context-v1";
