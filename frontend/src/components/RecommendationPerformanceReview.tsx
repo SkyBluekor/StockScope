@@ -156,14 +156,107 @@ function RecommendationSeriesReview() {
   </section>;
 }
 
+type PortfolioTrade = {
+  capture_id:string; sample_index:number; market:string; ticker:string; name?:string;
+  signal_date:string; entry_date?:string; exit_date?:string; state:string; reason?:string;
+  shares?:number; entry_price?:number; principal_won?:number; cost_won?:number; net_pnl_won?:number;
+  settlement_date?:string|null;
+};
+type PortfolioReport = {
+  contract:string; status:string; reason?:string; detail?:string; read_only:boolean;
+  assumptions?:{initial_capital_won:number;position_limit:number;holding_days:number;round_trip_cost_pct:number;window_days:number;reference_date:string;cutoff:string;slot_budget_won:number};
+  coverage?:{capture_count:number;candidate_count:number;session_count:number};
+  summary?:{available_cash_won:number;unsettled_won:number;open_mark_won:number;final_equity_won:number;net_pnl_won:number;net_return_pct:number;realized_net_pnl_won:number;open_net_pnl_won:number;cost_won:number;open_count:number;closed_count:number;wins:number;losses:number};
+  states?:Record<string,number>; trades?:PortfolioTrade[];
+};
+const portfolioLabels:Record<string,string> = {
+  CLOSED:"청산", OPEN:"보유 중", ALREADY_HELD:"중복 보유 차단", POSITION_LIMIT:"보유 한도",
+  INSUFFICIENT_AVAILABLE_CASH:"현금 부족", NO_ENTRY:"미진입", AFTER_ASSUMED_ENTRY:"사후 생성 제외",
+  PENDING_NEXT_SESSION:"다음 확정 거래일 대기", NON_ENTRY:"당시 매수 대상 아님",
+  CAPTURE_LIMIT:"추천 회차 한도 초과", CANDIDATE_LIMIT:"추천 후보 한도 초과", CALENDAR_UNRESOLVED:"확정 거래일 자료 부족",
+  CAPTURE_UNAVAILABLE:"저장 추천 조회 불가", SIGNAL_EVIDENCE_UNAVAILABLE:"진입·청산 근거 부족",
+  SOURCE_CHANGED:"계산 중 저장 자료 변경", NO_CAPTURES:"저장 추천 없음",
+  MARK_UNAVAILABLE:"보유 평가 기준일 불일치", SOURCE_UNAVAILABLE:"저장 자료 확인 불가",
+  INVALID_QUERY:"입력 범위 확인 필요", INVALID_SIGNAL:"신호일 또는 가격 근거 불일치",
+  EMPTY_CALENDAR:"확정 거래일 없음",
+};
+const portfolioLabel=(v?:string)=>v?(portfolioLabels[v]||label(v)):"—";
+function SavedPortfolioReview(){
+  const [capital,setCapital]=useState("10000000");
+  const [slots,setSlots]=useState(5);
+  const [windowDays,setWindowDays]=useState(30);
+  const [days,setDays]=useState(20);
+  const [cost,setCost]=useState("0.3");
+  const [reference,setReference]=useState("");
+  const [busy,setBusy]=useState(false);
+  const [report,setReport]=useState<PortfolioReport|null>(null);
+  const [error,setError]=useState("");
+  const [filter,setFilter]=useState("ALL");
+  const amount=Number(capital),fee=Number(cost);
+  const valid=capital.trim()!==""&&cost.trim()!==""&&Number.isInteger(amount)&&amount>=1&&amount<=100000000&&Number.isFinite(fee)&&fee>=0&&fee<=5;
+  async function run(){
+    if(busy||!valid)return;
+    setBusy(true);setError("");setReport(null);
+    try{
+      const q=new URLSearchParams({initial_capital_won:String(amount),position_limit:String(slots),window_days:String(windowDays),holding_days:String(days),round_trip_cost_pct:String(fee)});
+      if(reference)q.set("reference_date",reference);
+      const response=await fetch("/api/simulation/prospective/paper-portfolio?"+q,{cache:"no-store"});
+      if(!response.ok)throw Error("가상 포트폴리오 조회 실패");
+      const next:PortfolioReport=await response.json();
+      if(next.contract!=="STOCKSCOPE_SAVED_PORTFOLIO_V1"||next.read_only!==true)throw Error("가상 원장 응답 확인 실패");
+      if(next.status==="READY"&&(!next.summary||!next.assumptions||!Array.isArray(next.trades)
+        ||next.assumptions.initial_capital_won!==amount||next.assumptions.position_limit!==slots
+        ||next.assumptions.window_days!==windowDays||next.assumptions.holding_days!==days
+        ||next.assumptions.round_trip_cost_pct!==fee||(reference&&next.assumptions.reference_date!==reference)))throw Error("계산 조건 불일치");
+      setReport(next);
+    }catch(e){setError(e instanceof Error?e.message:"가상 포트폴리오 계산 실패");}
+    finally{setBusy(false);}
+  }
+  const a=report?.assumptions,s=report?.summary;
+  const dirty=!!a&&(a.initial_capital_won!==amount||a.position_limit!==slots||a.window_days!==windowDays||a.holding_days!==days||a.round_trip_cost_pct!==fee||(reference!==""&&reference!==a.reference_date));
+  const rows=(report?.trades||[]).filter(r=>filter==="ALL"||filter==="OPEN"&&r.state==="OPEN"||filter==="CLOSED"&&r.state==="CLOSED"||filter==="SKIPPED"&&!["OPEN","CLOSED"].includes(r.state));
+  return <section className="scanner-capture-journal paper-review" aria-label="공유자본 가상 포트폴리오">
+    <header className="scanner-capture-journal-head"><div><strong>공유자본 가상 포트폴리오</strong><p>저장된 추천을 시간순으로 처리하고 하나의 가상 계좌에서 매수·청산·재투자를 계산합니다.</p></div></header>
+    <div className="paper-controls">
+      <label>시작 투자금<input type="number" min="1" max="100000000" value={capital} disabled={busy} onChange={e=>setCapital(e.target.value)}/></label>
+      <label>최대 보유 종목<select value={slots} disabled={busy} onChange={e=>setSlots(Number(e.target.value))}>{[1,3,5,10,20].map(n=><option key={n} value={n}>{n}개</option>)}</select></label>
+      <label>추천 기간<select value={windowDays} disabled={busy} onChange={e=>setWindowDays(Number(e.target.value))}>{[[7,"1주"],[30,"1개월"],[90,"3개월"]].map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
+      <label>기준일 (비우면 오늘)<input type="date" value={reference} disabled={busy} onChange={e=>{setReference(e.target.value);setReport(null);}}/></label>
+      <label>보유기간<select value={days} disabled={busy} onChange={e=>setDays(Number(e.target.value))}>{[5,10,20].map(n=><option key={n} value={n}>{n}거래일</option>)}</select></label>
+      <label>왕복 비용 (%)<input type="number" min="0" max="5" step=".05" value={cost} disabled={busy} onChange={e=>setCost(e.target.value)}/></label>
+      <button className="paper-run" type="button" disabled={busy||!valid} onClick={()=>void run()}>{busy?"계산 중…":"가상 포트폴리오 계산"}</button>
+    </div>
+    <p className="scanner-capture-journal-note">고정 종목당 한도 = 시작 투자금 ÷ 최대 보유 수. 정수 수량, 매수 시 왕복 비용 확보, 동일 종목 중복 보유 금지, 매도대금 T+2 거래일 결제 가정입니다. 같은 날 매도대금이나 중간 분할 청산액은 신규 진입에 사용하지 않습니다. 한 번에 최대 30회차·1,000개 후보를 확인합니다.</p>
+    {busy&&<p role="status">저장 추천 전체와 확정 거래일을 확인하고 있습니다.</p>}
+    {error&&<p role="alert" className="scanner-capture-journal-error">{error}</p>}
+    {report&&report.status!=="READY"&&<div role="status" className="scanner-capture-journal-warning"><strong>성과 계산 보류 · {portfolioLabel(report.reason||report.status)}</strong>{report.detail&&<p>{report.detail}</p>}<p>불완전한 자료를 정상 수익이나 현금으로 처리하지 않습니다. 필요한 확정 시세를 확보하거나 조회 기간을 조정해 다시 계산하세요.</p></div>}
+    {report?.status==="READY"&&a&&s&&<>
+      {dirty&&<p className="scanner-capture-journal-warning">이전 계산 조건입니다. 다시 계산하세요.</p>}
+      <p className="scanner-capture-journal-meta">기준 {a.reference_date} · 확정 평가일 {a.cutoff} · {report.coverage?.capture_count}회차 · {report.coverage?.session_count}거래일 · 종목당 한도 {money(a.slot_budget_won)}</p>
+      <div className="paper-kpis">
+        <div><small>가상 최종 자산</small><strong>{money(s.final_equity_won)}</strong><small>초기 {money(a.initial_capital_won)}</small></div>
+        <div><small>가상 누적 순손익</small><strong className={tone(s.net_pnl_won)}>{money(s.net_pnl_won,true)}</strong><small>{pct(s.net_return_pct)}</small></div>
+        <div><small>청산 순손익 · {s.closed_count}건</small><strong className={tone(s.realized_net_pnl_won)}>{money(s.realized_net_pnl_won,true)}</strong><small>이익 {s.wins} · 손실 {s.losses}</small></div>
+        <div><small>보유 평가손익 · {s.open_count}건</small><strong className={tone(s.open_net_pnl_won)}>{money(s.open_net_pnl_won,true)}</strong><small>평가액 {money(s.open_mark_won)}</small></div>
+        <div><small>가용 현금</small><strong>{money(s.available_cash_won)}</strong><small>결제 대기 {money(s.unsettled_won)} · 비용 {money(s.cost_won)}</small></div>
+      </div>
+      <p>{Object.entries(report.states||{}).map(([k,v])=>portfolioLabel(k)+" "+v+"건").join(" · ")}</p>
+      <div className="paper-list-head"><strong>가상 거래 원장</strong><label>상태 <select value={filter} onChange={e=>setFilter(e.target.value)}>{[["ALL","전체"],["OPEN","보유 중"],["CLOSED","청산"],["SKIPPED","미진입·제외"]].map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label></div>
+      <div className="scanner-capture-journal-table-wrap" role="region" aria-label="공유자본 가상 거래 원장" tabIndex={0}><table className="paper-table"><thead><tr><th>추천일 / 종목</th><th>진입 / 수량</th><th>상태 / 청산</th><th>순손익</th></tr></thead><tbody>{rows.map(r=><tr key={r.capture_id+":"+r.sample_index}><th>{r.name||r.ticker}<small>{r.signal_date} · {r.market} {r.ticker}</small></th><td>{r.shares? <>{r.shares}주 × {money(r.entry_price)}<small>{r.entry_date} · 원금 {money(r.principal_won)}</small></>:"—"}</td><td>{portfolioLabel(r.state)}<small>{portfolioLabel(r.reason)}{r.exit_date?" · "+r.exit_date:""}</small>{r.settlement_date&&<small>결제 {r.settlement_date}</small>}</td><td className={tone(r.net_pnl_won)}>{money(r.net_pnl_won,true)}</td></tr>)}</tbody></table></div>
+      <p className="scanner-capture-journal-note">저장된 추천의 시점·정책을 재생한 가상 결과입니다. 기간 시작 전 보유분은 없다고 가정하며, 실제 체결·기업행위·독립 검증은 미확인입니다. 일별 평가 자산곡선 및 MDD는 이 원장에 아직 제공하지 않습니다.</p>
+    </>}
+  </section>;
+}
+
 export default function RecommendationPerformanceReview() {
-  const [mode,setMode]=useState<"series"|"single">("series");
+  const [mode,setMode]=useState<"series"|"single"|"portfolio">("series");
   return <div>
     <div className="paper-segments" role="group" aria-label="추천 성과 조회 방식" style={{marginBottom:12}}>
       <button type="button" aria-pressed={mode==="series"} onClick={()=>setMode("series")}>지속 추적</button>
+      <button type="button" aria-pressed={mode==="portfolio"} onClick={()=>setMode("portfolio")}>가상 포트폴리오</button>
       <button type="button" aria-pressed={mode==="single"} onClick={()=>setMode("single")}>추천 회차 상세</button>
     </div>
-    {mode==="series"?<RecommendationSeriesReview/>:<SingleRecommendationPerformanceReview/>}
+    {mode==="series"?<RecommendationSeriesReview/>:mode==="portfolio"?<SavedPortfolioReview/>:<SingleRecommendationPerformanceReview/>}
   </div>;
 }
 

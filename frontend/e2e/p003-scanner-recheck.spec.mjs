@@ -1844,6 +1844,7 @@ test("recommendation performance evaluates the whole saved capture with KRW amou
   });
   await page.goto("/simulation");
   await page.getByRole("tab",{name:"추천 성과 검증",exact:true}).click();
+  await page.getByRole("button",{name:"추천 회차 상세",exact:true}).click();
   const review=page.getByRole("region",{name:"추천 성과 검증",exact:true});
   await expect(review.getByRole("combobox",{name:"성과 검증 추천 기록"})).toHaveValue(historyCaptureId);
   await review.getByRole("button",{name:"5일",exact:true}).click();

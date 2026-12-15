@@ -1,0 +1,238 @@
+"""Shared-capital replay of immutable saved signals, not a live or research approval."""
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+from contextlib import closing
+from datetime import date, datetime, timedelta
+from decimal import Decimal, InvalidOperation
+from pathlib import Path
+import sqlite3
+from typing import Any
+
+from app.prospective.capture_observation_journal import KST, _base, _conn
+from app.prospective.capture_paper_review import _date, _number, _release_timing, review_capture_series
+from app.jev.prospective_incremental_s22 import IncrementalObservationError
+from app.jev.decision_reviewer_offline import DecisionReviewContractError
+from app.simulation.research_walk_forward import _calendar
+
+VERSION = "STOCKSCOPE_SAVED_PORTFOLIO_V1"
+MAX_CAPTURES = 30
+MAX_CANDIDATES = 1000
+
+
+def _out(reason=None, detail=None, **extra):
+    return _base("READY" if reason is None else "INSUFFICIENT_EVIDENCE",
+                 contract=VERSION, reason=reason, detail=detail, portfolio_simulated=reason is None,
+                 performance_conclusion_allowed=False, **extra)
+
+
+def _stamp(value):
+    stamp = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    if stamp.tzinfo is None:
+        raise ValueError("timestamp")
+    return stamp
+
+
+def _cash(value):
+    return float(value.quantize(Decimal("0.0001")))
+
+
+def allocate_saved_signals(rows, captures, sessions, *, initial_capital_won, position_limit, round_trip_cost_pct):
+    """Allocate by signal/creation/rank order only; future return never chooses a buy.
+
+    Charge the complete modeled round-trip fee at entry. For multi-leg policies,
+    freeze capital until the final modeled exit and settle the total gross proceeds
+    T+2. This is a conservative cash-availability approximation, not leg execution.
+    """
+    if not sessions or sessions != sorted(set(sessions)):
+        return _out("EMPTY_CALENDAR")
+    capital = Decimal(initial_capital_won)
+    fee = Decimal(str(round_trip_cost_pct))/100
+    slot_budget = capital/position_limit
+    idx = {d:i for i,d in enumerate(sessions)}
+    capture_by_id = {c["id"]:c for c in captures}
+    queue = defaultdict(list)
+    ledger = []
+    seen = set()
+    for row in rows:
+        key = (row["capture_id"], row["sample_index"])
+        if key in seen or key[0] not in capture_by_id:
+            return _out("INVALID_SIGNAL","추천 식별자가 중복되거나 누락되었습니다.")
+        seen.add(key)
+        cap = capture_by_id[key[0]]
+        signal = _date(row["signal_date"])
+        stock = (row.get("market"),row.get("ticker"))
+        if signal != _date(cap["actual_data_date"]) or stock[0] not in {"KOSPI","KOSDAQ"} or not isinstance(stock[1],str) or len(stock[1])!=6 or not stock[1].isdigit():
+            return _out("INVALID_SIGNAL","추천일 또는 종목 식별 근거가 일치하지 않습니다.")
+        trade = {k:row.get(k) for k in ("capture_id","sample_index","market","ticker","name","strategy")}
+        trade.update(signal_date=signal.isoformat(),state="NON_ENTRY",reason=row.get("reason"))
+        ledger.append(trade)
+        if row["action"] != "ENTRY_CANDIDATE":
+            continue
+        if signal > sessions[-1] or signal == sessions[-1]:
+            trade.update(state="PENDING_NEXT_SESSION")
+            continue
+        if signal not in idx:
+            return _out("INVALID_SIGNAL","추천 기준일이 확인된 거래일이 아닙니다.")
+        entry = sessions[idx[signal]+1]
+        timing = _release_timing(cap["completed_at"],entry.isoformat())
+        if timing == "AFTER_ASSUMED_ENTRY":
+            trade.update(state=timing)
+            continue
+        if timing != "BEFORE_ASSUMED_ENTRY":
+            return _out("SIGNAL_EVIDENCE_UNAVAILABLE","추천 생성 시각을 확인할 수 없습니다.")
+        if row["status"]=="RISK_PLAN_BLOCKED" and row.get("reason")=="PRODUCTION_EXECUTION_UNAVAILABLE":
+            trade.update(state="NO_ENTRY")
+            continue
+        if row["status"]=="NOT_EXECUTED" and row.get("reason")=="BUDGET_BELOW_ONE_SHARE":
+            trade.update(state="INSUFFICIENT_AVAILABLE_CASH")
+            continue
+        if row["status"] not in {"CLOSED","CENSORED"} or not row.get("timing_eligible"):
+            return _out("SIGNAL_EVIDENCE_UNAVAILABLE",f"{signal} {stock[1]}: {row.get('reason') or row['status']}")
+        price,gross,net = (_number(row.get(k)) for k in ("entry_price","gross_return_pct","net_return_pct"))
+        if (_date(row["entry_date"])!=entry or price is None or price<=0 or gross is None or net is None
+                or gross < -100 or abs(gross-net-fee*100)>Decimal("0.0001")):
+            return _out("INVALID_SIGNAL","진입일·수익률·비용 근거가 일치하지 않습니다.")
+        exit_day = _date(row["exit_date"]) if row["status"]=="CLOSED" else None
+        if exit_day is not None and (exit_day not in idx or exit_day<entry):
+            return _out("INVALID_SIGNAL","청산 거래일을 확인할 수 없습니다.")
+        if exit_day is None and _date(row["evaluated_through"])!=sessions[-1]:
+            return _out("MARK_UNAVAILABLE",f"{stock[1]}의 보유 평가일이 공통 확정 평가일과 다릅니다.")
+        rank = row.get("rank")
+        order = (signal,_stamp(cap["completed_at"]),rank if type(rank) is int and rank>0 else 10**9,key[0],key[1])
+        queue[entry].append((order,stock,trade,price,gross,exit_day,row.get("exit_reason")))
+    cash=capital
+    held={}
+    receivables=[]
+    realized=Decimal(0)
+    total_cost=Decimal(0)
+    closed=[]
+    for i,day in enumerate(sessions):
+        cash+=sum((value for due,value in receivables if due<=i),Decimal(0))
+        receivables=[(due,value) for due,value in receivables if due>i]
+        for _,stock,trade,price,gross,exit_day,exit_reason in sorted(queue[day],key=lambda x:x[0]):
+            trade["entry_date"]=day.isoformat()
+            if stock in held:
+                trade["state"]="ALREADY_HELD"
+                continue
+            if len(held)>=position_limit:
+                trade["state"]="POSITION_LIMIT"
+                continue
+            shares=int(min(cash,slot_budget)//(price*(1+fee)))
+            if shares<=0:
+                trade["state"]="INSUFFICIENT_AVAILABLE_CASH"
+                continue
+            principal=price*shares
+            cost=principal*fee
+            cash-=principal+cost
+            total_cost+=cost
+            trade.update(state="OPEN",shares=shares,entry_price=_cash(price),
+                         principal_won=_cash(principal),cost_won=_cash(cost))
+            held[stock]=(trade,principal,cost,gross,exit_day,exit_reason)
+        for stock,(trade,principal,cost,gross,exit_day,reason) in list(held.items()):
+            if exit_day!=day:
+                continue
+            proceeds=principal*(1+gross/100)
+            pnl=proceeds-principal-cost
+            realized+=pnl
+            closed.append(pnl)
+            due=i+2
+            receivables.append((due,proceeds))
+            trade.update(state="CLOSED",exit_date=day.isoformat(),reason=reason,
+                         settlement_date=sessions[due].isoformat() if due<len(sessions) else None,
+                         net_pnl_won=_cash(pnl))
+            del held[stock]
+    mark=Decimal(0)
+    open_pnl=Decimal(0)
+    for trade,principal,cost,gross,_,_ in held.values():
+        value=principal*(1+gross/100)
+        pnl=value-principal-cost
+        trade["net_pnl_won"]=_cash(pnl)
+        mark+=value
+        open_pnl+=pnl
+    unsettled=sum((v for _,v in receivables),Decimal(0))
+    equity=cash+unsettled+mark
+    if cash<0 or equity<0 or abs(equity-capital-realized-open_pnl)>Decimal("0.0001"):
+        return _out("INVALID_SIGNAL","가상 자산 원장 대사가 일치하지 않습니다.")
+    return _out(summary={"available_cash_won":_cash(cash),"unsettled_won":_cash(unsettled),
+                         "open_mark_won":_cash(mark),"final_equity_won":_cash(equity),
+                         "net_pnl_won":_cash(equity-capital),"net_return_pct":_cash((equity/capital-1)*100),
+                         "realized_net_pnl_won":_cash(realized),"open_net_pnl_won":_cash(open_pnl),
+                         "cost_won":_cash(total_cost),"open_count":len(held),"closed_count":len(closed),
+                         "wins":sum(p>0 for p in closed),"losses":sum(p<0 for p in closed)},
+                states=dict(Counter(t["state"] for t in ledger)),trades=ledger)
+
+
+def review_saved_portfolio(simulation_db: Path, market_db: Path, *,
+                           initial_capital_won=10_000_000, position_limit=5,
+                           holding_days=20, round_trip_cost_pct=0.3, window_days=30,
+                           reference_date=None):
+    today=datetime.now(KST).date()
+    cost=_number(round_trip_cost_pct)
+    if (type(initial_capital_won) is not int or not 1<=initial_capital_won<=100_000_000
+        or type(position_limit) is not int or not 1<=position_limit<=20
+        or holding_days not in {5,10,20} or window_days not in {7,30,90}
+        or cost is None or not 0<=cost<=5
+        or (reference_date is not None and (type(reference_date) is not date or reference_date>today))):
+        return _out("INVALID_QUERY")
+    reference=reference_date or today
+    cutoff=min(reference,today-timedelta(days=1))
+    lower=reference-timedelta(days=window_days-1)
+    try:
+        with closing(_conn(simulation_db)) as sim, closing(_conn(market_db)) as market:
+            versions=[conn.execute("PRAGMA data_version").fetchone()[0] for conn in (sim,market)]
+            raw=sim.execute("SELECT id,actual_data_date,returned_candidate_count FROM prospective_capture_run WHERE status='COMPLETE'").fetchall()
+            selected=[]
+            for cap in raw:
+                try:
+                    d=_date(cap["actual_data_date"])
+                except (ValueError,TypeError):
+                    return _out("CAPTURE_UNAVAILABLE","기준일을 확인할 수 없는 저장 추천이 있습니다.")
+                if lower<=d<=reference:
+                    selected.append(cap)
+            if not selected:
+                return _out("NO_CAPTURES")
+            if len(selected)>MAX_CAPTURES:
+                return _out("CAPTURE_LIMIT",f"선택 기간에 {len(selected)}회차가 있습니다. 최대 {MAX_CAPTURES}회차입니다.")
+            if any(type(c["returned_candidate_count"]) is not int or not 0<=c["returned_candidate_count"]<=500 for c in selected):
+                return _out("CAPTURE_UNAVAILABLE","추천 후보 수 근거 오류")
+            if sum(c["returned_candidate_count"] for c in selected)>MAX_CANDIDATES:
+                return _out("CANDIDATE_LIMIT")
+            cal=_calendar(market,lower,cutoff)
+            if cal["status"]!="CONFIRMED":
+                return _out("CALENDAR_UNRESOLVED","선택 기간의 KOSPI·KOSDAQ 확정 주식/지수 일봉 또는 휴장 근거가 부족합니다.")
+            sessions=cal["days"]
+            if not sessions:
+                return _out("EMPTY_CALENDAR")
+            rows=[];captures=[];offset=0
+            while True:
+                page=review_capture_series(simulation_db,market_db,purchase_budget_won=initial_capital_won,
+                    holding_days=holding_days,round_trip_cost_pct=float(cost),window_days=window_days,
+                    reference_date=reference,limit=10,offset=offset)
+                if (page["status"]!="READY" or page["coverage"]["capture_total"]!=len(selected)
+                    or page["coverage"]["failed_capture_count"] or page["coverage"]["invalid_capture_date_count"]):
+                    return _out("CAPTURE_UNAVAILABLE","선택 기간의 모든 추천 원본을 확인하지 못했습니다.")
+                rows.extend(page["rows"]);captures.extend(page["captures"])
+                next_offset=page["coverage"]["next_offset"]
+                if next_offset is None:
+                    break
+                if next_offset<=offset or next_offset>=MAX_CAPTURES:
+                    return _out("SOURCE_CHANGED")
+                offset=next_offset
+            if ({c["id"] for c in selected}!={c["id"] for c in captures} or len(captures)!=len(selected)
+                or len(rows)!=sum(c["returned_candidate_count"] for c in selected)
+                or versions!=[conn.execute("PRAGMA data_version").fetchone()[0] for conn in (sim,market)]):
+                return _out("SOURCE_CHANGED")
+            result=allocate_saved_signals(rows,captures,sessions,initial_capital_won=initial_capital_won,
+                                          position_limit=position_limit,round_trip_cost_pct=cost)
+            if result["status"]!="READY":
+                return result
+            return {**result,"assumptions":{"initial_capital_won":initial_capital_won,"position_limit":position_limit,
+                "holding_days":holding_days,"round_trip_cost_pct":float(cost),"window_days":window_days,
+                "reference_date":reference.isoformat(),"cutoff":sessions[-1].isoformat(),
+                "slot_budget_won":_cash(Decimal(initial_capital_won)/position_limit),
+                "settlement_days":2,"interim_exit_proceeds_reusable":False},
+                "coverage":{"capture_count":len(captures),"candidate_count":len(rows),"session_count":len(sessions)},
+                "daily_equity_curve_available":False,"max_drawdown_pct":None}
+    except (DecisionReviewContractError,IncrementalObservationError,sqlite3.Error,OSError,ValueError,TypeError,KeyError,OverflowError,InvalidOperation):
+        return _out("SOURCE_UNAVAILABLE","저장 자료 또는 실행 근거를 확인할 수 없습니다.")

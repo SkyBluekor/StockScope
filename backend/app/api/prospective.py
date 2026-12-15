@@ -16,6 +16,7 @@ from app.prospective.capture_observation_journal import (
     list_journal, capture_journal, virtual_execution_for_sample,
 )
 from app.prospective.capture_paper_review import review_capture, review_capture_series
+from app.prospective.saved_capture_portfolio import review_saved_portfolio
 from app.prospective.saved_capture_comparison import compare_saved_captures
 from app.prospective.stock_capture_timeline import stock_capture_timeline
 from app.prospective import (
@@ -175,6 +176,23 @@ def get_scanner_capture_paper_series(
                                  purchase_budget_won=purchase_budget_won, holding_days=holding_days,
                                  round_trip_cost_pct=round_trip_cost_pct, window_days=window_days,
                                  limit=limit, offset=offset, reference_date=reference_date)
+
+
+@router.get("/paper-portfolio")
+def get_saved_capture_portfolio(
+    initial_capital_won: int = Query(default=10000000, ge=1, le=100000000),
+    position_limit: int = Query(default=5, ge=1, le=20),
+    holding_days: int = Query(default=20, ge=5, le=20),
+    round_trip_cost_pct: float = Query(default=0.3, ge=0, le=5),
+    window_days: int = Query(default=30, ge=7, le=90),
+    reference_date: date | None = Query(default=None),
+):
+    """Bounded saved-signal shared-capital replay; no writes or real orders."""
+    service = _service()
+    return review_saved_portfolio(service.catalog.db_path, service.evaluator.market.db_path,
+                                  initial_capital_won=initial_capital_won, position_limit=position_limit,
+                                  holding_days=holding_days, round_trip_cost_pct=round_trip_cost_pct,
+                                  window_days=window_days, reference_date=reference_date)
 
 
 @router.get("/stock-history/{market}/{ticker}")
