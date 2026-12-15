@@ -230,6 +230,195 @@ function money(value: string | null | undefined) {
   return `${new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 }).format(parsed)}원`;
 }
 
+// Read-only portfolio overview. Use existing EOD, ledger and decision contracts;
+// never derive an executable recommendation from a Scanner reference or a live quote.
+type OverviewRow = {
+  stock: HoldingStock;
+  date: string | null;
+  cost: number | null;
+  value: number | null;
+  pnl: number | null;
+  valuationNote: string;
+  actions: Array<{ id: string; account: string; priority: number; title: string; reason: string; plan: string | null }>;
+};
+
+const overviewNumber = (value: unknown): number | null => {
+  if (typeof value !== "string" || !/^-?\d+(\.\d+)?$/.test(value)) return null;
+  const n = Number(value);
+  return Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER ? n : null;
+};
+const overviewActual = (stock: HoldingStock) => stock.positions.filter(p =>
+  p.status === "OPEN" && p.account_kind !== "VIRTUAL");
+const overviewPositionKey = (p: HoldingPosition) =>
+  JSON.stringify([p.position_id, p.account_id, p.account_kind, p.quantity, p.average_price, p.cost_basis]);
+const overviewFallback = (stock: HoldingStock, note: string): OverviewRow => ({
+  stock, date: null, cost: null, value: null, pnl: null, valuationNote: note,
+  actions: overviewActual(stock).map(p => ({
+    id: p.position_id, account: p.account_name ?? p.account_kind, priority: 1,
+    title: "판단 확인 필요", reason: note, plan: null,
+  })),
+});
+
+function projectHoldingOverview(stock: HoldingStock, context: HoldingWorkspaceContext | null): OverviewRow {
+  const positions = overviewActual(stock);
+  if (!context || context.stock.stock_id !== stock.stock_id
+    || context.context_identity.stock_id !== stock.stock_id
+    || context.stock.market !== stock.market || context.stock.ticker !== stock.ticker
+    || context.source_status.ledger?.status !== "VALID"
+    || JSON.stringify(positions.map(overviewPositionKey).sort()) !==
+       JSON.stringify(overviewActual(context.stock).map(overviewPositionKey).sort())
+    || new Set(positions.map(p => p.position_id)).size !== positions.length) {
+    return overviewFallback(stock, "보유 원장 또는 조회 시점 일치 여부를 확인하지 못했습니다.");
+  }
+  const date = context.context_identity.market_confirmed_date;
+  const performance = context.performance;
+  const aggregate = performance?.aggregate;
+  const actualKindsValid = positions.every(p => p.account_kind === "MANUAL" || p.account_kind === "BROKER");
+  const completeValuation = actualKindsValid && positions.length > 0
+    && context.source_status.performance?.status === "AVAILABLE"
+    && performance?.stock_id === stock.stock_id && performance.market === stock.market
+    && performance.ticker === stock.ticker && performance.valuation.available
+    && date != null && performance.valuation.market_date === date
+    && aggregate?.available === true && aggregate.position_count === positions.length
+    && aggregate.potential_overlap === false;
+  const cost = completeValuation ? overviewNumber(aggregate?.cost_basis) : null;
+  const value = completeValuation ? overviewNumber(aggregate?.market_value) : null;
+  const pnl = completeValuation ? overviewNumber(aggregate?.unrealized_pnl) : null;
+  const valid = cost != null && cost > 0 && value != null && value >= 0 && pnl != null
+    && Math.abs(value - cost - pnl) <= Math.max(0.000001, Math.abs(value) * Number.EPSILON * 8);
+  const valuationNote = aggregate?.potential_overlap
+    ? "수동·증권사 보유 중복 가능성: 합계 제외"
+    : valid ? "저장 확정 종가 기준 · 실잔고 미검증" : "확정 평가 또는 원장 근거 부족";
+  const actions = positions.map(p => {
+    const base = { id: p.position_id, account: p.account_name ?? p.account_kind, plan: null as string | null };
+    const defer = (reason: string) => ({ ...base, priority: 1, title: "판단 보류", reason });
+    const rows = context.positions.filter(row => row.position.position_id === p.position_id);
+    const identityRows = context.context_identity.positions.filter(row => row.position_id === p.position_id);
+    if (rows.length !== 1 || identityRows.length !== 1 || !["MANUAL","BROKER"].includes(p.account_kind)
+      || overviewPositionKey(rows[0].position) !== overviewPositionKey(p)) return defer("포지션 근거 불일치");
+    const row = rows[0], identity = identityRows[0], m = row.management, d = row.decision;
+    const management = context.management;
+    if (context.source_status.management?.status !== "AVAILABLE" || !m
+      || m.position_id !== p.position_id || !management || management.stock_id !== stock.stock_id
+      || management.market !== stock.market || management.ticker !== stock.ticker) return defer("적용 관리 계획 확인 불가");
+    const active = m.active_plan;
+    if (!active || active.position_id !== p.position_id || active.status !== "ACTIVE"
+      || identity.active_plan_id !== active.plan_id || identity.active_plan_version !== active.version)
+      return defer("현재 적용된 관리 계획 없음 또는 불일치");
+    base.plan = "손절 " + money(active.stop_price) + " · 목표 " + money(active.target1_price)
+      + (active.target2_price ? " / " + money(active.target2_price) : "");
+    if (!date || !management.valuation.available || management.valuation.market_date !== date)
+      return defer("관리 계획에 대응하는 확정 시세 확인 필요");
+    // A recorded breached plan is an attention condition, not evidence of a sell order.
+    if (m.management_state === "STOP_BREACHED")
+      return { ...base, priority: 0, title: "손절 기준 확인", reason: "저장 확정 종가가 적용 손절 참고선을 이탈했습니다. 현재 판단을 확인하세요." };
+    if (m.management_state === "TARGET1_REACHED" || m.management_state === "TARGET2_REACHED")
+      return { ...base, priority: 2, title: "익절 조건 확인", reason: "저장 확정 종가가 적용 목표 구간에 도달했습니다. 이익 실현 여부를 검토하세요." };
+    if (context.source_status.decision?.status !== "AVAILABLE" || !d || d.position_id !== p.position_id
+      || identity.decision_id !== d.decision_id || d.stale === true || d.effective_status === "STALE"
+      || (d.stale !== false && d.effective_status !== d.status)
+      || d.source_active_plan_id !== active.plan_id || d.source_active_plan_version !== active.version
+      || d.valuation_market_date !== date)
+      return defer("저장된 보유 판단이 없거나 현재 계획·시세와 일치하지 않습니다.");
+    const option = d.alternatives?.find(o => o.action === d.primary_action
+      && ["AVAILABLE", "REVIEW", "MANUAL_REVIEW"].includes(o.state));
+    const reason = option?.reason;
+    if (d.status === "ACTIONABLE" && d.primary_action === "STOP" && reason)
+      return { ...base, priority: 0, title: "손절 기준 확인", reason };
+    if (["ACTIONABLE","REVIEW_REQUIRED"].includes(d.status) && d.primary_action === "TAKE_PROFIT" && reason)
+      return { ...base, priority: 2, title: "익절 검토", reason };
+    if (["ACTIONABLE","REVIEW_REQUIRED"].includes(d.status) && ["REDUCE","EXIT"].includes(d.primary_action ?? "") && reason)
+      return { ...base, priority: 1, title: "매도 검토", reason };
+    if (d.status === "ACTIONABLE" && d.primary_action === "HOLD" && reason
+      && context.current_state.analysis_current_use_allowed)
+      return { ...base, priority: 3, title: "기존 계획 유지", reason };
+    return defer(d.limitations?.[0]?.message ?? "현재 판단을 상세 화면에서 다시 확인하세요.");
+  });
+  return { stock, date, cost: valid ? cost : null, value: valid ? value : null,
+    pnl: valid ? pnl : null, valuationNote, actions };
+}
+
+function HoldingsActionOverview({ stocks, refreshKey, onSelect }: {
+  stocks: HoldingStock[];
+  refreshKey: number;
+  onSelect: (stockId: string) => void;
+}) {
+  const held = useMemo(() => stocks.filter(s => overviewActual(s).length > 0), [stocks]);
+  const [retry, setRetry] = useState(0);
+  const [result, setResult] = useState<{ stocks: HoldingStock[]; refreshKey: number; retry: number; rows: OverviewRow[] } | null>(null);
+  useEffect(() => {
+    if (!held.length) return;
+    const controller = new AbortController();
+    let index = 0;
+    const rows: OverviewRow[] = [];
+    // Limit concurrent existing GETs, and cancel the previous snapshot on navigation/reload.
+    async function worker() {
+      while (!controller.signal.aborted && index < held.length) {
+        const stock = held[index++];
+        try {
+          const context = await getHoldingWorkspaceContext(stock.stock_id, { signal: controller.signal });
+          if (!controller.signal.aborted) rows.push(projectHoldingOverview(stock, context));
+        } catch {
+          if (!controller.signal.aborted) rows.push(overviewFallback(stock, "보유 상세 조회 실패 · 다시 확인 필요"));
+        }
+      }
+    }
+    void Promise.all(Array.from({ length: Math.min(3, held.length) }, worker)).then(() => {
+      if (!controller.signal.aborted) setResult({ stocks, refreshKey, retry, rows });
+    });
+    return () => controller.abort();
+  }, [stocks, held, refreshKey, retry]);
+  const ready = result?.stocks === stocks && result.refreshKey === refreshKey && result.retry === retry;
+  const rows = ready && result ? result.rows.slice().sort((a,b) =>
+    Math.min(...a.actions.map(x => x.priority)) - Math.min(...b.actions.map(x => x.priority))
+    || a.stock.name.localeCompare(b.stock.name, "ko") || a.stock.stock_id.localeCompare(b.stock.stock_id)) : [];
+  const evaluated = rows.filter(row => row.cost != null && row.value != null && row.pnl != null);
+  const dates = new Set(evaluated.map(row => row.date));
+  const distinctStocks = new Set(rows.map(row => row.stock.market + ":" + row.stock.ticker)).size === rows.length;
+  const sum = (field: "cost" | "value" | "pnl") => evaluated.reduce((total, row) => total + (row[field] ?? 0), 0);
+  const complete = ready && held.length > 0 && evaluated.length === held.length && dates.size === 1
+    && distinctStocks && [sum("cost"), sum("value"), sum("pnl")].every(n => Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER)
+    && sum("cost") > 0;
+  const total = complete ? { cost: sum("cost"), value: sum("value"), pnl: sum("pnl") } : null;
+  const fmt = (n: number | null) => n == null ? null : String(n);
+  const actionColor = (priority: number) => priority === 0 ? "var(--status-negative)" : "var(--text-primary)";
+  return <section className="holdings-list-pane" aria-label="보유종목 통합 대응" style={{padding: 16, minWidth: 0}}>
+    <div className="holdings-section-head">
+      <div><h2>보유종목 통합 대응</h2><span>저장 확정 종가 · 로컬 실제 보유 기록 · 가상 보유 제외</span></div>
+      <button type="button" className="holdings-secondary" disabled={!held.length || !ready} onClick={() => setRetry(x => x + 1)}>대응 현황 새로고침</button>
+    </div>
+    {!held.length ? <p>등록된 실제 보유 기록이 없습니다.</p> : <>
+      <div className="holdings-summary" aria-label="보유 평가 합계" style={{gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))"}}>
+        <div><span>현재 보유 원금</span><strong>{money(fmt(total?.cost ?? null))}</strong></div>
+        <div><span>평가금액</span><strong>{money(fmt(total?.value ?? null))}</strong></div>
+        <div><span>평가손익</span><strong>{signedMoney(fmt(total?.pnl ?? null))}</strong></div>
+        <div><span>평가수익률</span><strong>{signedPercent(total ? String(total.pnl / total.cost * 100) : null)}</strong></div>
+      </div>
+      <p role="status" style={{color:"var(--text-secondary)",fontSize:"var(--font-meta)",margin:"10px 0"}}>
+        {!ready ? "보유종목의 적용 계획과 확정 평가를 확인하는 중입니다."
+          : total ? `확정 평가일 ${[...dates][0]} · ${evaluated.length}/${held.length}종목 · 원장상 평가손익 (실현손익 제외)`
+          : `평가 확인 ${evaluated.length}/${held.length}종목 · 누락, 중복 가능성 또는 평가일 불일치가 있어 전체 합계를 표시하지 않습니다.`}
+      </p>
+      {ready && <div className="holdings-stock-table-wrap" role="region" aria-label="보유 대응 우선순위 표" tabIndex={0}>
+        <table className="holdings-stock-table" style={{minWidth: 680}}>
+          <thead><tr><th>종목</th><th>계좌별 우선 대응 및 근거</th><th>확정 평가손익</th><th>확정 시세 기준일</th></tr></thead>
+          <tbody>{rows.map(row => <tr key={row.stock.stock_id}>
+            <td><button type="button" className="holdings-select-stock" onClick={() => onSelect(row.stock.stock_id)}><strong>{row.stock.name}</strong><small>{row.stock.ticker} · 상세 관리 열기</small></button></td>
+            <td>{row.actions.slice().sort((a,b) => a.priority-b.priority).map(action => <div key={action.id} style={{marginBottom: 8, whiteSpace:"normal"}}>
+              <small>{action.account}</small><strong style={{display:"block",color:actionColor(action.priority)}}>{action.title}</strong>
+              <span style={{display:"block",color:"var(--text-secondary)",fontSize:"var(--font-meta)"}}>{action.reason}</span>
+              {action.plan && <small style={{display:"block"}}>{action.plan}</small>}
+            </div>)}</td>
+            <td><strong>{signedMoney(fmt(row.pnl))}</strong><small style={{display:"block"}}>{row.cost != null && row.pnl != null ? signedPercent(String(row.pnl/row.cost*100)) : row.valuationNote}</small></td>
+            <td>{row.date ?? "확인 불가"}<small style={{display:"block"}}>{row.valuationNote}</small></td>
+          </tr>)}</tbody>
+        </table>
+      </div>}
+      <small style={{color:"var(--text-muted)"}}>우선순위는 확인할 관리 조건의 순서입니다. 최신 시장 공표·증권사 잔고·주문 체결·자동매매를 증명하지 않습니다. 추가 매수 정책은 미검증 상태이며 이 화면에서 적용하지 않습니다.</small>
+    </>}
+  </section>;
+}
+
 function historyRequirement(error: HoldingsApiError) {
   const directCurrent = error.detail?.current_rows;
   const directRequired = error.detail?.required_rows;
@@ -467,6 +656,7 @@ function timelineDescription(item: HoldingTimelineItem) {
 
 export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
   const [stocks, setStocks] = useState<HoldingStock[]>([]);
+  const [overviewRefreshKey, setOverviewRefreshKey] = useState(0);
   const [navigationTarget] = useState<HoldingsNavigationTarget | null>(readHoldingsNavigationTarget);
   const [initialViewContext] = useState(() => readHoldingsViewContext());
   const navigationTargetConsumedRef = useRef(false);
@@ -1713,6 +1903,14 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
         </div>
       )}
 
+      {stockListLoaded && !stockListError && !loadingStocks && <HoldingsActionOverview
+        stocks={stocks} refreshKey={overviewRefreshKey}
+        onSelect={(stockId) => {
+          setStockFilter("held"); setQuery(""); setSelectedStockId(stockId);
+          window.requestAnimationFrame(() => document.getElementById("holdings-selected-detail")?.scrollIntoView({ block: "start" }));
+        }}
+      />}
+
       <section className="holdings-main-grid">
         <div className="holdings-left-column">
         <div className="holdings-list-pane">
@@ -1917,7 +2115,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
           
         </div>
 
-        <div className="holdings-detail-pane">
+        <div className="holdings-detail-pane" id="holdings-selected-detail">
           {selectedStockId && selectedDetailError && (
             <div className="holdings-notice error" role="alert">
               <strong>{detail?.stock_id === selectedStockId ? "상세 재조회 실패 · 이전 조회 결과" : "선택 종목 상세 조회 실패"}</strong>
@@ -2341,6 +2539,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
                   status={workspaceContext?.source_status.decision}
                   loading={loadingDetail}
                   onContextChanged={async () => {
+                    setOverviewRefreshKey(key => key + 1);
                     await loadSelected(detail.stock_id);
                   }}
                 />
@@ -2361,6 +2560,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
                   status={workspaceContext?.source_status.recovery}
                   loading={loadingDetail}
                     onContextChanged={async () => {
+                      setOverviewRefreshKey(key => key + 1);
                       await loadSelected(detail.stock_id);
                     }}
                   />
