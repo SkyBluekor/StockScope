@@ -485,6 +485,17 @@ function HoldingDecisionTradeReview({ stock, refreshKey }: { stock: HoldingStock
       {!current && <p role="status">저장된 이력을 확인하는 중입니다.</p>}
       {current?.error && <p role="alert">{current.error}</p>}
       {report && <>
+        <h4>보유 추적 시작 이후 종가 기준 고점 참고</h4>
+        <p>등록 다음 날부터의 저장 확정 종가만 사용합니다. 실제 매수 시점부터의 총수익률이나 장중 최고가, 기업행위·배당·수수료를 반영한 투자 성과는 아닙니다. 수량·평단 변경 또는 자료 공백이 있으면 계산을 보류합니다.</p>
+        {!report.peak_references?.length ? <p>현재 실제 보유 기록 또는 고점 참고 자료가 없습니다.</p> :
+          <div className="holdings-timeline-table-wrap" role="region" aria-label="보유 종가 기준 고점 참고" tabIndex={0}>
+            <table className="holdings-timeline-table"><thead><tr><th>계좌 / 기간</th><th>최고 종가 / 수익률</th><th>최근 종가 수익률</th><th>고점 대비 하락 / 상태</th></tr></thead>
+            <tbody>{report.peak_references.map(row => <tr key={row.position_id}>
+              <td>{row.account_name}<br/><small>{row.tracking_start_date ?? "—"} ~ {row.evaluated_through ?? "—"} · {row.observed_sessions}거래일</small></td>
+              <td>{money(row.peak_close)}<br/>{signedPercent(row.peak_return_pct)}<br/><small>{row.peak_date ?? "—"}</small></td>
+              <td>{signedPercent(row.current_return_pct)}<br/><small>고정 평단 {money(row.average_price)}</small></td>
+              <td>{signedPercent(row.drawdown_from_peak_pct)}<br/>{row.return_decline_percentage_points!=null&&<small>수익률 차이 {Number(row.return_decline_percentage_points).toFixed(2)}%p</small>}<br/><small>{({REFERENCE_ONLY:"저장 종가 관측 참고",BASIS_UNVERIFIED:"수량·평단 이력 확인 필요",PRICE_PATH_INCOMPLETE:"거래일 또는 일봉 공백",NO_CONFIRMED_SESSIONS:"추적 이후 확정 일봉 없음",MARKET_UNAVAILABLE:"저장 시장 자료 확인 불가",RANGE_UNSUPPORTED:"관측 가능 범위 초과"} as Record<string,string>)[row.status]??"자료 확인 필요"}</small>{row.unresolved_sessions>0&&<small>미확인 {row.unresolved_sessions}일</small>}</td>
+            </tr>)}</tbody></table></div>}
         <h4>판단 변경 이력 ({report.decisions.length}건)</h4>
         {report.decisions_truncated && <p>최근 100건만 표시합니다. 전체 이력이 아닙니다.</p>}
         {!report.decisions.length ? <p>저장된 보유 판단이 없습니다.</p> :

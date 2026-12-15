@@ -388,6 +388,14 @@ export type HoldingDecisionTradeHistory = {
     prior_decision: HistoricalHoldingDecision | null; link_status: string;
     direct_decision_link_verified: false;
   }>;
+  peak_references?: Array<{
+    position_id: string; account_name: string; status: string;
+    tracking_start_date: string | null; evaluated_through: string | null;
+    observed_sessions: number; unresolved_sessions: number;
+    peak_close: string | null; peak_date: string | null; peak_return_pct: string | null;
+    current_return_pct: string | null; drawdown_from_peak_pct: string | null;
+    return_decline_percentage_points: string | null; average_price: string | null;
+  }>;
   decisions_truncated: boolean; trades_truncated: boolean;
   read_only: true; broker_execution_verified: false;
 };

@@ -13,6 +13,7 @@ from app.horizon import HorizonPolicyError, require_horizon_activatable
 from app.horizon_context import get_analysis_horizon
 
 from .catalog import HoldingsCatalog
+from .holding_peak_reference import read_peak_references
 from .chart import HoldingsChartError, HoldingsChartService
 from .management import (
     HoldingManagementService,
@@ -1069,6 +1070,7 @@ class HoldingDecisionSupportService:
                 "contract": "HOLDING_DECISION_TRADE_HISTORY_V1",
                 "stock_id": stock_id, "market": stock["market"], "ticker": stock["ticker"],
                 "decisions": history, "trades": trades,
+                "peak_references": read_peak_references(conn, self.chart.market_store_db, stock_id, stock["market"], stock["ticker"]),
                 "decisions_truncated": len(decisions) > limit,
                 "trades_truncated": len(events) > limit,
                 "read_only": True, "broker_execution_verified": False,
