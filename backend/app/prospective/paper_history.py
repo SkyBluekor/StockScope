@@ -62,11 +62,20 @@ def _validate(inputs,report):
         raise ValueError("input mismatch")
     if inputs.get("reference_date") and a["reference_date"]!=inputs["reference_date"]:
         raise ValueError("reference mismatch")
+    if a.get("fixed_start")!=inputs.get("fixed_start"):
+        raise ValueError("fixed start mismatch")
+    if inputs.get("fixed_start"):
+        from datetime import date
+        span=(date.fromisoformat(a["reference_date"])-date.fromisoformat(inputs["fixed_start"])).days+1
+        if not 1<=span<=365 or a.get("span_days")!=span or a.get("account_basis")!="FIXED_START_REPLAY_NOT_IMMUTABLE_LEDGER":
+            raise ValueError("fixed period mismatch")
+    max_trades=3000 if inputs.get("fixed_start") else 1000
+    max_days=365 if inputs.get("fixed_start") else 90
     if (not all(_valid_number(s[k]) for k in ("final_equity_won","net_pnl_won","net_return_pct","available_cash_won","unsettled_won","open_mark_won"))
         or abs(s["final_equity_won"]-a["initial_capital_won"]-s["net_pnl_won"])>.01
         or abs(s["final_equity_won"]-s["available_cash_won"]-s["unsettled_won"]-s["open_mark_won"])>.01
-        or not isinstance(report["trades"],list) or len(report["trades"])>1000
-        or not isinstance(report["equity_curve"],list) or not 1<=len(report["equity_curve"])<=90
+        or not isinstance(report["trades"],list) or len(report["trades"])>max_trades
+        or not isinstance(report["equity_curve"],list) or not 1<=len(report["equity_curve"])<=max_days
         or report["equity_curve"][-1]["date"]!=a["cutoff"]
         or abs(report["equity_curve"][-1]["equity_won"]-s["final_equity_won"])>.01):
         raise ValueError("unreconciled result")

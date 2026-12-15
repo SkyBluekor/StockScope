@@ -21,6 +21,9 @@ from app.simulation.research_walk_forward import _calendar
 VERSION = "STOCKSCOPE_SAVED_PORTFOLIO_V1"
 MAX_CAPTURES = 30
 MAX_CANDIDATES = 1000
+FIXED_MAX_DAYS = 365
+FIXED_MAX_CAPTURES = 120
+FIXED_MAX_CANDIDATES = 3000
 
 
 def _out(reason=None, detail=None, **extra):
@@ -282,7 +285,7 @@ def compare_saved_strategy(rows, captures, sessions, baseline, *, excluded_strat
 def review_saved_portfolio(simulation_db: Path, market_db: Path, *,
                            initial_capital_won=10_000_000, position_limit=5,
                            holding_days=20, round_trip_cost_pct=0.3, window_days=30,
-                           reference_date=None, comparison_strategy=None):
+                           reference_date=None, comparison_strategy=None, fixed_start=None):
     today=datetime.now(KST).date()
     cost=_number(round_trip_cost_pct)
     if (type(initial_capital_won) is not int or not 1<=initial_capital_won<=100_000_000
@@ -293,7 +296,12 @@ def review_saved_portfolio(simulation_db: Path, market_db: Path, *,
         return _out("INVALID_QUERY")
     reference=reference_date or today
     cutoff=min(reference,today-timedelta(days=1))
-    lower=reference-timedelta(days=window_days-1)
+    if fixed_start is not None and (type(fixed_start) is not date or fixed_start>cutoff
+        or not 0 <= (reference-fixed_start).days < FIXED_MAX_DAYS or comparison_strategy is not None):
+        return _out("INVALID_FIXED_START","고정 시작일은 평가일 이전, 최대 365일 범위여야 합니다.")
+    lower=fixed_start if fixed_start is not None else reference-timedelta(days=window_days-1)
+    capture_limit=FIXED_MAX_CAPTURES if fixed_start is not None else MAX_CAPTURES
+    candidate_limit=FIXED_MAX_CANDIDATES if fixed_start is not None else MAX_CANDIDATES
     try:
         with closing(_conn(simulation_db)) as sim, closing(_conn(market_db)) as market:
             versions=[conn.execute("PRAGMA data_version").fetchone()[0] for conn in (sim,market)]
@@ -308,11 +316,11 @@ def review_saved_portfolio(simulation_db: Path, market_db: Path, *,
                     selected.append(cap)
             if not selected:
                 return _out("NO_CAPTURES")
-            if len(selected)>MAX_CAPTURES:
-                return _out("CAPTURE_LIMIT",f"선택 기간에 {len(selected)}회차가 있습니다. 최대 {MAX_CAPTURES}회차입니다.")
+            if len(selected)>capture_limit:
+                return _out("CAPTURE_LIMIT",f"선택 기간에 {len(selected)}회차가 있습니다. 최대 {capture_limit}회차입니다.")
             if any(type(c["returned_candidate_count"]) is not int or not 0<=c["returned_candidate_count"]<=500 for c in selected):
                 return _out("CAPTURE_UNAVAILABLE","추천 후보 수 근거 오류")
-            if sum(c["returned_candidate_count"] for c in selected)>MAX_CANDIDATES:
+            if sum(c["returned_candidate_count"] for c in selected)>candidate_limit:
                 return _out("CANDIDATE_LIMIT")
             cal=_calendar(market,lower,cutoff)
             if cal["status"]!="CONFIRMED":
@@ -324,7 +332,7 @@ def review_saved_portfolio(simulation_db: Path, market_db: Path, *,
             while True:
                 page=review_capture_series(simulation_db,market_db,purchase_budget_won=initial_capital_won,
                     holding_days=holding_days,round_trip_cost_pct=float(cost),window_days=window_days,
-                    reference_date=reference,limit=10,offset=offset)
+                    reference_date=reference,limit=10,offset=offset,**({"fixed_start":fixed_start} if fixed_start is not None else {}))
                 if (page["status"]!="READY" or page["coverage"]["capture_total"]!=len(selected)
                     or page["coverage"]["failed_capture_count"] or page["coverage"]["invalid_capture_date_count"]):
                     return _out("CAPTURE_UNAVAILABLE","선택 기간의 모든 추천 원본을 확인하지 못했습니다.")
@@ -332,7 +340,7 @@ def review_saved_portfolio(simulation_db: Path, market_db: Path, *,
                 next_offset=page["coverage"]["next_offset"]
                 if next_offset is None:
                     break
-                if next_offset<=offset or next_offset>=MAX_CAPTURES:
+                if next_offset<=offset or next_offset>=capture_limit:
                     return _out("SOURCE_CHANGED")
                 offset=next_offset
             if ({c["id"] for c in selected}!={c["id"] for c in captures} or len(captures)!=len(selected)
@@ -371,6 +379,8 @@ def review_saved_portfolio(simulation_db: Path, market_db: Path, *,
             return {**result,**({"strategy_comparison":comparison} if comparison is not None else {}),"benchmarks":benchmarks,"assumptions":{"initial_capital_won":initial_capital_won,"position_limit":position_limit,
                 "holding_days":holding_days,"round_trip_cost_pct":float(cost),"window_days":window_days,
                 "reference_date":reference.isoformat(),"cutoff":sessions[-1].isoformat(),
+                **({"fixed_start":fixed_start.isoformat(),"span_days":(reference-fixed_start).days+1,
+                    "account_basis":"FIXED_START_REPLAY_NOT_IMMUTABLE_LEDGER"} if fixed_start is not None else {}),
                 "slot_budget_won":_cash(Decimal(initial_capital_won)/position_limit),
                 "settlement_days":2,"interim_exit_proceeds_reusable":False},
                 "coverage":{"capture_count":len(captures),"candidate_count":len(rows),"session_count":len(sessions)},

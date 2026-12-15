@@ -188,13 +188,15 @@ def get_saved_capture_portfolio(
     round_trip_cost_pct: float = Query(default=0.3, ge=0, le=5),
     window_days: int = Query(default=30, ge=7, le=90),
     reference_date: date | None = Query(default=None),
+    fixed_start: date | None = Query(default=None),
 ):
     """Bounded saved-signal shared-capital replay; no writes or real orders."""
     service = _service()
     return review_saved_portfolio(service.catalog.db_path, service.evaluator.market.db_path,
                                   initial_capital_won=initial_capital_won, position_limit=position_limit,
                                   holding_days=holding_days, round_trip_cost_pct=round_trip_cost_pct,
-                                  window_days=window_days, reference_date=reference_date)
+                                  window_days=window_days, reference_date=reference_date,
+                                  **({"fixed_start":fixed_start} if fixed_start is not None else {}))
 
 
 class PaperHistoryRequest(BaseModel):
@@ -205,6 +207,7 @@ class PaperHistoryRequest(BaseModel):
     window_days: Literal[7, 30, 90] = 30
     reference_date: date | None = None
     expected_cutoff: date | None = None
+    fixed_start: date | None = None
 
 
 def _paper_history():
@@ -234,7 +237,7 @@ def calculate_and_archive_paper_portfolio(request: PaperHistoryRequest):
     archive, simulation_db, market_db = _paper_history()
     # expected_cutoff is a precondition on automated writes, not a replay input.
     inputs = request.model_dump(mode="json", exclude_none=True, exclude={"expected_cutoff"})
-    report = review_saved_portfolio(simulation_db, market_db, **request.model_dump(exclude={"expected_cutoff"}))
+    report = review_saved_portfolio(simulation_db, market_db, **request.model_dump(exclude={"expected_cutoff"},exclude_none=True))
     if report.get("status") != "READY":
         saved = {"status": "NOT_SAVED", "reason": "EVALUATION_INCOMPLETE"}
     elif request.expected_cutoff is not None and report.get("assumptions", {}).get("cutoff") != request.expected_cutoff.isoformat():

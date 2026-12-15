@@ -169,14 +169,14 @@ type PortfolioTrade = {
 type EquityPoint = {date:string;equity_won:number;return_pct:number;drawdown_pct:number;available_cash_won:number;unsettled_won:number;open_mark_won:number;open_count:number;realized_net_pnl_won:number;kospi_return_pct:number;kosdaq_return_pct:number};
 export type PortfolioReport = {
   contract:string; status:string; reason?:string; detail?:string; read_only:boolean;
-  assumptions?:{initial_capital_won:number;position_limit:number;holding_days:number;round_trip_cost_pct:number;window_days:number;reference_date:string;cutoff:string;slot_budget_won:number};
+  assumptions?:{initial_capital_won:number;position_limit:number;holding_days:number;round_trip_cost_pct:number;window_days:number;reference_date:string;cutoff:string;slot_budget_won:number;fixed_start?:string;span_days?:number;account_basis?:string};
   coverage?:{capture_count:number;candidate_count:number;session_count:number};
   summary?:{available_cash_won:number;unsettled_won:number;open_mark_won:number;final_equity_won:number;net_pnl_won:number;net_return_pct:number;realized_net_pnl_won:number;open_net_pnl_won:number;cost_won:number;open_count:number;closed_count:number;wins:number;losses:number;flat?:number;closed_win_rate_pct?:number|null;average_win_won?:number|null;average_loss_won?:number|null;profit_factor?:number|null;profit_factor_status?:string};
   states?:Record<string,number>; trades?:PortfolioTrade[];
   daily_equity_curve_available?:boolean;max_drawdown_pct?:number|null;equity_curve?:EquityPoint[];
   benchmarks?:Record<string,{return_pct:number;excess_return_pp:number}>;
 };
-export type PortfolioInputs = {initial_capital_won:number;position_limit:number;window_days:number;holding_days:number;round_trip_cost_pct:number;reference_date?:string};
+export type PortfolioInputs = {initial_capital_won:number;position_limit:number;window_days:number;holding_days:number;round_trip_cost_pct:number;reference_date?:string;fixed_start?:string};
 export const defaultPortfolioInputs:PortfolioInputs = {initial_capital_won:10000000,position_limit:5,window_days:30,holding_days:20,round_trip_cost_pct:.3};
 let lastPortfolio: PortfolioSnapshot | null | undefined;
 let lastPortfolioAttempt=0;
@@ -204,7 +204,7 @@ export async function calculateSavedPortfolio(inputs:PortfolioInputs,signal?:Abo
   if(next.contract!=="STOCKSCOPE_SAVED_PORTFOLIO_V1"||next.read_only!==true)throw Error("가상 원장 응답 확인 실패");
   if(next.status==="READY"&&(!next.summary||!next.assumptions||!Array.isArray(next.trades)
     ||next.assumptions.initial_capital_won!==inputs.initial_capital_won||next.assumptions.position_limit!==inputs.position_limit
-    ||next.assumptions.window_days!==inputs.window_days||next.assumptions.holding_days!==inputs.holding_days
+    ||next.assumptions.window_days!==inputs.window_days||next.assumptions.holding_days!==inputs.holding_days||next.assumptions.fixed_start!==inputs.fixed_start
     ||next.assumptions.round_trip_cost_pct!==inputs.round_trip_cost_pct||(inputs.reference_date&&next.assumptions.reference_date!==inputs.reference_date)
     ||![next.summary.final_equity_won,next.summary.net_pnl_won,next.summary.net_return_pct,next.summary.realized_net_pnl_won,next.summary.open_net_pnl_won].every(Number.isFinite)))throw Error("계산 조건 또는 성과 근거 불일치");
   if(attempt===lastPortfolioAttempt&&!signal?.aborted){
@@ -224,7 +224,7 @@ const portfolioLabels:Record<string,string> = {
   CAPTURE_UNAVAILABLE:"저장 추천 조회 불가", SIGNAL_EVIDENCE_UNAVAILABLE:"진입·청산 근거 부족",
   SOURCE_CHANGED:"계산 중 저장 자료 변경", NO_CAPTURES:"저장 추천 없음",
   MARK_UNAVAILABLE:"보유 평가 기준일 불일치", SOURCE_UNAVAILABLE:"저장 자료 확인 불가",
-  INVALID_QUERY:"입력 범위 확인 필요", INVALID_SIGNAL:"신호일 또는 가격 근거 불일치",
+  INVALID_FIXED_START:"고정 시작일 또는 365일 범위 확인 필요", INVALID_QUERY:"입력 범위 확인 필요", INVALID_SIGNAL:"신호일 또는 가격 근거 불일치",
   EMPTY_CALENDAR:"확정 거래일 없음", DAILY_MARK_UNAVAILABLE:"보유 일별 종가 확인 불가",
   CONFIRMED_DATE_CHANGED:"요청 확정일과 평가일 불일치", EVALUATION_INCOMPLETE:"평가 미완료", ARCHIVE_LIMIT:"서버 저장 한도 초과", ARCHIVE_UNAVAILABLE:"서버 이력 저장소 확인 불가",
 };
@@ -284,41 +284,46 @@ function SavedPortfolioReview(){
   const [days,setDays]=useState(initial?.inputs.holding_days??20);
   const [cost,setCost]=useState(String(initial?.inputs.round_trip_cost_pct??.3));
   const [reference,setReference]=useState(initial?.inputs.reference_date??"");
+  const [fixed,setFixed]=useState(Boolean(initial?.inputs.fixed_start));
+  const [fixedStart,setFixedStart]=useState(initial?.inputs.fixed_start??"");
   const [busy,setBusy]=useState(false);
   const [report,setReport]=useState<PortfolioReport|null>(initial?.report??null);
   const [snapshot,setSnapshot]=useState<PortfolioSnapshot|null>(initial);
   const [error,setError]=useState("");
   const [filter,setFilter]=useState("ALL");
+  const [shown,setShown]=useState(100);
   const amount=Number(capital),fee=Number(cost);
-  const valid=capital.trim()!==""&&cost.trim()!==""&&Number.isInteger(amount)&&amount>=1&&amount<=100000000&&Number.isFinite(fee)&&fee>=0&&fee<=5;
+  const valid=capital.trim()!==""&&cost.trim()!==""&&Number.isInteger(amount)&&amount>=1&&amount<=100000000&&Number.isFinite(fee)&&fee>=0&&fee<=5&&(!fixed||!!fixedStart);
   async function run(saveToServer=false){
     if(busy||!valid)return;
     setBusy(true);setError("");setReport(null);
     try{
-      const next=await calculateSavedPortfolio({initial_capital_won:amount,position_limit:slots,window_days:windowDays,holding_days:days,round_trip_cost_pct:fee,...(reference?{reference_date:reference}:{})},undefined,saveToServer);
-      setReport(next);setSnapshot(readLastPortfolio());
+      const next=await calculateSavedPortfolio({initial_capital_won:amount,position_limit:slots,window_days:windowDays,holding_days:days,round_trip_cost_pct:fee,...(reference?{reference_date:reference}:{}),...(fixed?{fixed_start:fixedStart}:{})},undefined,saveToServer);
+      setReport(next);setSnapshot(readLastPortfolio());setShown(100);
     }catch(e){setError(e instanceof Error?e.message:"가상 포트폴리오 계산 실패");}
     finally{setBusy(false);}
   }
   const a=report?.assumptions,s=report?.summary;
-  const dirty=!!a&&(a.initial_capital_won!==amount||a.position_limit!==slots||a.window_days!==windowDays||a.holding_days!==days||a.round_trip_cost_pct!==fee||(reference!==""&&reference!==a.reference_date));
+  const dirty=!!a&&(a.initial_capital_won!==amount||a.position_limit!==slots||a.window_days!==windowDays||a.holding_days!==days||a.round_trip_cost_pct!==fee||(reference!==""&&reference!==a.reference_date)||a.fixed_start!==(fixed?fixedStart:undefined));
   const rows=(report?.trades||[]).filter(r=>filter==="ALL"||filter==="OPEN"&&r.state==="OPEN"||filter==="CLOSED"&&r.state==="CLOSED"||filter==="SKIPPED"&&!["OPEN","CLOSED"].includes(r.state));
   return <section className="scanner-capture-journal paper-review" aria-label="공유자본 가상 포트폴리오">
     <header className="scanner-capture-journal-head"><div><strong>공유자본 가상 포트폴리오</strong><p>저장된 추천을 시간순으로 처리하고 하나의 가상 계좌에서 매수·청산·재투자를 계산합니다.</p></div></header>
     <div className="paper-controls">
       <label>시작 투자금<input type="number" min="1" max="100000000" value={capital} disabled={busy} onChange={e=>setCapital(e.target.value)}/></label>
       <label>최대 보유 종목<select value={slots} disabled={busy} onChange={e=>setSlots(Number(e.target.value))}>{[1,3,5,10,20].map(n=><option key={n} value={n}>{n}개</option>)}</select></label>
-      <label>추천 기간<select value={windowDays} disabled={busy} onChange={e=>setWindowDays(Number(e.target.value))}>{[[7,"1주"],[30,"1개월"],[90,"3개월"]].map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
+      <label>계좌 평가 방식<select value={fixed?"FIXED":"ROLLING"} disabled={busy} onChange={e=>{setFixed(e.target.value==="FIXED");setReport(null);}}><option value="ROLLING">기간별 재생</option><option value="FIXED">시작일 고정 누적</option></select></label>
+      {fixed?<label>계좌 시작일<input type="date" value={fixedStart} disabled={busy} onChange={e=>{setFixedStart(e.target.value);setReport(null);}}/></label>:<label>추천 기간<select value={windowDays} disabled={busy} onChange={e=>setWindowDays(Number(e.target.value))}>{[[7,"1주"],[30,"1개월"],[90,"3개월"]].map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>}
       <label>기준일 (비우면 오늘)<input type="date" value={reference} disabled={busy} onChange={e=>{setReference(e.target.value);setReport(null);}}/></label>
       <label>보유기간<select value={days} disabled={busy} onChange={e=>setDays(Number(e.target.value))}>{[5,10,20].map(n=><option key={n} value={n}>{n}거래일</option>)}</select></label>
       <label>왕복 비용 (%)<input type="number" min="0" max="5" step=".05" value={cost} disabled={busy} onChange={e=>setCost(e.target.value)}/></label>
       <button className="paper-run" type="button" disabled={busy||!valid} onClick={()=>void run()}>{busy?"계산 중…":"가상 포트폴리오 계산"}</button>
       <button className="paper-run" type="button" disabled={busy||!valid} onClick={()=>void run(true)}>계산 후 서버 이력 저장</button>
     </div>
-    <p className="scanner-capture-journal-note">고정 종목당 한도 = 시작 투자금 ÷ 최대 보유 수. 정수 수량, 매수 시 왕복 비용 확보, 동일 종목 중복 보유 금지, 매도대금 T+2 거래일 결제 가정입니다. 같은 날 매도대금이나 중간 분할 청산액은 신규 진입에 사용하지 않습니다. 한 번에 최대 30회차·1,000개 후보를 확인합니다.</p>
+    <p className="scanner-capture-journal-note">고정 종목당 한도 = 시작 투자금 ÷ 최대 보유 수. 정수 수량, 매수 시 왕복 비용 확보, 동일 종목 중복 보유 금지, 매도대금 T+2 거래일 결제 가정입니다. 같은 날 매도대금이나 중간 분할 청산액은 신규 진입에 사용하지 않습니다. {fixed?"시작일 고정 재생은 최대 365일·120회차·3,000후보입니다. 시작일 이후 거래와 자산을 이어서 계산하되 과거 체결을 잠근 영속 계좌는 아닙니다.":"한 번에 최대 30회차·1,000개 후보를 확인합니다."}</p>
     <PaperPortfolioHistory disabled={busy} refreshKey={snapshot?.serverArchive?.id??""} onRestore={saved=>{
       setCapital(String(saved.inputs.initial_capital_won));setSlots(saved.inputs.position_limit);setWindowDays(saved.inputs.window_days);
       setDays(saved.inputs.holding_days);setCost(String(saved.inputs.round_trip_cost_pct));setReference(saved.inputs.reference_date??"");
+      setFixed(Boolean(saved.inputs.fixed_start));setFixedStart(saved.inputs.fixed_start??"");setShown(100);
       setSnapshot(saved);setReport(saved.report);setError("");
     }}/>
     {snapshot?.serverArchive&&<p role="status">{["SAVED","EXISTS"].includes(snapshot.serverArchive.status)?"서버 이력 "+(snapshot.serverArchive.status==="EXISTS"?"중복 결과 확인":"저장 완료"):"서버 이력 저장 보류 · "+(snapshot.serverArchive.reason??snapshot.serverArchive.status)}</p>}
@@ -328,7 +333,7 @@ function SavedPortfolioReview(){
     {report?.status==="READY"&&a&&s&&<>
       {dirty&&<p className="scanner-capture-journal-warning">이전 계산 조건입니다. 다시 계산하세요.</p>}
       {snapshot&&<p className="scanner-capture-journal-note">{snapshot.stale?"이전 저장 결과 · 재평가 필요":snapshot.persisted?"마지막 계산 결과 로컬 저장됨":"로컬 저장 불가 · 이번 세션에서만 확인"} · 계산 {new Date(snapshot.computedAt).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})}. 저장 결과는 현재 시세와 동일하다는 보장이 없습니다.</p>}
-      <p className="scanner-capture-journal-meta">기준 {a.reference_date} · 확정 평가일 {a.cutoff} · {report.coverage?.capture_count}회차 · {report.coverage?.session_count}거래일 · 종목당 한도 {money(a.slot_budget_won)}</p>
+      <p className="scanner-capture-journal-meta">{a.fixed_start?"고정 시작 "+a.fixed_start+" · "+a.span_days+"일 · ":""}기준 {a.reference_date} · 확정 평가일 {a.cutoff} · {report.coverage?.capture_count}회차 · {report.coverage?.session_count}거래일 · 종목당 한도 {money(a.slot_budget_won)}</p>
       <div className="paper-kpis">
         <div><small>가상 최종 자산</small><strong>{money(s.final_equity_won)}</strong><small>초기 {money(a.initial_capital_won)}</small></div>
         <div><small>가상 누적 순손익</small><strong className={tone(s.net_pnl_won)}>{money(s.net_pnl_won,true)}</strong><small>{pct(s.net_return_pct)}</small></div>
@@ -339,7 +344,8 @@ function SavedPortfolioReview(){
       <PortfolioDailyPerformance key={a.reference_date+":"+a.window_days+":"+a.initial_capital_won+":"+a.position_limit+":"+a.holding_days+":"+a.round_trip_cost_pct} report={report}/>
       <p>{Object.entries(report.states||{}).map(([k,v])=>portfolioLabel(k)+" "+v+"건").join(" · ")}</p>
       <div className="paper-list-head"><strong>가상 거래 원장</strong><label>상태 <select value={filter} onChange={e=>setFilter(e.target.value)}>{[["ALL","전체"],["OPEN","보유 중"],["CLOSED","청산"],["SKIPPED","미진입·제외"]].map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label></div>
-      <div className="scanner-capture-journal-table-wrap" role="region" aria-label="공유자본 가상 거래 원장" tabIndex={0}><table className="paper-table"><thead><tr><th>추천일 / 종목</th><th>진입 / 수량</th><th>상태 / 청산</th><th>순손익</th></tr></thead><tbody>{rows.map(r=><tr key={r.capture_id+":"+r.sample_index}><th>{r.name||r.ticker}<small>{r.signal_date} · {r.market} {r.ticker}</small></th><td>{r.shares? <>{r.shares}주 × {money(r.entry_price)}<small>{r.entry_date} · 원금 {money(r.principal_won)}</small></>:"—"}</td><td>{portfolioLabel(r.state)}<small>{portfolioLabel(r.reason)}{r.exit_date?" · "+r.exit_date:""}</small>{r.settlement_date&&<small>결제 {r.settlement_date}</small>}</td><td className={tone(r.net_pnl_won)}>{money(r.net_pnl_won,true)}</td></tr>)}</tbody></table></div>
+      <div className="scanner-capture-journal-table-wrap" role="region" aria-label="공유자본 가상 거래 원장" tabIndex={0}><table className="paper-table"><thead><tr><th>추천일 / 종목</th><th>진입 / 수량</th><th>상태 / 청산</th><th>순손익</th></tr></thead><tbody>{rows.slice(0,shown).map(r=><tr key={r.capture_id+":"+r.sample_index}><th>{r.name||r.ticker}<small>{r.signal_date} · {r.market} {r.ticker}</small></th><td>{r.shares? <>{r.shares}주 × {money(r.entry_price)}<small>{r.entry_date} · 원금 {money(r.principal_won)}</small></>:"—"}</td><td>{portfolioLabel(r.state)}<small>{portfolioLabel(r.reason)}{r.exit_date?" · "+r.exit_date:""}</small>{r.settlement_date&&<small>결제 {r.settlement_date}</small>}</td><td className={tone(r.net_pnl_won)}>{money(r.net_pnl_won,true)}</td></tr>)}</tbody></table></div>
+      {shown<rows.length&&<button type="button" className="paper-run" onClick={()=>setShown(n=>n+100)}>거래 더 보기 ({Math.min(shown,rows.length)} / {rows.length})</button>}
       <p className="scanner-capture-journal-note">저장된 추천의 시점·정책을 재생한 가상 결과입니다. 기간 시작 전 보유분은 없다고 가정하며, 실제 체결·기업행위·독립 검증은 미확인입니다. 확정 자료를 다시 조회하여 계산하며 장중 낙폭·실계좌 성과와는 구분합니다.</p>
     </>}
   </section>;

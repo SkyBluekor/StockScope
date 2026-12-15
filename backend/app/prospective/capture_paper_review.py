@@ -208,7 +208,8 @@ def review_capture_series(simulation_db: Path, market_db: Path, *,
                           purchase_budget_won: int = 1_000_000, holding_days: int = 20,
                           round_trip_cost_pct: float = 0.3, window_days: int = 30,
                           limit: int = 10, offset: int = 0,
-                          reference_date: date | None = None) -> dict[str, Any]:
+                          reference_date: date | None = None,
+                          fixed_start: date | None = None) -> dict[str, Any]:
     """Bounded multi-capture replay, with independent signals and explicit coverage.
 
     Each request is a fresh read-only replay. No shared capital, duplicate-entry
@@ -228,7 +229,9 @@ def review_capture_series(simulation_db: Path, market_db: Path, *,
         return _base("INVALID_QUERY", **base)
     reference = reference_date or today
     cutoff = min(reference, today - timedelta(days=1))
-    lower = reference - timedelta(days=window_days - 1) if window_days else None
+    if fixed_start is not None and (type(fixed_start) is not date or not 0 <= (reference-fixed_start).days < 365):
+        return _base("INVALID_QUERY", **base)
+    lower = fixed_start if fixed_start is not None else reference - timedelta(days=window_days - 1) if window_days else None
     if not Path(market_db).is_file():
         return _base("MARKET_STORE_MISSING", **base)
     try:

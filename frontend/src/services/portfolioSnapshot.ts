@@ -27,15 +27,16 @@ export function validPortfolioSnapshot(snapshot:PortfolioSnapshot):boolean{
     !validDate(a.reference_date)||!validDate(a.cutoff)||a.cutoff>a.reference_date||
     (i.reference_date!==undefined&&(!validDate(i.reference_date)||i.reference_date!==a.reference_date))||
     a.initial_capital_won!==i.initial_capital_won||a.position_limit!==i.position_limit||a.holding_days!==i.holding_days||
-    a.window_days!==i.window_days||a.round_trip_cost_pct!==i.round_trip_cost_pct||!finite(a.slot_budget_won)||
+    a.window_days!==i.window_days||a.round_trip_cost_pct!==i.round_trip_cost_pct||a.fixed_start!==i.fixed_start||!finite(a.slot_budget_won)||
+    (i.fixed_start!==undefined&&(!validDate(i.fixed_start)||i.fixed_start>a.cutoff||a.account_basis!=="FIXED_START_REPLAY_NOT_IMMUTABLE_LEDGER"||!integer(a.span_days,1,365)||a.span_days!==Math.round((Date.parse(a.reference_date)-Date.parse(i.fixed_start))/86400000)+1))||
     ![s.available_cash_won,s.unsettled_won,s.open_mark_won,s.final_equity_won,s.net_pnl_won,s.net_return_pct,s.realized_net_pnl_won,s.open_net_pnl_won,s.cost_won].every(finite)||
     ![s.open_count,s.closed_count,s.wins,s.losses].every(n=>integer(n,0,1000))||
     Math.abs(s.final_equity_won-s.available_cash_won-s.unsettled_won-s.open_mark_won)>.01||
     Math.abs(s.final_equity_won-i.initial_capital_won-s.net_pnl_won)>.01||
-    !Array.isArray(r.trades)||r.trades.length>1000||!r.trades.every(t=>t&&typeof t.capture_id==="string"&&integer(t.sample_index,0,500)&&typeof t.ticker==="string"&&typeof t.market==="string"&&typeof t.state==="string"&&validDate(t.signal_date)))return false;
+    !Array.isArray(r.trades)||r.trades.length>(i.fixed_start?3000:1000)||!r.trades.every(t=>t&&typeof t.capture_id==="string"&&integer(t.sample_index,0,500)&&typeof t.ticker==="string"&&typeof t.market==="string"&&typeof t.state==="string"&&validDate(t.signal_date)))return false;
   if(r.daily_equity_curve_available===true){
     const curve=r.equity_curve;
-    if(!Array.isArray(curve)||!curve.length||curve.length>90||curve.length!==r.coverage?.session_count||
+    if(!Array.isArray(curve)||!curve.length||curve.length>(i.fixed_start?365:90)||curve.length!==r.coverage?.session_count||
       !curve.every((p,index)=>p&&validDate(p.date)&&(!index||p.date>curve[index-1].date)&&
         [p.equity_won,p.return_pct,p.drawdown_pct,p.kospi_return_pct,p.kosdaq_return_pct,p.available_cash_won,p.unsettled_won,p.open_mark_won,p.realized_net_pnl_won].every(finite))||
       curve[curve.length-1].date!==a.cutoff||Math.abs(curve[curve.length-1].equity_won-s.final_equity_won)>.01)return false;

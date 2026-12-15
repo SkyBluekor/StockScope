@@ -99,7 +99,7 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
         {latest&&commonDate&&normalize(latest.actual_data_date)!==normalize(commonDate)&&<p>시장 기준일과 다릅니다. 이전 추천도 계속 추적합니다.</p>}
         <button type="button" onClick={onOpenPerformance}>추천 성과 상세</button></article>
       <article><h3>가상 포트폴리오 성과</h3>
-        {s&&a?<><p><strong className={tone(s.net_pnl_won)}>{won(s.net_pnl_won,true)} · {pct(s.net_return_pct)}</strong></p><p>청산 {won(s.realized_net_pnl_won,true)} · 보유 평가 {won(s.open_net_pnl_won,true)}</p><p>초기 {won(a.initial_capital_won)} · {a.window_days}일 · 평가일 {a.cutoff}</p><p>마지막 계산 {last?new Date(last.computedAt).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"}):"—"}</p>
+        {s&&a?<><p><strong className={tone(s.net_pnl_won)}>{won(s.net_pnl_won,true)} · {pct(s.net_return_pct)}</strong></p><p>청산 {won(s.realized_net_pnl_won,true)} · 보유 평가 {won(s.open_net_pnl_won,true)}</p><p>초기 {won(a.initial_capital_won)} · {a.fixed_start?"시작 "+a.fixed_start+" · "+a.span_days:a.window_days}일 · 평가일 {a.cutoff}</p><p>마지막 계산 {last?new Date(last.computedAt).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"}):"—"}</p>
         {(mismatch||historical||last?.stale)&&<p className="scanner-capture-journal-warning">이전 기준일의 가상 결과 · 재평가 필요</p>}</>:<p><strong>{report?"성과 계산 보류 · "+portfolioLabel(report.reason||report.status):"아직 계산한 가상 성과 없음"}</strong></p>}
         <p className="today-investment-note">{last?.persisted?"브라우저에 저장된 마지막 성공 결과를 복원할 수 있습니다.":"현재 앱 세션의 마지막 계산값입니다."} 같은 날짜의 자료 정정도 있을 수 있습니다.</p>
         <label className="today-investment-note"><input type="checkbox" checked={auto} disabled={!!busy} onChange={e=>{

@@ -489,7 +489,9 @@ def test_capture_paper_review_counts_entry_only_and_sizes_integer_shares(tmp_pat
     class Evaluator:
         def __init__(self, path):
             assert path == market
+            self.market = prospective_evaluation.ReadOnlyMarketEvidence(path)
         def evaluate_sample(self, *, sample, spec):
+            assert self.market._conn.in_transaction
             calls.append(sample["action"])
             assert spec["round_trip_cost_pct"] == 0.3
             assert spec["max_holding_days"] == 5

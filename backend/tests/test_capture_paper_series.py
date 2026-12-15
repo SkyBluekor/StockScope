@@ -69,3 +69,15 @@ def test_series_retains_failed_capture_without_zero_return(tmp_path, monkeypatch
     assert result["rows"] == []
     assert result["summary"]["realized_net_pnl_won"] is None
     assert paper.review_capture_series(simulation, market, limit=11)["status"] == "INVALID_QUERY"
+
+
+
+def test_fixed_start_series_keeps_old_capture_as_reference_advances(tmp_path, monkeypatch):
+    simulation, market = _fixture(tmp_path)
+    monkeypatch.setattr(paper, "review_capture", _review)
+    common = dict(fixed_start=date(2026,1,2),window_days=7)
+    first = paper.review_capture_series(simulation,market,reference_date=date(2026,1,4),**common)
+    later = paper.review_capture_series(simulation,market,reference_date=date(2026,2,1),**common)
+    assert first["coverage"]["capture_total"]==later["coverage"]["capture_total"]==2
+    assert later["assumptions"]["window_start"]=="2026-01-02"
+    assert paper.review_capture_series(simulation,market,reference_date=date(2026,1,4),fixed_start=date(2026,1,5))["status"]=="INVALID_QUERY"
