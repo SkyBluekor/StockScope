@@ -977,9 +977,19 @@ class HoldingDecisionSupportService:
                 (stock_id, limit + 1),
             ).fetchall()
 
-            def prior(position_id: str, before: datetime | None) -> tuple[str, dict[str, Any] | None]:
+            def prior(
+                position_id: str, before: datetime | None, *, current_id: str | None = None,
+            ) -> tuple[str, dict[str, Any] | None]:
                 if before is None:
                     return "TIME_UNVERIFIED", None
+                # Equal timestamps cannot prove chronological order. For decision-to-
+                # decision comparisons exclude the current record itself from this check.
+                if conn.execute(
+                    "SELECT 1 FROM holding_decision_record WHERE position_id=? "
+                    "AND julianday(created_at)=julianday(?) AND (? IS NULL OR id!=?) LIMIT 1",
+                    (position_id, before.isoformat(), current_id, current_id),
+                ).fetchone():
+                    return "AMBIGUOUS_DECISION_TIME", None
                 rows = conn.execute(
                     "SELECT * FROM holding_decision_record WHERE position_id=? "
                     "AND julianday(created_at)<julianday(?) "
@@ -993,19 +1003,15 @@ class HoldingDecisionSupportService:
                     return "TIME_UNVERIFIED", None
                 if len(rows) > 1 and timestamp(rows[1]["created_at"]) == first_time:
                     return "AMBIGUOUS_DECISION_TIME", None
-                # A tie at the event's timestamp cannot establish an earlier decision.
-                if conn.execute(
-                    "SELECT 1 FROM holding_decision_record WHERE position_id=? "
-                    "AND julianday(created_at)=julianday(?) LIMIT 1",
-                    (position_id, before.isoformat()),
-                ).fetchone():
-                    return "AMBIGUOUS_DECISION_TIME", None
                 return "PRIOR_RECORD_ONLY", snapshot(rows[0])
 
             history = []
             for row in decisions[:limit]:
                 current = snapshot(row)
-                state, previous = prior(current["position_id"], timestamp(current["created_at"]))
+                state, previous = prior(
+                    current["position_id"], timestamp(current["created_at"]),
+                    current_id=current["decision_id"],
+                )
                 changed = []
                 if previous:
                     for field in (

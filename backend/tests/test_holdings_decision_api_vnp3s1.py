@@ -801,3 +801,33 @@ def test_history_pairs_only_earlier_decision_and_closed_real_trade(api_env, monk
     assert earlier["prior_decision"] is None
     assert client.get(path + "?limit=1").json()["trades_truncated"] is True
     assert api_env["holdings_db"].read_bytes() == before
+
+
+def test_history_compares_distinct_decision_records_and_refuses_same_time_trade(api_env, monkeypatch):
+    import app.holdings.decision_support as support
+
+    client, catalog, opened = api_env["client"], api_env["catalog"], api_env["opened"]
+    migrate_holdings_decision_store(api_env["holdings_db"])
+    life = PositionLifecycleService(catalog)
+    url = f"/api/holdings/positions/{opened.position.id}/decisions/evaluate"
+    monkeypatch.setattr(support, "_now", lambda: "2026-09-24T00:30:00+00:00")
+    first = client.post(url)
+    assert first.status_code == 200
+    life.record_sell(position_id=opened.position.id, quantity="2", unit_price="110",
+                     effective_at="2026-09-24T10:00:00+09:00")
+    monkeypatch.setattr(support, "_now", lambda: "2026-09-24T02:00:00+00:00")
+    second = client.post(url)
+    assert second.status_code == 200
+    assert first.json()["decision"]["decision_id"] != second.json()["decision"]["decision_id"]
+    life.record_sell(position_id=opened.position.id, quantity="8", unit_price="95",
+                     effective_at="2026-09-24T11:00:00+09:00")
+    report = client.get(f"/api/holdings/stocks/{opened.stock_id}/decision-trade-history?limit=1")
+    assert report.status_code == 200
+    body = report.json()
+    assert body["decisions_truncated"] is True
+    latest = body["decisions"][0]
+    assert latest["comparison_status"] == "PRIOR_RECORD_ONLY"
+    assert latest["previous_record"]["decision_id"] == first.json()["decision"]["decision_id"]
+    assert "source_position_quantity" in latest["changed_fields"]
+    assert body["trades"][0]["link_status"] == "AMBIGUOUS_DECISION_TIME"
+    assert body["trades"][0]["prior_decision"] is None
