@@ -2031,3 +2031,35 @@ test("strategy improvement compares same-capital saved signals without activatin
   expect(calls.filter(x=>x.method==="POST"&&x.path.includes("strategy-governance"))).toHaveLength(0);
   expect(violations).toEqual([]);expect(pageErrors).toEqual([]);
 });
+
+
+test("paper history explicitly archives and restores a prior calculation without replay",async({page})=>{
+  const {violations,pageErrors}=await setup(page);
+  let writes=0,reads=0,details=0;
+  const id="a".repeat(64);
+  const report={contract:"STOCKSCOPE_SAVED_PORTFOLIO_V1",status:"READY",read_only:true,
+    assumptions:{initial_capital_won:10000000,position_limit:5,window_days:30,holding_days:20,round_trip_cost_pct:.3,reference_date:"2026-10-30",cutoff:"2026-10-29",slot_budget_won:2000000},
+    coverage:{capture_count:1,candidate_count:0,session_count:2},summary:{available_cash_won:10000000,unsettled_won:0,open_mark_won:0,final_equity_won:10000000,net_pnl_won:0,net_return_pct:0,realized_net_pnl_won:0,open_net_pnl_won:0,cost_won:0,open_count:0,closed_count:0,wins:0,losses:0},trades:[]};
+  const inputs={initial_capital_won:10000000,position_limit:5,window_days:30,holding_days:20,round_trip_cost_pct:.3};
+  const item={id,sequence:1,created_at:"2026-10-30T01:00:00+00:00",cutoff:"2026-10-29",reference_date:"2026-10-30",initial_capital_won:10000000,window_days:30,net_pnl_won:0,net_return_pct:0};
+  await page.route("**/api/simulation/prospective/paper-portfolio-history**",route=>{
+    const req=route.request(),url=new URL(req.url());
+    if(req.method()==="POST"){writes++;expect(req.postDataJSON()).toEqual(inputs);return fulfill(route,{contract:"STOCKSCOPE_PAPER_HISTORY_WRITE_V1",report,archive:{status:"SAVED",id},production_change_allowed:false,source_db_writes:0});}
+    if(url.pathname.endsWith("/"+id)){details++;return fulfill(route,{contract:"STOCKSCOPE_PAPER_HISTORY_V1",status:"READY",item:{...item,inputs,report},read_only:true});}
+    reads++;return fulfill(route,{contract:"STOCKSCOPE_PAPER_HISTORY_V1",status:"READY",items:writes?[item]:[],next_before:null,read_only:true});
+  });
+  await page.goto("/simulation");
+  await page.getByRole("tab",{name:"추천 성과 검증",exact:true}).click();
+  await page.getByRole("button",{name:"가상 포트폴리오",exact:true}).click();
+  const panel=page.getByRole("region",{name:"공유자본 가상 포트폴리오"});
+  expect(writes).toBe(0);expect(reads).toBe(0);
+  await panel.getByRole("button",{name:"계산 후 서버 이력 저장",exact:true}).click();
+  await expect(panel).toContainText("서버 이력 저장 완료");
+  await panel.getByRole("button",{name:"서버 성과 이력 조회",exact:true}).click();
+  const history=panel.getByRole("region",{name:"서버 성과 이력"});
+  await expect(history).toContainText("2026-10-29");
+  await history.getByRole("button",{name:"이전 결과 열기",exact:true}).click();
+  await expect(panel).toContainText("이전 저장 결과 · 재평가 필요");
+  expect(writes).toBe(1);expect(reads).toBe(1);expect(details).toBe(1);
+  expect(violations).toEqual([]);expect(pageErrors).toEqual([]);
+});

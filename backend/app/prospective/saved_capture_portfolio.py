@@ -12,6 +12,7 @@ from typing import Any
 
 from app.prospective.capture_observation_journal import KST, _base, _conn
 from app.prospective.capture_paper_review import _date, _number, _release_timing, review_capture_series
+from app.prospective.models import digest_json
 from app.jev.prospective_incremental_s22 import IncrementalObservationError, _market_days, _market_row, _close
 from app.jev.decision_reviewer_offline import DecisionReviewContractError
 from app.simulation.research_walk_forward import _calendar
@@ -371,6 +372,9 @@ def review_saved_portfolio(simulation_db: Path, market_db: Path, *,
                 "slot_budget_won":_cash(Decimal(initial_capital_won)/position_limit),
                 "settlement_days":2,"interim_exit_proceeds_reusable":False},
                 "coverage":{"capture_count":len(captures),"candidate_count":len(rows),"session_count":len(sessions)},
+                "source_evidence":{"capture_replay_hash":digest_json({"captures":captures,"rows":rows}),
+                    "session_dates_hash":digest_json([d.isoformat() for d in sessions]),
+                    "scope":"FROZEN_REPLAY_OUTPUT_AND_SESSION_DATES_NOT_FULL_SOURCE_DB"},
                 "equity_basis":"CONFIRMED_EOD_CASH_PLUS_RECEIVABLES_PLUS_OPEN_CLOSE_VALUE",
                 "benchmark_basis":"FIRST_TO_LAST_COMMON_CONFIRMED_CLOSE_PRICE_INDEX_ONLY"}
     except (DecisionReviewContractError,IncrementalObservationError,sqlite3.Error,OSError,ValueError,TypeError,KeyError,OverflowError,InvalidOperation):

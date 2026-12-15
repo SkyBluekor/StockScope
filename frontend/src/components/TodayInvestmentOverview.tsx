@@ -55,7 +55,7 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
     if(last?.report.status==="READY"&&!last.stale&&!historical&&normalizeConfirmedDate(last.report.assumptions?.cutoff)===confirmedDay)return;
     if(claimDailyPortfolioRefresh(confirmedDay))void recalculate();
   },[auto,marketLoading,busy,confirmedDay,last,historical]);
-  async function recalculate(){
+  async function recalculate(saveToServer=false){
     if(running.current)return;
     running.current=true;setBusy("performance");setMessage("");setError("");
     const controller=new AbortController();calculation.current=controller;
@@ -63,7 +63,7 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
     // Dashboard always follows the latest day, not a historical replay.
     delete inputs.reference_date;
     try{
-      const next=await calculateSavedPortfolio(inputs,controller.signal);
+      const next=await calculateSavedPortfolio(inputs,controller.signal,saveToServer);
       if(!alive.current||controller.signal.aborted)return;
       setLast(readLastPortfolio());
       setMessage(next.status==="READY"?"저장 확정 시세 기준 가상 성과를 다시 계산했습니다.":"성과 계산 보류 · "+portfolioLabel(next.reason||next.status));
@@ -108,6 +108,8 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
         }}/> 새 확정 거래일에 자동 평가</label>
         <p className="today-investment-note">선택 시 대시보드가 열린 동안 새 확정일마다 저장 시세로 최대 1회 자동 계산합니다. 실패 시 수동 재시도하세요. 외부 시세 수집이나 백그라운드 실행은 하지 않습니다.</p>
         <button type="button" disabled={!!busy} onClick={()=>void recalculate()}>{busy==="performance"?"성과 재계산 중…":"저장 시세로 성과 재계산"}</button>
+        <button type="button" disabled={!!busy} onClick={()=>void recalculate(true)}>재계산 후 서버 이력 저장</button>
+        {last?.serverArchive&&<p role="status">{["SAVED","EXISTS"].includes(last.serverArchive.status)?"서버 이력 저장 확인":"서버 이력 저장 보류 · "+(last.serverArchive.reason??last.serverArchive.status)}</p>}
       </article>
     </div>
     <p className="today-investment-note">시장 확정 기준 {commonDate??"미확인"} · 시세 갱신은 사용자 요청 시 기존 수집 API를 호출합니다. 성과 재계산은 저장 자료만 읽습니다. 주문·새 추천 생성 없음.</p>

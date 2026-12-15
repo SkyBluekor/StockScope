@@ -17,6 +17,7 @@ from app.prospective.capture_observation_journal import (
 )
 from app.prospective.capture_paper_review import review_capture, review_capture_series
 from app.prospective.saved_capture_portfolio import review_saved_portfolio
+from app.prospective.paper_history import PaperHistory, history_path
 from app.prospective.saved_loss_review import review_saved_losses
 from app.prospective.saved_capture_comparison import compare_saved_captures
 from app.prospective.stock_capture_timeline import stock_capture_timeline
@@ -194,6 +195,48 @@ def get_saved_capture_portfolio(
                                   initial_capital_won=initial_capital_won, position_limit=position_limit,
                                   holding_days=holding_days, round_trip_cost_pct=round_trip_cost_pct,
                                   window_days=window_days, reference_date=reference_date)
+
+
+class PaperHistoryRequest(BaseModel):
+    initial_capital_won: int = Field(default=10000000, ge=1, le=100000000)
+    position_limit: int = Field(default=5, ge=1, le=20)
+    holding_days: Literal[5, 10, 20] = 20
+    round_trip_cost_pct: float = Field(default=0.3, ge=0, le=5)
+    window_days: Literal[7, 30, 90] = 30
+    reference_date: date | None = None
+
+
+def _paper_history():
+    # Resolve the same two source paths as the read-only portfolio route.
+    # The archive lives separately from the source stores.
+    simulation_db = Path(os.getenv("STOCKSCOPE_SIM_DB") or DEFAULT_SIMULATION_DB)
+    market_db = Path(os.getenv("STOCKSCOPE_MARKET_STORE_DB") or os.getenv("STOCKSCOPE_MARKET_DB") or DEFAULT_MARKET_DB)
+    return PaperHistory(history_path(simulation_db, market_db)), simulation_db, market_db
+
+
+@router.get("/paper-portfolio-history")
+def list_paper_portfolio_history(limit: int = Query(default=20, ge=1, le=50),
+                                 before: int | None = Query(default=None, ge=1)):
+    archive, _, _ = _paper_history()
+    return archive.list(limit=limit, before=before)
+
+
+@router.get("/paper-portfolio-history/{snapshot_id}")
+def get_paper_portfolio_history(snapshot_id: str):
+    archive, _, _ = _paper_history()
+    return archive.get(snapshot_id)
+
+
+@router.post("/paper-portfolio-history")
+def calculate_and_archive_paper_portfolio(request: PaperHistoryRequest):
+    """Explicit archive write only. Never accept client-supplied performance."""
+    archive, simulation_db, market_db = _paper_history()
+    inputs = request.model_dump(mode="json", exclude_none=True)
+    report = review_saved_portfolio(simulation_db, market_db, **request.model_dump())
+    saved = archive.save(inputs, report) if report.get("status") == "READY" else {
+        "status": "NOT_SAVED", "reason": "EVALUATION_INCOMPLETE"}
+    return {"contract":"STOCKSCOPE_PAPER_HISTORY_WRITE_V1","report":report,"archive":saved,
+            "production_change_allowed":False,"source_db_writes":0,"real_orders":0}
 
 
 @router.get("/paper-strategy-comparison")

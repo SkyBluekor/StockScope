@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { readPortfolioSnapshot, writePortfolioSnapshot, markPortfolioSnapshotStale, type PortfolioSnapshot } from "../services/portfolioSnapshot";
+import PaperPortfolioHistory from "./PaperPortfolioHistory";
 import { listSavedCaptureJournal, type SavedCaptureJournalItem } from "../services/api";
 import CaptureObservationJournal from "./CaptureObservationJournal";
 import SavedLossReview from "./SavedLossReview";
@@ -189,12 +190,17 @@ export function invalidateLastPortfolio(){
   const previous=readLastPortfolio();
   lastPortfolio=previous?{...previous,stale:true}:null;
 }
-export async function calculateSavedPortfolio(inputs:PortfolioInputs,signal?:AbortSignal):Promise<PortfolioReport>{
+export async function calculateSavedPortfolio(inputs:PortfolioInputs,signal?:AbortSignal,saveToServer=false):Promise<PortfolioReport>{
   const attempt=++lastPortfolioAttempt;
   const q=new URLSearchParams(Object.entries(inputs).filter(([,v])=>v!=null&&v!=="").map(([k,v])=>[k,String(v)]));
-  const response=await fetch("/api/simulation/prospective/paper-portfolio?"+q,{cache:"no-store",signal});
+  const response=saveToServer
+    ?await fetch("/api/simulation/prospective/paper-portfolio-history",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(inputs),cache:"no-store",signal})
+    :await fetch("/api/simulation/prospective/paper-portfolio?"+q,{cache:"no-store",signal});
   if(!response.ok)throw Error("가상 포트폴리오 조회 실패");
-  const next:PortfolioReport=await response.json();
+  const payload=await response.json();
+  if(saveToServer&&(payload.contract!=="STOCKSCOPE_PAPER_HISTORY_WRITE_V1"||payload.production_change_allowed!==false||payload.source_db_writes!==0))throw Error("서버 저장 응답 확인 실패");
+  const next:PortfolioReport=saveToServer?payload.report:payload;
+  const archive=saveToServer?payload.archive:undefined;
   if(next.contract!=="STOCKSCOPE_SAVED_PORTFOLIO_V1"||next.read_only!==true)throw Error("가상 원장 응답 확인 실패");
   if(next.status==="READY"&&(!next.summary||!next.assumptions||!Array.isArray(next.trades)
     ||next.assumptions.initial_capital_won!==inputs.initial_capital_won||next.assumptions.position_limit!==inputs.position_limit
@@ -202,7 +208,8 @@ export async function calculateSavedPortfolio(inputs:PortfolioInputs,signal?:Abo
     ||next.assumptions.round_trip_cost_pct!==inputs.round_trip_cost_pct||(inputs.reference_date&&next.assumptions.reference_date!==inputs.reference_date)
     ||![next.summary.final_equity_won,next.summary.net_pnl_won,next.summary.net_return_pct,next.summary.realized_net_pnl_won,next.summary.open_net_pnl_won].every(Number.isFinite)))throw Error("계산 조건 또는 성과 근거 불일치");
   if(attempt===lastPortfolioAttempt&&!signal?.aborted){
-    const snapshot:PortfolioSnapshot={report:next,inputs:{...inputs},computedAt:new Date().toISOString(),stale:false,persisted:false};
+    const snapshot:PortfolioSnapshot={report:next,inputs:{...inputs},computedAt:new Date().toISOString(),stale:false,persisted:false,
+      ...(saveToServer?{serverArchive:{status:typeof archive?.status==="string"?archive.status:"UNAVAILABLE",id:typeof archive?.id==="string"?archive.id:undefined,reason:typeof archive?.reason==="string"?archive.reason:undefined}}:{})};
     if(next.status==="READY")snapshot.persisted=writePortfolioSnapshot(snapshot);
     else markPortfolioSnapshotStale();
     lastPortfolio=snapshot;
@@ -283,11 +290,11 @@ function SavedPortfolioReview(){
   const [filter,setFilter]=useState("ALL");
   const amount=Number(capital),fee=Number(cost);
   const valid=capital.trim()!==""&&cost.trim()!==""&&Number.isInteger(amount)&&amount>=1&&amount<=100000000&&Number.isFinite(fee)&&fee>=0&&fee<=5;
-  async function run(){
+  async function run(saveToServer=false){
     if(busy||!valid)return;
     setBusy(true);setError("");setReport(null);
     try{
-      const next=await calculateSavedPortfolio({initial_capital_won:amount,position_limit:slots,window_days:windowDays,holding_days:days,round_trip_cost_pct:fee,...(reference?{reference_date:reference}:{})});
+      const next=await calculateSavedPortfolio({initial_capital_won:amount,position_limit:slots,window_days:windowDays,holding_days:days,round_trip_cost_pct:fee,...(reference?{reference_date:reference}:{})},undefined,saveToServer);
       setReport(next);setSnapshot(readLastPortfolio());
     }catch(e){setError(e instanceof Error?e.message:"가상 포트폴리오 계산 실패");}
     finally{setBusy(false);}
@@ -305,8 +312,15 @@ function SavedPortfolioReview(){
       <label>보유기간<select value={days} disabled={busy} onChange={e=>setDays(Number(e.target.value))}>{[5,10,20].map(n=><option key={n} value={n}>{n}거래일</option>)}</select></label>
       <label>왕복 비용 (%)<input type="number" min="0" max="5" step=".05" value={cost} disabled={busy} onChange={e=>setCost(e.target.value)}/></label>
       <button className="paper-run" type="button" disabled={busy||!valid} onClick={()=>void run()}>{busy?"계산 중…":"가상 포트폴리오 계산"}</button>
+      <button className="paper-run" type="button" disabled={busy||!valid} onClick={()=>void run(true)}>계산 후 서버 이력 저장</button>
     </div>
     <p className="scanner-capture-journal-note">고정 종목당 한도 = 시작 투자금 ÷ 최대 보유 수. 정수 수량, 매수 시 왕복 비용 확보, 동일 종목 중복 보유 금지, 매도대금 T+2 거래일 결제 가정입니다. 같은 날 매도대금이나 중간 분할 청산액은 신규 진입에 사용하지 않습니다. 한 번에 최대 30회차·1,000개 후보를 확인합니다.</p>
+    <PaperPortfolioHistory disabled={busy} refreshKey={snapshot?.serverArchive?.id??""} onRestore={saved=>{
+      setCapital(String(saved.inputs.initial_capital_won));setSlots(saved.inputs.position_limit);setWindowDays(saved.inputs.window_days);
+      setDays(saved.inputs.holding_days);setCost(String(saved.inputs.round_trip_cost_pct));setReference(saved.inputs.reference_date??"");
+      setSnapshot(saved);setReport(saved.report);setError("");
+    }}/>
+    {snapshot?.serverArchive&&<p role="status">{["SAVED","EXISTS"].includes(snapshot.serverArchive.status)?"서버 이력 "+(snapshot.serverArchive.status==="EXISTS"?"중복 결과 확인":"저장 완료"):"서버 이력 저장 보류 · "+(snapshot.serverArchive.reason??snapshot.serverArchive.status)}</p>}
     {busy&&<p role="status">저장 추천 전체와 확정 거래일을 확인하고 있습니다.</p>}
     {error&&<p role="alert" className="scanner-capture-journal-error">{error}</p>}
     {report&&report.status!=="READY"&&<div role="status" className="scanner-capture-journal-warning"><strong>성과 계산 보류 · {portfolioLabel(report.reason||report.status)}</strong>{report.detail&&<p>{report.detail}</p>}<p>불완전한 자료를 정상 수익이나 현금으로 처리하지 않습니다. 필요한 확정 시세를 확보하거나 조회 기간을 조정해 다시 계산하세요.</p></div>}

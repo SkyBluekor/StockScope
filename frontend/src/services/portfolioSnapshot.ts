@@ -1,7 +1,8 @@
 // Browser-only display cache; never authoritative market, strategy or account evidence.
 import type { PortfolioInputs, PortfolioReport } from "../components/RecommendationPerformanceReview";
 
-export type PortfolioSnapshot={report:PortfolioReport;inputs:PortfolioInputs;computedAt:string;stale:boolean;persisted:boolean};
+export type PortfolioSnapshot={report:PortfolioReport;inputs:PortfolioInputs;computedAt:string;stale:boolean;persisted:boolean;
+  serverArchive?:{status:string;id?:string;reason?:string}};
 const KEY="stockscope-paper-portfolio-snapshot-v1";
 const AUTO="stockscope-paper-portfolio-auto-v1";
 const ATTEMPT="stockscope-paper-portfolio-auto-attempt-v1";
@@ -15,7 +16,7 @@ export function normalizeConfirmedDate(d?:string|null){
   const value=/^\d{8}$/.test(d)?d.slice(0,4)+"-"+d.slice(4,6)+"-"+d.slice(6):d;
   return validDate(value)&&value<dateKst()?value:null;
 }
-function valid(snapshot:PortfolioSnapshot):boolean{
+export function validPortfolioSnapshot(snapshot:PortfolioSnapshot):boolean{
   if(!snapshot||typeof snapshot!=="object"||!snapshot.report||!snapshot.inputs||typeof snapshot.computedAt!=="string"||
     !Number.isFinite(Date.parse(snapshot.computedAt))||Date.parse(snapshot.computedAt)>Date.now()+60000)return false;
   const {report:r,inputs:i}=snapshot,a=r.assumptions,s=r.summary;
@@ -45,14 +46,14 @@ export function readPortfolioSnapshot():PortfolioSnapshot|null{
     const raw=window.localStorage.getItem(KEY);
     if(!raw||raw.length>MAX_CHARS)return null;
     const data=JSON.parse(raw);
-    if(data?.version!==1||!valid(data.snapshot))return null;
+    if(data?.version!==1||!validPortfolioSnapshot(data.snapshot))return null;
     // All restored values are previous calculations, even for the same date.
     return {...data.snapshot,stale:true,persisted:true};
   }catch{return null;}
 }
 export function writePortfolioSnapshot(snapshot:PortfolioSnapshot){
   try{
-    if(!valid(snapshot))return false;
+    if(!validPortfolioSnapshot(snapshot))return false;
     const raw=JSON.stringify({version:1,snapshot});
     if(raw.length>MAX_CHARS)return false;
     window.localStorage.setItem(KEY,raw);
