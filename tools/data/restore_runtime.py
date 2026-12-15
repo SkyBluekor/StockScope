@@ -23,6 +23,8 @@ from tools.data.event_evidence_runtime import (
 )
 from tools.data.restore_recovery import begin_restore_intent, finish_restore_intent, require_no_pending
 from tools.data.research_runtime import validate_research_extension, restore_research_extension
+from tools.data.paper_history_backup import verify as verify_paper_history
+from app.prospective.paper_history import history_path
 from tools.data.macro_runtime import (
     inspect_macro_store,
     validate_macro_db,
@@ -105,6 +107,7 @@ def restore_backup(
     restore_simulation: bool = False,
     restore_tracking: bool = False,
     restore_macro: bool = False,
+    restore_paper_history: bool = False,
     target_holdings: Path | None = None,
     target_market: Path | None = None,
     target_simulation: Path | None = None,
@@ -129,6 +132,20 @@ def restore_backup(
     files = dict(manifest.get("files") or {})
     extensions = dict(manifest.get("extensions") or {})
     research_extension = extensions.get("master_p4_research_v1")
+    paper_manifest=extensions.get("paper_history_v1")
+    source_paper=None
+    if restore_paper_history:
+        if not (restore_simulation and restore_market):
+            raise DataToolError("가상 성과 이력 복원은 --restore-simulation 및 --restore-market과 함께 지정하세요.")
+        if not isinstance(paper_manifest,dict) or paper_manifest.get("present") is not True or paper_manifest.get("file")!="paper_history.sqlite3":
+            raise DataToolError("백업에 가상 성과 이력이 없습니다.")
+        source_paper=backup_dir/"paper_history.sqlite3"
+        validate_manifest_hash(source_paper,dict(files.get("paper_history.sqlite3") or {}),"paper_history.sqlite3")
+        try:
+            if verify_paper_history(source_paper)!=paper_manifest.get("record_count"):
+                raise ValueError("record count mismatch")
+        except (OSError,ValueError,sqlite3.Error) as exc:
+            raise DataToolError("가상 성과 이력 무결성 확인 실패: "+str(exc)) from exc
     if research_destination is not None and not restore_simulation:
         raise DataToolError("연구 복원은 --restore-simulation과 함께 지정하세요.")
     strategy_selection_manifest = dict(
@@ -372,6 +389,13 @@ def restore_backup(
         targets.append(
             ("macro", source_macro, macro_target, validate_macro_db)
         )
+
+    paper_target=None
+    if source_paper is not None:
+        paper_target=history_path(simulation_target,market_target)
+        if paper_target.exists() or paper_target.is_symlink():
+            raise DataToolError("기존 가상 성과 이력은 덮어쓰지 않습니다. 새 복원 환경을 선택하세요.")
+        targets.append(("paper_history",source_paper,paper_target,verify_paper_history))
 
     destinations = [target.resolve() for _, _, target, _ in targets]
     if len(set(destinations)) != len(destinations):
@@ -624,6 +648,9 @@ def restore_backup(
                 else None
             ),
             "research": research_result,
+            "paper_history": {"status":"RESTORED" if paper_target is not None else "NOT_SELECTED",
+                              "path":str(paper_target) if paper_target is not None else None,
+                              "record_count":paper_manifest.get("record_count") if paper_target is not None else None},
             "pre_restore_backups": {
                 key: (str(value) if value else None)
                 for key, value in pre_restore.items()
@@ -878,6 +905,8 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="백업에 포함된 macro.db도 복원합니다.",
     )
+    parser.add_argument("--restore-paper-history",action="store_true",
+                        help="가상 성과 이력 복원 (시장·시뮬레이션 복원 동시 지정, 기존 이력 덮어쓰기 금지)")
     parser.add_argument("--research-destination", type=Path,
                         help="새 격리 연구 복원 폴더 (--restore-simulation 필요, 기존 경로 덮어쓰기 금지)")
     return parser
@@ -892,6 +921,7 @@ def main() -> int:
             restore_simulation=args.restore_simulation,
             restore_tracking=args.restore_tracking,
             restore_macro=args.restore_macro,
+            restore_paper_history=args.restore_paper_history,
             research_destination=args.research_destination,
         )
         print("=" * 78)
@@ -908,6 +938,7 @@ def main() -> int:
         print("Tracking Restore   " + ("PASS" if args.restore_tracking else "SKIPPED"))
         print("Macro Restore      " + ("PASS" if args.restore_macro else "SKIPPED"))
         print("P4 Research       " + result["research"]["status"])
+        print("Paper History     " + result["paper_history"]["status"])
         print("")
         for label, path in result["pre_restore_backups"].items():
             if path:

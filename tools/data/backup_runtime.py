@@ -45,6 +45,8 @@ from app.strategy.production_selection_policy import (
 
 from tools.data.event_evidence_runtime import inspect_event_evidence_store
 from tools.data.research_runtime import copy_research_extension
+from tools.data.paper_history_backup import copy_verified
+from app.prospective.paper_history import history_path
 from tools.data.macro_runtime import inspect_macro_store, validate_macro_db
 from tools.data.strategy_selection_runtime import (
     copy_strategy_selection_runtime,
@@ -628,6 +630,18 @@ def create_backup(
             files["simulation.db"] = manifest_file_entry(simulation_copy)
             contents["simulation_db"] = True
 
+        paper_history_extension = {"present":False,"record_count":0,"file":None}
+        if simulation_copy is not None:
+            source_paper_history = history_path(source_simulation,source_market)
+            if source_paper_history.is_file():
+                paper_copy=temp_dir/"paper_history.sqlite3"
+                try:
+                    paper_count=copy_verified(source_paper_history,paper_copy)
+                except (ValueError,OSError,sqlite3.Error) as exc:
+                    raise DataToolError("가상 성과 이력 백업 검증 실패: "+str(exc)) from exc
+                files["paper_history.sqlite3"]=manifest_file_entry(paper_copy)
+                paper_history_extension={"present":True,"record_count":paper_count,"file":"paper_history.sqlite3"}
+
         tracking_summary = None
         tracking_copy: Path | None = None
         if include_tracking and source_tracking.is_file():
@@ -755,6 +769,7 @@ def create_backup(
                 "strategy_governance_v1": strategy_governance_extension,
                 "strategy_selection_v1": strategy_selection_extension,
                 "master_p4_research_v1": research_extension,
+                "paper_history_v1": paper_history_extension,
                 "event_evidence_v1": inspect_event_evidence_store(
                     simulation_copy
                 ),

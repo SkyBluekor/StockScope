@@ -27,6 +27,7 @@ from tools.data.common import (
     validate_holdings_db, validate_market_db, validate_simulation_db, validate_tracking_db,
 )
 from tools.data.macro_runtime import validate_macro_db
+from tools.data.paper_history_backup import verify as verify_paper_history
 from tools.data.strategy_selection_runtime import (
     copy_strategy_selection_runtime, state_file_paths, validate_strategy_selection_runtime,
 )
@@ -35,7 +36,7 @@ VERSION = "MASTER_P5_RESTORE_INTENT_V1"
 VALIDATORS = {
     "holdings": validate_holdings_db, "market": validate_market_db,
     "simulation": validate_simulation_db, "tracking": validate_tracking_db,
-    "macro": validate_macro_db,
+    "macro": validate_macro_db, "paper_history": verify_paper_history,
 }
 
 

@@ -226,6 +226,8 @@ const portfolioLabels:Record<string,string> = {
   MARK_UNAVAILABLE:"보유 평가 기준일 불일치", SOURCE_UNAVAILABLE:"저장 자료 확인 불가",
   INVALID_FIXED_START:"고정 시작일 또는 365일 범위 확인 필요", INVALID_QUERY:"입력 범위 확인 필요", INVALID_SIGNAL:"신호일 또는 가격 근거 불일치",
   EMPTY_CALENDAR:"확정 거래일 없음", DAILY_MARK_UNAVAILABLE:"보유 일별 종가 확인 불가",
+  ACCOUNT_HISTORY_CHANGED:"이전 확정 거래 또는 일별 자산 변경 · 누적 저장 보류",
+  ACCOUNT_DATE_REGRESSION:"마지막 확정 평가일보다 이전 날짜 · 누적 저장 보류",
   CONFIRMED_DATE_CHANGED:"요청 확정일과 평가일 불일치", EVALUATION_INCOMPLETE:"평가 미완료", ARCHIVE_LIMIT:"서버 저장 한도 초과", ARCHIVE_UNAVAILABLE:"서버 이력 저장소 확인 불가",
 };
 export const portfolioLabel=(v?:string)=>v?(portfolioLabels[v]||label(v)):"—";
@@ -319,14 +321,14 @@ function SavedPortfolioReview(){
       <button className="paper-run" type="button" disabled={busy||!valid} onClick={()=>void run()}>{busy?"계산 중…":"가상 포트폴리오 계산"}</button>
       <button className="paper-run" type="button" disabled={busy||!valid} onClick={()=>void run(true)}>계산 후 서버 이력 저장</button>
     </div>
-    <p className="scanner-capture-journal-note">고정 종목당 한도 = 시작 투자금 ÷ 최대 보유 수. 정수 수량, 매수 시 왕복 비용 확보, 동일 종목 중복 보유 금지, 매도대금 T+2 거래일 결제 가정입니다. 같은 날 매도대금이나 중간 분할 청산액은 신규 진입에 사용하지 않습니다. {fixed?"시작일 고정 재생은 최대 365일·120회차·3,000후보입니다. 시작일 이후 거래와 자산을 이어서 계산하되 과거 체결을 잠근 영속 계좌는 아닙니다.":"한 번에 최대 30회차·1,000개 후보를 확인합니다."}</p>
+    <p className="scanner-capture-journal-note">고정 종목당 한도 = 시작 투자금 ÷ 최대 보유 수. 정수 수량, 매수 시 왕복 비용 확보, 동일 종목 중복 보유 금지, 매도대금 T+2 거래일 결제 가정입니다. 같은 날 매도대금이나 중간 분할 청산액은 신규 진입에 사용하지 않습니다. {fixed?"시작일 고정 재생은 최대 365일·120회차·3,000후보입니다. 시작일 이후 거래와 자산을 이어서 재계산합니다. 서버에 저장한 고정 시작 계좌의 이전 확정 거래 또는 일별 자산이 바뀌면 새 저장을 보류합니다. 과거 거래를 직접 이어 실행하는 증분 계좌는 아닙니다.":"한 번에 최대 30회차·1,000개 후보를 확인합니다."}</p>
     <PaperPortfolioHistory disabled={busy} refreshKey={snapshot?.serverArchive?.id??""} onRestore={saved=>{
       setCapital(String(saved.inputs.initial_capital_won));setSlots(saved.inputs.position_limit);setWindowDays(saved.inputs.window_days);
       setDays(saved.inputs.holding_days);setCost(String(saved.inputs.round_trip_cost_pct));setReference(saved.inputs.reference_date??"");
       setFixed(Boolean(saved.inputs.fixed_start));setFixedStart(saved.inputs.fixed_start??"");setShown(100);
       setSnapshot(saved);setReport(saved.report);setError("");
     }}/>
-    {snapshot?.serverArchive&&<p role="status">{["SAVED","EXISTS"].includes(snapshot.serverArchive.status)?"서버 이력 "+(snapshot.serverArchive.status==="EXISTS"?"중복 결과 확인":"저장 완료"):"서버 이력 저장 보류 · "+(snapshot.serverArchive.reason??snapshot.serverArchive.status)}</p>}
+    {snapshot?.serverArchive&&<p role="status">{["SAVED","EXISTS"].includes(snapshot.serverArchive.status)?"서버 이력 "+(snapshot.serverArchive.status==="EXISTS"?"중복 결과 확인":"저장 완료"):"서버 이력 저장 보류 · "+portfolioLabel(snapshot.serverArchive.reason??snapshot.serverArchive.status)}</p>}
     {busy&&<p role="status">저장 추천 전체와 확정 거래일을 확인하고 있습니다.</p>}
     {error&&<p role="alert" className="scanner-capture-journal-error">{error}</p>}
     {report&&report.status!=="READY"&&<div role="status" className="scanner-capture-journal-warning"><strong>성과 계산 보류 · {portfolioLabel(report.reason||report.status)}</strong>{report.detail&&<p>{report.detail}</p>}<p>불완전한 자료를 정상 수익이나 현금으로 처리하지 않습니다. 필요한 확정 시세를 확보하거나 조회 기간을 조정해 다시 계산하세요.</p></div>}

@@ -6,7 +6,7 @@ initialize a file. Writes touch only the dedicated archive, not source DBs.
 from __future__ import annotations
 
 from contextlib import closing
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 import hashlib
 import json
 import math
@@ -25,6 +25,21 @@ SCHEMA="""CREATE TABLE IF NOT EXISTS paper_history (
     cutoff TEXT NOT NULL, reference_date TEXT NOT NULL, initial_capital_won INTEGER NOT NULL,
     window_days INTEGER NOT NULL, net_pnl_won REAL NOT NULL, net_return_pct REAL NOT NULL
 )"""
+
+
+CHECKPOINT_SCHEMA="""CREATE TABLE IF NOT EXISTS paper_account_checkpoint (
+    account_key TEXT NOT NULL, cutoff TEXT NOT NULL, snapshot_id TEXT NOT NULL UNIQUE,
+    previous_snapshot_id TEXT, PRIMARY KEY(account_key,cutoff)
+)"""
+
+
+def account_key(inputs):
+    if not inputs.get("fixed_start"):
+        return None
+    # The rolling-window selector and requested evaluation day do not define
+    # the fixed-start account. All economically relevant parameters do.
+    return _hash(_encode({k:inputs[k] for k in ("fixed_start","initial_capital_won",
+        "position_limit","holding_days","round_trip_cost_pct")}))
 
 
 def history_path(simulation_db, market_db):
@@ -65,7 +80,6 @@ def _validate(inputs,report):
     if a.get("fixed_start")!=inputs.get("fixed_start"):
         raise ValueError("fixed start mismatch")
     if inputs.get("fixed_start"):
-        from datetime import date
         span=(date.fromisoformat(a["reference_date"])-date.fromisoformat(inputs["fixed_start"])).days+1
         if not 1<=span<=365 or a.get("span_days")!=span or a.get("account_basis")!="FIXED_START_REPLAY_NOT_IMMUTABLE_LEDGER":
             raise ValueError("fixed period mismatch")
@@ -83,6 +97,106 @@ def _validate(inputs,report):
     if any(not re.fullmatch("[0-9a-f]{64}",evidence[k]) for k in ("capture_replay_hash","session_dates_hash")):
         raise ValueError("missing evidence")
     return a,s
+
+
+def _decode_row(row):
+    raw=row["payload"]
+    if not isinstance(raw,str) or len(raw.encode("utf-8"))!=row["payload_bytes"] or row["payload_bytes"]>MAX_PAYLOAD or _hash(raw)!=row["id"]:
+        raise ValueError("archive payload integrity")
+    body=json.loads(raw)
+    a,s=_validate(body["inputs"],body["report"])
+    if any(row[k]!=a[k] for k in ("cutoff","reference_date","initial_capital_won","window_days")) or any(row[k]!=s[k] for k in ("net_pnl_won","net_return_pct")):
+        raise ValueError("archive metadata integrity")
+    return body
+
+
+def _trade_map(report,cutoff):
+    result={}
+    for trade in report["trades"]:
+        signal=date.fromisoformat(trade["signal_date"]).isoformat()
+        if signal>cutoff:
+            continue
+        key=(trade["capture_id"],trade["sample_index"])
+        if key in result:
+            raise ValueError("duplicate trade identity")
+        result[key]=trade
+    return result
+
+
+def checkpoint_conflict(previous,current):
+    """Compare past confirmed outcomes, not a new strategy or execution proof.
+
+    The underlying replay still runs from inception. Preserve the historical
+    prefix and fail closed on a revision instead of silently advancing it.
+    """
+    cutoff=previous["assumptions"]["cutoff"]
+    new_cutoff=current["assumptions"]["cutoff"]
+    if new_cutoff<cutoff:
+        return "ACCOUNT_DATE_REGRESSION"
+    earlier=previous["equity_curve"]
+    later=[p for p in current["equity_curve"] if p["date"]<=cutoff]
+    if earlier!=later:
+        return "ACCOUNT_HISTORY_CHANGED"
+    old=_trade_map(previous,cutoff)
+    new=_trade_map(current,cutoff)
+    if old.keys()!=new.keys():
+        return "ACCOUNT_HISTORY_CHANGED"
+    fields=("capture_id","sample_index","market","ticker","name","strategy","signal_date")
+    entry_fields=("entry_date","entry_price","shares","principal_won","cost_won")
+    for ident,before in old.items():
+        after=new[ident]
+        if any(before.get(k)!=after.get(k) for k in fields):
+            return "ACCOUNT_HISTORY_CHANGED"
+        state=before["state"]
+        if state=="PENDING_NEXT_SESSION" and before["signal_date"]==cutoff and new_cutoff>cutoff:
+            # A signal at the last confirmed close had no entry session yet.
+            if after.get("entry_date") is not None and after["entry_date"]<=cutoff:
+                return "ACCOUNT_HISTORY_CHANGED"
+            continue
+        if state=="OPEN":
+            if after["state"] not in {"OPEN","CLOSED"} or any(before.get(k)!=after.get(k) for k in entry_fields):
+                return "ACCOUNT_HISTORY_CHANGED"
+            if after["state"]=="CLOSED" and (not after.get("exit_date") or after["exit_date"]<=cutoff):
+                return "ACCOUNT_HISTORY_CHANGED"
+            if new_cutoff==cutoff and before!=after:
+                return "ACCOUNT_HISTORY_CHANGED"
+        elif state=="CLOSED":
+            # Previously unsettled proceeds may acquire their T+2 date once
+            # the necessary later confirmed sessions become available.
+            b={k:v for k,v in before.items() if k!="settlement_date"}
+            a={k:v for k,v in after.items() if k!="settlement_date"}
+            if b!=a or (before.get("settlement_date") is not None and before["settlement_date"]!=after.get("settlement_date")):
+                return "ACCOUNT_HISTORY_CHANGED"
+            if before.get("settlement_date") is None and after.get("settlement_date") is not None:
+                sessions=[p["date"] for p in current["equity_curve"]]
+                due=sessions.index(after["exit_date"])+2
+                if due>=len(sessions) or after["settlement_date"]!=sessions[due] or after["settlement_date"]<=cutoff:
+                    return "ACCOUNT_HISTORY_CHANGED"
+        elif before!=after:
+            return "ACCOUNT_HISTORY_CHANGED"
+    return None
+
+
+def verify_checkpoint_chain(conn):
+    present=conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='paper_account_checkpoint'").fetchone()
+    if not present:
+        return 0
+    prior={}
+    rows=conn.execute("SELECT * FROM paper_account_checkpoint ORDER BY account_key,cutoff LIMIT ?",(MAX_RECORDS+1,)).fetchall()
+    if len(rows)>MAX_RECORDS:
+        raise ValueError("checkpoint limit")
+    for link in rows:
+        row=conn.execute("SELECT * FROM paper_history WHERE id=?",(link["snapshot_id"],)).fetchone()
+        if row is None:raise ValueError("checkpoint snapshot missing")
+        body=_decode_row(row)
+        key=account_key(body["inputs"])
+        prev=prior.get(key)
+        if key!=link["account_key"] or link["cutoff"]!=row["cutoff"] or link["previous_snapshot_id"]!=(prev[0] if prev else None):
+            raise ValueError("checkpoint chain identity")
+        if prev and checkpoint_conflict(prev[1],body["report"]):
+            raise ValueError("checkpoint history changed")
+        prior[key]=(row["id"],body["report"])
+    return len(rows)
 
 
 class PaperHistory:
@@ -109,11 +223,30 @@ class PaperHistory:
                 conn.row_factory=sqlite3.Row
                 conn.execute("BEGIN IMMEDIATE")
                 conn.execute(SCHEMA)
+                key=account_key(inputs)
+                head=None
+                if key is not None:
+                    conn.execute(CHECKPOINT_SCHEMA)
+                    head=conn.execute("SELECT * FROM paper_account_checkpoint WHERE account_key=? ORDER BY cutoff DESC LIMIT 1",(key,)).fetchone()
+                    if head:
+                        prior=conn.execute("SELECT * FROM paper_history WHERE id=?",(head["snapshot_id"],)).fetchone()
+                        if prior is None:
+                            return {"status":"NOT_SAVED","reason":"ARCHIVE_INTEGRITY"}
+                        previous=_decode_row(prior)
+                        if account_key(previous["inputs"])!=key or prior["cutoff"]!=head["cutoff"]:
+                            return {"status":"NOT_SAVED","reason":"ARCHIVE_INTEGRITY"}
+                        conflict=checkpoint_conflict(previous["report"],report)
+                        if conflict:
+                            return {"status":"NOT_SAVED","reason":conflict,"previous_id":head["snapshot_id"]}
                 old=conn.execute("SELECT sequence,payload FROM paper_history WHERE id=?",(ident,)).fetchone()
                 if old:
                     if old["payload"]!=raw:
                         return {"status":"NOT_SAVED","reason":"ARCHIVE_INTEGRITY"}
-                    return {"status":"EXISTS","id":ident,"sequence":old["sequence"]}
+                    if key is not None and (head is None or a["cutoff"]>head["cutoff"]):
+                        conn.execute("INSERT INTO paper_account_checkpoint VALUES (?,?,?,?)",
+                                     (key,a["cutoff"],ident,head["snapshot_id"] if head else None))
+                        conn.commit()
+                    return {"status":"EXISTS","id":ident,"sequence":old["sequence"],"account_checkpoint":key is not None}
                 count,total=conn.execute("SELECT COUNT(*),COALESCE(SUM(payload_bytes),0) FROM paper_history").fetchone()
                 if count>=MAX_RECORDS or total+size>MAX_BYTES:
                     return {"status":"NOT_SAVED","reason":"ARCHIVE_LIMIT"}
@@ -121,8 +254,11 @@ class PaperHistory:
                 cur=conn.execute("INSERT INTO paper_history(id,created_at,payload,payload_bytes,cutoff,reference_date,initial_capital_won,window_days,net_pnl_won,net_return_pct) VALUES (?,?,?,?,?,?,?,?,?,?)",
                     (ident,stamp,raw,size,a["cutoff"],a["reference_date"],a["initial_capital_won"],a["window_days"],s["net_pnl_won"],s["net_return_pct"]))
                 seq=cur.lastrowid
+                if key is not None and (head is None or a["cutoff"]>head["cutoff"]):
+                    conn.execute("INSERT INTO paper_account_checkpoint VALUES (?,?,?,?)",
+                                 (key,a["cutoff"],ident,head["snapshot_id"] if head else None))
                 conn.commit()
-                return {"status":"SAVED","id":ident,"sequence":seq}
+                return {"status":"SAVED","id":ident,"sequence":seq,"account_checkpoint":key is not None}
         except (sqlite3.Error,OSError,ValueError,TypeError,KeyError,OverflowError):
             return {"status":"NOT_SAVED","reason":"ARCHIVE_UNAVAILABLE"}
 
@@ -150,12 +286,9 @@ class PaperHistory:
             with closing(self._read()) as conn:
                 row=conn.execute("SELECT * FROM paper_history WHERE id=?",(ident,)).fetchone()
                 if row is None:return _body("NOT_FOUND")
-                raw=row["payload"]
-                if not isinstance(raw,str) or len(raw.encode("utf-8"))!=row["payload_bytes"] or row["payload_bytes"]>MAX_PAYLOAD or _hash(raw)!=ident:
-                    return _body("ARCHIVE_INTEGRITY")
-                body=json.loads(raw)
-                a,s=_validate(body["inputs"],body["report"])
-                if any(row[k]!=a[k] for k in ("cutoff","reference_date","initial_capital_won","window_days")) or any(row[k]!=s[k] for k in ("net_pnl_won","net_return_pct")):
+                try:
+                    body=_decode_row(row)
+                except (ValueError,TypeError,KeyError,OverflowError):
                     return _body("ARCHIVE_INTEGRITY")
                 item={k:row[k] for k in row.keys() if k not in {"payload","payload_bytes"}}
                 return _body("READY",item={**item,**body})

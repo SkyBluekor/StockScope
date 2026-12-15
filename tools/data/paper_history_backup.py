@@ -11,7 +11,7 @@ ROOT=Path(__file__).resolve().parents[2]
 for folder in (ROOT,ROOT/"backend"):
     if str(folder) not in sys.path:sys.path.insert(0,str(folder))
 
-from app.prospective.paper_history import PaperHistory, history_path, MAX_RECORDS
+from app.prospective.paper_history import PaperHistory, history_path, MAX_RECORDS, verify_checkpoint_chain
 
 
 def verify(path):
@@ -20,6 +20,7 @@ def verify(path):
         if conn.execute("PRAGMA integrity_check").fetchone()[0]!="ok":
             raise ValueError("archive integrity check failed")
         ids=[r[0] for r in conn.execute("SELECT id FROM paper_history ORDER BY sequence LIMIT ?",(MAX_RECORDS+1,))]
+        verify_checkpoint_chain(conn)
     if len(ids)>MAX_RECORDS or any(store.get(i)["status"]!="READY" for i in ids):
         raise ValueError("archive payload verification failed")
     return len(ids)

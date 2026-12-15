@@ -57,3 +57,51 @@ def test_reject_incomplete_or_unreconciled(tmp_path):
     report["summary"]["final_equity_won"]=2000
     assert store.save(inputs,report)["status"]=="NOT_SAVED"
     assert not store.path.exists()
+
+
+def fixed_fixture():
+    inputs,report=fixture()
+    inputs["fixed_start"]="2026-09-14"
+    report["assumptions"].update(fixed_start="2026-09-14",span_days=2,account_basis="FIXED_START_REPLAY_NOT_IMMUTABLE_LEDGER")
+    return inputs,report
+
+
+def test_fixed_checkpoint_protects_past_and_allows_new_day(tmp_path):
+    from copy import deepcopy
+    from contextlib import closing
+    from app.prospective.paper_history import verify_checkpoint_chain
+    store=PaperHistory(tmp_path/"history.sqlite3")
+    inputs,report=fixed_fixture()
+    first=store.save(inputs,report)
+    assert first["status"]=="SAVED"
+    assert first["account_checkpoint"]
+    later=deepcopy(report)
+    later["assumptions"].update(reference_date="2026-09-16",cutoff="2026-09-15",span_days=3)
+    later["equity_curve"].append({"date":"2026-09-15","equity_won":1000})
+    assert store.save(inputs,later)["status"]=="SAVED"
+    changed=deepcopy(later)
+    changed["equity_curve"][0]["equity_won"]=999
+    assert store.save(inputs,changed)["reason"]=="ACCOUNT_HISTORY_CHANGED"
+    assert store.save(inputs,report)["reason"]=="ACCOUNT_DATE_REGRESSION"
+    assert len(store.list()["items"])==2
+    with closing(store._read()) as conn:
+        assert verify_checkpoint_chain(conn)==2
+
+
+def test_checkpoint_open_to_closed_and_late_new_signal():
+    from copy import deepcopy
+    from app.prospective.paper_history import checkpoint_conflict
+    _,before=fixed_fixture()
+    trade={"capture_id":"a","sample_index":0,"market":"KOSPI","ticker":"005930","signal_date":"2026-09-13",
+           "state":"OPEN","entry_date":"2026-09-14","entry_price":100,"shares":5,"principal_won":500,"cost_won":1.5,"net_pnl_won":-1.5}
+    before["trades"]=[trade]
+    after=deepcopy(before)
+    after["assumptions"]["cutoff"]="2026-09-15"
+    after["equity_curve"].append({"date":"2026-09-15","equity_won":1010})
+    after["trades"][0].update(state="CLOSED",exit_date="2026-09-15",net_pnl_won=10)
+    assert checkpoint_conflict(before,after) is None
+    after["trades"][0]["shares"]=4
+    assert checkpoint_conflict(before,after)=="ACCOUNT_HISTORY_CHANGED"
+    after["trades"][0]["shares"]=5
+    after["trades"].append({**trade,"capture_id":"late"})
+    assert checkpoint_conflict(before,after)=="ACCOUNT_HISTORY_CHANGED"
