@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { readPortfolioSnapshot, writePortfolioSnapshot, markPortfolioSnapshotStale, type PortfolioSnapshot } from "../services/portfolioSnapshot";
 import { listSavedCaptureJournal, type SavedCaptureJournalItem } from "../services/api";
 import CaptureObservationJournal from "./CaptureObservationJournal";
 import SavedLossReview from "./SavedLossReview";
@@ -176,10 +177,18 @@ export type PortfolioReport = {
 };
 export type PortfolioInputs = {initial_capital_won:number;position_limit:number;window_days:number;holding_days:number;round_trip_cost_pct:number;reference_date?:string};
 export const defaultPortfolioInputs:PortfolioInputs = {initial_capital_won:10000000,position_limit:5,window_days:30,holding_days:20,round_trip_cost_pct:.3};
-let lastPortfolio: {report:PortfolioReport;inputs:PortfolioInputs;computedAt:string} | null = null;
+let lastPortfolio: PortfolioSnapshot | null | undefined;
 let lastPortfolioAttempt=0;
-export function readLastPortfolio(){return lastPortfolio;}
-export function invalidateLastPortfolio(){lastPortfolio=null;lastPortfolioAttempt++;}
+export function readLastPortfolio(){
+  if(lastPortfolio===undefined)lastPortfolio=readPortfolioSnapshot();
+  return lastPortfolio;
+}
+export function invalidateLastPortfolio(){
+  lastPortfolioAttempt++;
+  markPortfolioSnapshotStale();
+  const previous=readLastPortfolio();
+  lastPortfolio=previous?{...previous,stale:true}:null;
+}
 export async function calculateSavedPortfolio(inputs:PortfolioInputs,signal?:AbortSignal):Promise<PortfolioReport>{
   const attempt=++lastPortfolioAttempt;
   const q=new URLSearchParams(Object.entries(inputs).filter(([,v])=>v!=null&&v!=="").map(([k,v])=>[k,String(v)]));
@@ -192,7 +201,12 @@ export async function calculateSavedPortfolio(inputs:PortfolioInputs,signal?:Abo
     ||next.assumptions.window_days!==inputs.window_days||next.assumptions.holding_days!==inputs.holding_days
     ||next.assumptions.round_trip_cost_pct!==inputs.round_trip_cost_pct||(inputs.reference_date&&next.assumptions.reference_date!==inputs.reference_date)
     ||![next.summary.final_equity_won,next.summary.net_pnl_won,next.summary.net_return_pct,next.summary.realized_net_pnl_won,next.summary.open_net_pnl_won].every(Number.isFinite)))throw Error("계산 조건 또는 성과 근거 불일치");
-  if(attempt===lastPortfolioAttempt&&!signal?.aborted)lastPortfolio={report:next,inputs:{...inputs},computedAt:new Date().toISOString()};
+  if(attempt===lastPortfolioAttempt&&!signal?.aborted){
+    const snapshot:PortfolioSnapshot={report:next,inputs:{...inputs},computedAt:new Date().toISOString(),stale:false,persisted:false};
+    if(next.status==="READY")snapshot.persisted=writePortfolioSnapshot(snapshot);
+    else markPortfolioSnapshotStale();
+    lastPortfolio=snapshot;
+  }
   return next;
 }
 const portfolioLabels:Record<string,string> = {
@@ -264,6 +278,7 @@ function SavedPortfolioReview(){
   const [reference,setReference]=useState(initial?.inputs.reference_date??"");
   const [busy,setBusy]=useState(false);
   const [report,setReport]=useState<PortfolioReport|null>(initial?.report??null);
+  const [snapshot,setSnapshot]=useState<PortfolioSnapshot|null>(initial);
   const [error,setError]=useState("");
   const [filter,setFilter]=useState("ALL");
   const amount=Number(capital),fee=Number(cost);
@@ -273,7 +288,7 @@ function SavedPortfolioReview(){
     setBusy(true);setError("");setReport(null);
     try{
       const next=await calculateSavedPortfolio({initial_capital_won:amount,position_limit:slots,window_days:windowDays,holding_days:days,round_trip_cost_pct:fee,...(reference?{reference_date:reference}:{})});
-      setReport(next);
+      setReport(next);setSnapshot(readLastPortfolio());
     }catch(e){setError(e instanceof Error?e.message:"가상 포트폴리오 계산 실패");}
     finally{setBusy(false);}
   }
@@ -297,6 +312,7 @@ function SavedPortfolioReview(){
     {report&&report.status!=="READY"&&<div role="status" className="scanner-capture-journal-warning"><strong>성과 계산 보류 · {portfolioLabel(report.reason||report.status)}</strong>{report.detail&&<p>{report.detail}</p>}<p>불완전한 자료를 정상 수익이나 현금으로 처리하지 않습니다. 필요한 확정 시세를 확보하거나 조회 기간을 조정해 다시 계산하세요.</p></div>}
     {report?.status==="READY"&&a&&s&&<>
       {dirty&&<p className="scanner-capture-journal-warning">이전 계산 조건입니다. 다시 계산하세요.</p>}
+      {snapshot&&<p className="scanner-capture-journal-note">{snapshot.stale?"이전 저장 결과 · 재평가 필요":snapshot.persisted?"마지막 계산 결과 로컬 저장됨":"로컬 저장 불가 · 이번 세션에서만 확인"} · 계산 {new Date(snapshot.computedAt).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"})}. 저장 결과는 현재 시세와 동일하다는 보장이 없습니다.</p>}
       <p className="scanner-capture-journal-meta">기준 {a.reference_date} · 확정 평가일 {a.cutoff} · {report.coverage?.capture_count}회차 · {report.coverage?.session_count}거래일 · 종목당 한도 {money(a.slot_budget_won)}</p>
       <div className="paper-kpis">
         <div><small>가상 최종 자산</small><strong>{money(s.final_equity_won)}</strong><small>초기 {money(a.initial_capital_won)}</small></div>

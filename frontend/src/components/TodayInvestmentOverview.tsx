@@ -4,6 +4,7 @@ import { listHoldingStocks, type HoldingStock } from "../services/holdingsApi";
 import { HoldingsActionOverview } from "./HoldingsWorkspace";
 import { calculateSavedPortfolio, defaultPortfolioInputs, invalidateLastPortfolio, portfolioLabel, readLastPortfolio } from "./RecommendationPerformanceReview";
 import "./recommendationPerformanceReview.css";
+import { readDailyPortfolioRefresh, setDailyPortfolioRefresh, claimDailyPortfolioRefresh, normalizeConfirmedDate } from "../services/portfolioSnapshot";
 
 type Props={commonDate:string|null;marketLoading:boolean;onOpenPerformance:()=>void;onOpenHoldings:()=>void;
   onOpenHolding:(target:{market:"KOSPI"|"KOSDAQ";ticker:string;name:string})=>void;onMarketReload:()=>void};
@@ -19,6 +20,7 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
   const [refresh,setRefresh]=useState(0);
   const [details,setDetails]=useState(false);
   const [last,setLast]=useState(readLastPortfolio);
+  const [auto,setAuto]=useState(readDailyPortfolioRefresh);
   const [busy,setBusy]=useState<"market"|"performance"|null>(null);
   const [message,setMessage]=useState("");
   const [error,setError]=useState("");
@@ -45,6 +47,14 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
   const report=last?.report,s=report?.status==="READY"?report.summary:undefined,a=report?.assumptions;
   const mismatch=!!a&&normalize(commonDate)!==normalize(a.cutoff);
   const historical=!!last?.inputs.reference_date;
+  const confirmedDay=normalizeConfirmedDate(commonDate);
+  // Opt-in only. One attempt per newer confirmed date in this browser;
+  // no timers, provider requests, or auto-retry on incomplete data.
+  useEffect(()=>{
+    if(!auto||marketLoading||busy||running.current||!confirmedDay)return;
+    if(last?.report.status==="READY"&&!last.stale&&!historical&&normalizeConfirmedDate(last.report.assumptions?.cutoff)===confirmedDay)return;
+    if(claimDailyPortfolioRefresh(confirmedDay))void recalculate();
+  },[auto,marketLoading,busy,confirmedDay,last,historical]);
   async function recalculate(){
     if(running.current)return;
     running.current=true;setBusy("performance");setMessage("");setError("");
@@ -66,7 +76,7 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
     running.current=true;setBusy("market");setMessage("");setError("");
     // Invalidate even on failed/partial preparation: a provider may have written
     // some confirmed days before the failure. Never keep the old result as current.
-    invalidateLastPortfolio();setLast(null);
+    invalidateLastPortfolio();setLast(readLastPortfolio());
     try{
       const result=await prepareScannerLatestData({market_scope:"ALL",known_data_date:commonDate});
       if(!alive.current)return;
@@ -89,8 +99,14 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
         <button type="button" onClick={onOpenPerformance}>추천 성과 상세</button></article>
       <article><h3>가상 포트폴리오 성과</h3>
         {s&&a?<><p><strong className={tone(s.net_pnl_won)}>{won(s.net_pnl_won,true)} · {pct(s.net_return_pct)}</strong></p><p>청산 {won(s.realized_net_pnl_won,true)} · 보유 평가 {won(s.open_net_pnl_won,true)}</p><p>초기 {won(a.initial_capital_won)} · {a.window_days}일 · 평가일 {a.cutoff}</p><p>마지막 계산 {last?new Date(last.computedAt).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"}):"—"}</p>
-        {(mismatch||historical)&&<p className="scanner-capture-journal-warning">이전 기준일의 가상 결과 · 재평가 필요</p>}</>:<p><strong>{report?"성과 계산 보류 · "+portfolioLabel(report.reason||report.status):"아직 계산한 가상 성과 없음"}</strong></p>}
-        <p className="today-investment-note">현재 앱 세션의 마지막 계산값입니다. 같은 날짜의 자료 정정도 있을 수 있습니다.</p>
+        {(mismatch||historical||last?.stale)&&<p className="scanner-capture-journal-warning">이전 기준일의 가상 결과 · 재평가 필요</p>}</>:<p><strong>{report?"성과 계산 보류 · "+portfolioLabel(report.reason||report.status):"아직 계산한 가상 성과 없음"}</strong></p>}
+        <p className="today-investment-note">{last?.persisted?"브라우저에 저장된 마지막 성공 결과를 복원할 수 있습니다.":"현재 앱 세션의 마지막 계산값입니다."} 같은 날짜의 자료 정정도 있을 수 있습니다.</p>
+        <label className="today-investment-note"><input type="checkbox" checked={auto} disabled={!!busy} onChange={e=>{
+          const enabled=e.currentTarget.checked;
+          if(setDailyPortfolioRefresh(enabled)){setAuto(enabled);setError("");}
+          else setError("브라우저 저장 설정을 변경하지 못했습니다.");
+        }}/> 새 확정 거래일에 자동 평가</label>
+        <p className="today-investment-note">선택 시 대시보드가 열린 동안 새 확정일마다 저장 시세로 최대 1회 자동 계산합니다. 실패 시 수동 재시도하세요. 외부 시세 수집이나 백그라운드 실행은 하지 않습니다.</p>
         <button type="button" disabled={!!busy} onClick={()=>void recalculate()}>{busy==="performance"?"성과 재계산 중…":"저장 시세로 성과 재계산"}</button>
       </article>
     </div>

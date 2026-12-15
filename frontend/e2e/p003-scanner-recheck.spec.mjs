@@ -1901,6 +1901,14 @@ test("saved portfolio shows daily equity and benchmark with read-only refresh",a
   await daily.getByRole("button",{name:"일별 자산 원장 보기"}).click();
   await expect(daily.getByRole("region",{name:"일별 자산 원장"})).toContainText("10,100,000원");
   expect(requests).toBe(1);
+  // Reload the application; last successful snapshot must restore without another replay.
+  await page.reload();
+  await page.getByRole("tab",{name:"추천 성과 검증",exact:true}).click();
+  await page.getByRole("button",{name:"가상 포트폴리오",exact:true}).click();
+  const restored=page.getByRole("region",{name:"공유자본 가상 포트폴리오"});
+  await expect(restored).toContainText("10,100,000원");
+  await expect(restored).toContainText("이전 저장 결과 · 재평가 필요");
+  expect(requests).toBe(1);
   expect(calls.filter(x=>x.method==="POST"&&x.path==="/api/backtest/scanner/jobs")).toHaveLength(0);
   expect(violations).toEqual([]);
   expect(pageErrors).toEqual([]);
@@ -1942,6 +1950,14 @@ test("today investment overview opens saved holdings and recommendation performa
   await today.getByRole("button",{name:"저장 시세로 성과 재계산",exact:true}).click();
   await expect(today).toContainText("확정 거래일 자료 부족");
   expect(replays).toBe(1);
+  await today.getByRole("checkbox",{name:"새 확정 거래일에 자동 평가"}).check();
+  await expect.poll(()=>replays).toBe(2);
+  await expect(today).toContainText("확정 거래일 자료 부족");
+  await page.reload();
+  await expect(today.getByRole("checkbox",{name:"새 확정 거래일에 자동 평가"})).toBeChecked();
+  await expect(today).toContainText("실제 보유 0종목");
+  expect(replays).toBe(2);
+  await today.getByRole("checkbox",{name:"새 확정 거래일에 자동 평가"}).uncheck();
   await today.getByRole("button",{name:"추천 성과 상세",exact:true}).click();
   await expect(page.getByRole("tab",{name:"추천 성과 검증",exact:true})).toHaveAttribute("aria-selected","true");
   expect(calls.filter(x=>x.method==="POST"&&x.path==="/api/backtest/scanner/jobs")).toHaveLength(0);

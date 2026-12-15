@@ -277,7 +277,8 @@ function projectHoldingOverview(stock: HoldingStock, context: HoldingWorkspaceCo
   const performance = context.performance;
   const aggregate = performance?.aggregate;
   const actualKindsValid = positions.every(p => p.account_kind === "MANUAL" || p.account_kind === "BROKER");
-  const completeValuation = actualKindsValid && positions.length > 0
+  const oneAccount = new Set(positions.map(p=>p.account_id)).size===1 && positions.every(p=>!!p.account_id);
+  const completeValuation = actualKindsValid && oneAccount && positions.length > 0
     && context.source_status.performance?.status === "AVAILABLE"
     && performance?.stock_id === stock.stock_id && performance.market === stock.market
     && performance.ticker === stock.ticker && performance.valuation.available
@@ -291,7 +292,7 @@ function projectHoldingOverview(stock: HoldingStock, context: HoldingWorkspaceCo
     && Math.abs(value - cost - pnl) <= Math.max(0.000001, Math.abs(value) * Number.EPSILON * 8);
   const valuationNote = aggregate?.potential_overlap
     ? "수동·증권사 보유 중복 가능성: 합계 제외"
-    : valid ? "저장 확정 종가 기준 · 실잔고 미검증" : "확정 평가 또는 원장 근거 부족";
+    : !oneAccount ? "복수 계좌: 종목 통합 평가 제외" : valid ? "저장 확정 종가 기준 · 실잔고 미검증" : "확정 평가 또는 원장 근거 부족";
   const actions = positions.map(p => {
     const base = { id: p.position_id, account: p.account_name ?? p.account_kind, plan: null as string | null };
     const defer = (reason: string) => ({ ...base, priority: 1, title: "판단 보류", reason });
@@ -379,8 +380,10 @@ export function HoldingsActionOverview({ stocks, refreshKey, onSelect }: {
   const dates = new Set(evaluated.map(row => row.date));
   const distinctStocks = new Set(rows.map(row => row.stock.market + ":" + row.stock.ticker)).size === rows.length;
   const sum = (field: "cost" | "value" | "pnl") => evaluated.reduce((total, row) => total + (row[field] ?? 0), 0);
+  const accountIds = new Set(rows.flatMap(row=>overviewActual(row.stock).map(p=>p.account_id)));
+  const oneAccount = accountIds.size===1 && !accountIds.has("");
   const complete = ready && held.length > 0 && evaluated.length === held.length && dates.size === 1
-    && distinctStocks && [sum("cost"), sum("value"), sum("pnl")].every(n => Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER)
+    && oneAccount && distinctStocks && [sum("cost"), sum("value"), sum("pnl")].every(n => Number.isFinite(n) && Math.abs(n) <= Number.MAX_SAFE_INTEGER)
     && sum("cost") > 0;
   const total = complete ? { cost: sum("cost"), value: sum("value"), pnl: sum("pnl") } : null;
   const fmt = (n: number | null) => n == null ? null : String(n);
@@ -400,7 +403,7 @@ export function HoldingsActionOverview({ stocks, refreshKey, onSelect }: {
       <p role="status" style={{color:"var(--text-secondary)",fontSize:"var(--font-meta)",margin:"10px 0"}}>
         {!ready ? "보유종목의 적용 계획과 확정 평가를 확인하는 중입니다."
           : total ? `확정 평가일 ${[...dates][0]} · ${evaluated.length}/${held.length}종목 · 원장상 평가손익 (실현손익 제외)`
-          : `평가 확인 ${evaluated.length}/${held.length}종목 · 누락, 중복 가능성 또는 평가일 불일치가 있어 전체 합계를 표시하지 않습니다.`}
+          : `평가 확인 ${evaluated.length}/${held.length}종목 · 복수 계좌, 누락, 중복 가능성 또는 평가일 불일치가 있어 전체 합계를 표시하지 않습니다.`}
       </p>
       {ready && <div className="holdings-stock-table-wrap" role="region" aria-label="보유 대응 우선순위 표" tabIndex={0}>
         <table className="holdings-stock-table" style={{minWidth: 680}}>
