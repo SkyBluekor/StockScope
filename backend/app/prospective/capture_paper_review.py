@@ -188,3 +188,104 @@ def review_capture(simulation_db: Path, market_db: Path, *, capture_id: str,
                      performance_conclusion_allowed=False, portfolio_simulated=False)
     except (DecisionReviewContractError, sqlite3.Error, OSError, ValueError, KeyError, TypeError):
         return _base("SOURCE_INTEGRITY_OR_SCHEMA_UNAVAILABLE", **base)
+
+
+
+def review_capture_series(simulation_db: Path, market_db: Path, *,
+                          purchase_budget_won: int = 1_000_000, holding_days: int = 20,
+                          round_trip_cost_pct: float = 0.3, window_days: int = 30,
+                          limit: int = 10, offset: int = 0,
+                          reference_date: date | None = None) -> dict[str, Any]:
+    """Bounded multi-capture replay, with independent signals and explicit coverage.
+
+    Each request is a fresh read-only replay. No shared capital, duplicate-entry
+    suppression, persistence, policy change, or real execution is implied.
+    """
+    base = {"contract": "STOCKSCOPE_CAPTURE_PAPER_SERIES_V1", "rows": [], "captures": [],
+            "portfolio_simulated": False, "performance_conclusion_allowed": False}
+    today = datetime.now(KST).date()
+    cost = _number(round_trip_cost_pct)
+    if (type(limit) is not int or not 1 <= limit <= 10
+            or type(offset) is not int or not 0 <= offset <= 100000
+            or type(window_days) is not int or window_days not in {0, 7, 30, 90, 180, 365}
+            or type(purchase_budget_won) is not int or not 1 <= purchase_budget_won <= 100_000_000
+            or type(holding_days) is not int or holding_days not in {5, 10, 20}
+            or cost is None or not 0 <= cost <= 5
+            or (reference_date is not None and (type(reference_date) is not date or reference_date > today))):
+        return _base("INVALID_QUERY", **base)
+    reference = reference_date or today
+    cutoff = min(reference, today - timedelta(days=1))
+    lower = reference - timedelta(days=window_days - 1) if window_days else None
+    if not Path(market_db).is_file():
+        return _base("MARKET_STORE_MISSING", **base)
+    try:
+        with closing(_conn(simulation_db)) as conn:
+            conn.execute("BEGIN")
+            # Accept both stored ISO and compact market dates. Invalid dates are
+            # counted separately, never silently interpreted as a trading day.
+            source = "FROM prospective_capture_run WHERE status='COMPLETE'"
+            normalized = "replace(actual_data_date,'-','')"
+            valid = f"length({normalized})=8 AND {normalized} NOT GLOB '*[^0-9]*'"
+            invalid = conn.execute(f"SELECT COUNT(*) {source} AND NOT COALESCE(({valid}),0)").fetchone()[0]
+            where = source + f" AND {valid} AND {normalized}<=?"
+            params = [reference.strftime("%Y%m%d")]
+            if lower:
+                where += f" AND {normalized}>=?"
+                params.append(lower.strftime("%Y%m%d"))
+            total = conn.execute("SELECT COUNT(*) " + where, params).fetchone()[0]
+            selected = conn.execute(
+                "SELECT id,actual_data_date,completed_at,market_scope,returned_candidate_count "
+                + where + f" ORDER BY {normalized} DESC,created_at DESC,id DESC LIMIT ? OFFSET ?",
+                (*params, limit, offset),
+            ).fetchall()
+        rows: list[dict[str, Any]] = []
+        captures: list[dict[str, Any]] = []
+        for raw in selected:
+            capture = dict(raw)
+            result = review_capture(simulation_db, market_db, capture_id=capture["id"],
+                                    purchase_budget_won=purchase_budget_won,
+                                    holding_days=holding_days, round_trip_cost_pct=float(cost), as_of=cutoff)
+            status = result["status"]
+            candidates = result.get("rows", [])
+            identity = result.get("capture") or {}
+            if status == "READY":
+                if (identity.get("id") != capture["id"] or identity.get("actual_data_date") != capture["actual_data_date"]
+                        or identity.get("completed_at") != capture["completed_at"]
+                        or identity.get("market_scope") != capture["market_scope"]
+                        or len(candidates) != capture["returned_candidate_count"]
+                        or len({r["sample_index"] for r in candidates}) != len(candidates)):
+                    status = "CAPTURE_CHANGED_DURING_READ"
+                else:
+                    for row in candidates:
+                        timing = row.get("release_timing")
+                        rows.append({**row, "capture_id": capture["id"],
+                                     "capture_date": capture["actual_data_date"],
+                                     "capture_scope": capture["market_scope"],
+                                     "timing_eligible": row["status"] in {"CLOSED", "CENSORED"}
+                                     and timing == "BEFORE_ASSUMED_ENTRY"})
+            captures.append({**capture, "status": status,
+                             "checked_candidate_count": len(candidates) if status == "READY" else None})
+        eligible = [r for r in rows if r["timing_eligible"]]
+        grouped = []
+        for strategy in sorted({str(r.get("strategy") or "UNKNOWN") for r in rows}):
+            group = [r for r in rows if str(r.get("strategy") or "UNKNOWN") == strategy]
+            grouped.append({"strategy": strategy, **_summary(group),
+                            "timing_eligible_summary": _summary([r for r in group if r["timing_eligible"]])})
+        counts = Counter((r.get("market"), r.get("ticker")) for r in rows if r["action"] == "ENTRY_CANDIDATE")
+        return _base("READY", **{**base, "rows": rows, "captures": captures},
+                     assumptions={"purchase_budget_won": purchase_budget_won,
+                                  "max_holding_days": holding_days, "round_trip_cost_pct": float(cost),
+                                  "as_of_upper_bound": cutoff.isoformat(), "reference_date": reference.isoformat(),
+                                  "window_days": window_days, "window_start": lower.isoformat() if lower else None,
+                                  "independent_candidate_budgets": True, "entry_basis": "NEXT_TRADING_DAY_OPEN"},
+                     coverage={"capture_total": total, "page_offset": offset, "page_limit": limit,
+                               "page_capture_count": len(captures),
+                               "ready_capture_count": sum(c["status"] == "READY" for c in captures),
+                               "failed_capture_count": sum(c["status"] != "READY" for c in captures),
+                               "invalid_capture_date_count": invalid,
+                               "next_offset": offset + len(captures) if offset + len(captures) < total else None},
+                     summary=_summary(rows), timing_eligible_summary=_summary(eligible),
+                     repeated_entry_signal_count=sum(n - 1 for n in counts.values() if n > 1),
+                     by_strategy=grouped)
+    except (DecisionReviewContractError, sqlite3.Error, OSError, ValueError, KeyError, TypeError, OverflowError):
+        return _base("SOURCE_INTEGRITY_OR_SCHEMA_UNAVAILABLE", **base)

@@ -15,7 +15,7 @@ from app.prospective.comparison_observation import evaluate_comparison_capture
 from app.prospective.capture_observation_journal import (
     list_journal, capture_journal, virtual_execution_for_sample,
 )
-from app.prospective.capture_paper_review import review_capture
+from app.prospective.capture_paper_review import review_capture, review_capture_series
 from app.prospective.saved_capture_comparison import compare_saved_captures
 from app.prospective.stock_capture_timeline import stock_capture_timeline
 from app.prospective import (
@@ -157,6 +157,24 @@ def get_scanner_capture_paper_review(
     return review_capture(service.catalog.db_path, service.evaluator.market.db_path,
                           capture_id=capture_id, purchase_budget_won=purchase_budget_won,
                           holding_days=holding_days, round_trip_cost_pct=round_trip_cost_pct)
+
+
+@router.get("/paper-review-series")
+def get_scanner_capture_paper_series(
+    purchase_budget_won: int = Query(default=1000000, ge=1, le=100000000),
+    holding_days: int = Query(default=20, ge=5, le=20),
+    round_trip_cost_pct: float = Query(default=0.3, ge=0, le=5),
+    window_days: int = Query(default=30, ge=0, le=365),
+    limit: int = Query(default=10, ge=1, le=10),
+    offset: int = Query(default=0, ge=0, le=100000),
+    reference_date: date | None = Query(default=None),
+):
+    """Read-only bounded page of independent recommendation signals across saved dates."""
+    service = _service()
+    return review_capture_series(service.catalog.db_path, service.evaluator.market.db_path,
+                                 purchase_budget_won=purchase_budget_won, holding_days=holding_days,
+                                 round_trip_cost_pct=round_trip_cost_pct, window_days=window_days,
+                                 limit=limit, offset=offset, reference_date=reference_date)
 
 
 @router.get("/stock-history/{market}/{ticker}")

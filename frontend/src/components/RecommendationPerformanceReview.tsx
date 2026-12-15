@@ -25,6 +25,34 @@ type Review = {
   assumptions?: { purchase_budget_won: number; max_holding_days: number; round_trip_cost_pct: number; as_of_upper_bound: string };
   summary?: Summary; by_strategy?: (Summary & {strategy: string})[];
 };
+type SeriesRow = Row & {capture_id: string; capture_date: string; capture_scope: string; timing_eligible: boolean};
+type Series = {
+  contract: string; status: string; read_only: boolean; portfolio_simulated: boolean;
+  rows: SeriesRow[]; captures: Array<{id: string; actual_data_date: string; status: string}>;
+  assumptions: NonNullable<Review["assumptions"]> & {reference_date: string; window_days: number};
+  coverage: {capture_total: number; page_offset: number; page_limit: number; page_capture_count: number;
+    ready_capture_count: number; failed_capture_count: number; invalid_capture_date_count: number; next_offset: number | null};
+};
+
+function seriesSummary(rows: SeriesRow[]) {
+  const entries = rows.filter(r => r.action === "ENTRY_CANDIDATE");
+  const executed = entries.filter(r => (r.status === "CLOSED" || r.status === "CENSORED")
+    && r.timing_eligible && typeof r.net_pnl_won === "number" && Number.isFinite(r.net_pnl_won));
+  const closed = executed.filter(r => r.status === "CLOSED");
+  const open = executed.filter(r => r.status === "CENSORED");
+  const sum = (rs: SeriesRow[]) => rs.length ? rs.reduce((n,r)=>n+(r.net_pnl_won ?? 0),0) : null;
+  const wins = closed.filter(r=>(r.net_pnl_won ?? 0)>0).length;
+  const counts = new Map<string,number>();
+  entries.forEach(r => {const key=r.market+":"+r.ticker; counts.set(key,(counts.get(key)??0)+1);});
+  return {entries:entries.length, closed:closed.length, open:open.length,
+    realized:sum(closed), marked:sum(open), wins, losses:closed.filter(r=>(r.net_pnl_won ?? 0)<0).length,
+    winRate:closed.length ? wins/closed.length*100 : null,
+    excluded:entries.filter(r=>(r.status==="CLOSED"||r.status==="CENSORED")&&!r.timing_eligible).length,
+    unverified:entries.filter(r=>r.status!=="CLOSED"&&r.status!=="CENSORED"&&r.status!=="NOT_EXECUTED").length,
+    unexecuted:entries.filter(r=>r.status==="NOT_EXECUTED").length,
+    repeated:[...counts.values()].reduce((n,v)=>n+Math.max(0,v-1),0)};
+}
+
 const money = (n?: number | null, signed = false) => n == null ? "—" : (signed && n > 0 ? "+" : "") + n.toLocaleString("ko-KR", {maximumFractionDigits: 0}) + "원";
 const pct = (n?: number | null) => n == null ? "—" : (n > 0 ? "+" : "") + n.toFixed(2) + "%";
 const tone = (n?: number | null) => n == null || n === 0 ? "" : n > 0 ? "paper-positive" : "paper-negative";
@@ -44,7 +72,102 @@ const labels: Record<string,string> = {
 };
 const label = (s?: string) => s ? labels[s] || s.replace(/_/g, " ") : "—";
 
+function RecommendationSeriesReview() {
+  const [windowDays,setWindowDays]=useState(30);
+  const [budget,setBudget]=useState("1000000");
+  const [days,setDays]=useState(20);
+  const [cost,setCost]=useState("0.3");
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState("");
+  const [pages,setPages]=useState<Series[]>([]);
+  const [filter,setFilter]=useState("ALL");
+  const [search,setSearch]=useState("");
+  const amount=Number(budget), fee=Number(cost);
+  const valid=budget.trim()!==""&&cost.trim()!==""&&Number.isInteger(amount)&&amount>=1&&amount<=100000000&&Number.isFinite(fee)&&fee>=0&&fee<=5;
+  const first=pages[0], last=pages[pages.length-1];
+  const dirty=!!first&&(first.assumptions.window_days!==windowDays||first.assumptions.purchase_budget_won!==amount||first.assumptions.max_holding_days!==days||first.assumptions.round_trip_cost_pct!==fee);
+  const rows=pages.flatMap(p=>p.rows);
+  const captures=pages.flatMap(p=>p.captures);
+  const stats=seriesSummary(rows);
+  const failed=captures.filter(c=>c.status!=="READY");
+  const complete=!!first&&last?.coverage.next_offset===null&&captures.length===first.coverage.capture_total&&!failed.length&&first.coverage.invalid_capture_date_count===0;
+  const needle=search.trim().toLowerCase();
+  const visible=rows.filter(r=>(!needle||[r.name,r.ticker,r.strategy,r.capture_date].some(v=>String(v??"").toLowerCase().includes(needle)))
+    &&(filter==="ALL"||filter==="ENTRY"&&r.action==="ENTRY_CANDIDATE"||filter==="LOSS"&&r.status==="CLOSED"&&r.timing_eligible&&(r.net_pnl_won??0)<0||filter==="OPEN"&&r.status==="CENSORED"||filter==="PENDING"&&r.action==="ENTRY_CANDIDATE"&&r.status!=="CLOSED"&&r.status!=="CENSORED"));
+  async function run(more=false){
+    if(!valid||busy||(more&&(!last||dirty||last.coverage.next_offset===null)))return;
+    const offset=more?last.coverage.next_offset??0:0;
+    setBusy(true);setError("");if(!more)setPages([]);
+    try{
+      const params=new URLSearchParams({purchase_budget_won:String(amount),holding_days:String(days),round_trip_cost_pct:String(fee),window_days:String(windowDays),offset:String(offset),limit:"10"});
+      if(more&&first)params.set("reference_date",first.assumptions.reference_date);
+      const response=await fetch("/api/simulation/prospective/paper-review-series?"+params,{cache:"no-store"});
+      if(!response.ok)throw Error("추천 지속 추적 조회 실패");
+      const next:Series=await response.json();
+      if(next.status!=="READY"||next.contract!=="STOCKSCOPE_CAPTURE_PAPER_SERIES_V1"||next.read_only!==true||next.portfolio_simulated!==false||!Array.isArray(next.rows)||!Array.isArray(next.captures)||!next.coverage||!next.assumptions)throw Error("추천 추적 보류: "+next.status);
+      const ids=new Set(next.captures.map(c=>c.id));
+      if(ids.size!==next.captures.length||next.coverage.page_offset!==offset||next.coverage.page_capture_count!==ids.size
+        ||next.rows.some(r=>!ids.has(r.capture_id))||new Set(next.rows.map(r=>r.capture_id+":"+r.sample_index)).size!==next.rows.length
+        ||next.assumptions.purchase_budget_won!==amount||next.assumptions.max_holding_days!==days||next.assumptions.round_trip_cost_pct!==fee||next.assumptions.window_days!==windowDays
+        ||(more&&first&&(next.coverage.capture_total!==first.coverage.capture_total||next.assumptions.reference_date!==first.assumptions.reference_date||next.assumptions.as_of_upper_bound!==first.assumptions.as_of_upper_bound||next.captures.some(c=>captures.some(x=>x.id===c.id)))))throw Error("저장 추천 목록 또는 기준일이 변경되었습니다. 처음부터 다시 계산하세요.");
+      setPages(old=>more?[...old,next]:[next]);
+    }catch(e){setError(e instanceof Error?e.message:"추천 지속 추적 조회 실패");}
+    finally{setBusy(false);}
+  }
+  return <section className="scanner-capture-journal paper-review" aria-label="추천 지속 추적">
+    <header className="scanner-capture-journal-head"><div><strong>추천 지속 추적</strong><p>과거 추천을 날짜와 관계없이 다시 평가합니다. 추천 목록에서 사라진 종목도 저장 기록을 기준으로 추적합니다.</p></div></header>
+    <div className="paper-controls">
+      <label>조회 기간<select value={windowDays} disabled={busy} onChange={e=>setWindowDays(Number(e.target.value))}>{[[7,"1주"],[30,"1개월"],[90,"3개월"],[180,"6개월"],[365,"1년"],[0,"전체"]].map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
+      <label>종목당 가상 원금<input type="number" min="1" max="100000000" value={budget} disabled={busy} onChange={e=>setBudget(e.target.value)}/></label>
+      <label>보유기간<select value={days} disabled={busy} onChange={e=>setDays(Number(e.target.value))}>{[5,10,20].map(n=><option key={n} value={n}>{n}거래일</option>)}</select></label>
+      <label>왕복 비용 (%)<input type="number" min="0" max="5" step=".05" value={cost} disabled={busy} onChange={e=>setCost(e.target.value)}/></label>
+      <button className="paper-run" disabled={!valid||busy} onClick={()=>void run()}>{busy?"계산 중…":"기간 추천 추적 / 다시 계산"}</button>
+      {last&&last.coverage.next_offset!==null&&<button type="button" disabled={busy||dirty||!!error} onClick={()=>void run(true)}>이전 10회차 추가 계산</button>}
+    </div>
+    <p className="scanner-capture-journal-note">추천 회차별 원금 가정입니다. 공유자본·실제 매매·중복 매수 제한을 적용한 포트폴리오가 아닙니다. 다음 거래일 시가 이전에 생성된 것으로 확인된 추천의 가상 결과만 아래 손익 합계에 포함합니다.</p>
+    {busy&&<p role="status">저장 추천과 확정 시세를 대조하는 중입니다. 기존 시세를 읽기만 하며 새 수집을 실행하지 않습니다.</p>}
+    {error&&<p role="alert" className="scanner-capture-journal-error">{error}</p>}
+    {first&&<>
+      {dirty&&<p className="scanner-capture-journal-warning">이전 계산 조건의 결과입니다. 현재 조건으로 다시 계산하세요.</p>}
+      <p className="scanner-capture-journal-meta">추천 기준일 조회 범위: {first.assumptions.window_days||"전체"}{first.assumptions.window_days?"일":""} · 기준 {first.assumptions.reference_date} · 평가 상한 {first.assumptions.as_of_upper_bound} · {money(first.assumptions.purchase_budget_won)} / 신호 · 비용 {first.assumptions.round_trip_cost_pct}%</p>
+      <p role="status"><strong>{captures.length}/{first.coverage.capture_total}회차 조회</strong> · {captures.length-failed.length}회차 계산 · {failed.length}회차 보류{complete?" · 조회 범위 전체 처리":" · 아래는 현재 확인한 회차의 부분 집계"}{first.coverage.invalid_capture_date_count>0?" · 기준일 확인 불가 "+first.coverage.invalid_capture_date_count+"회차":""}</p>
+      <div className="paper-kpis">
+        <div><small>청산 순손익 · {stats.closed}건</small><strong className={tone(stats.realized)}>{money(stats.realized,true)}</strong><small>생성시각 확인된 독립 신호</small></div>
+        <div><small>보유 중 평가손익 · {stats.open}건</small><strong className={tone(stats.marked)}>{money(stats.marked,true)}</strong><small>비용 가정 반영 · 실현 아님</small></div>
+        <div><small>청산 승률</small><strong>{pct(stats.winRate)}</strong><small>이익 {stats.wins} · 손실 {stats.losses}</small></div>
+        <div><small>진입 후보 {stats.entries}건</small><strong>{stats.unverified}건 보류</strong><small>미진입 {stats.unexecuted} · 사후 생성/시점 미확인 {stats.excluded} · 반복 신호 {stats.repeated}</small></div>
+      </div>
+      {failed.length>0&&<details><summary>계산 보류 회차 {failed.length}건</summary>{failed.map(c=><p key={c.id}>{c.actual_data_date} · {label(c.status)}</p>)}</details>}
+      <div className="paper-list-head"><strong>추천별 가상 매매 기록</strong><label>상태 <select value={filter} onChange={e=>setFilter(e.target.value)}>{[["ALL","전체"],["ENTRY","진입 후보"],["OPEN","보유 중"],["LOSS","손실 청산"],["PENDING","미진입/보류"]].map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label><label>검색 <input value={search} onChange={e=>setSearch(e.target.value)} placeholder="종목명, 코드, 전략, 추천일"/></label></div>
+      <div className="scanner-capture-journal-table-wrap" role="region" aria-label="여러 추천일 가상 매매 기록" tabIndex={0}>
+        <table className="paper-table"><thead><tr><th>추천일 / 종목</th><th>당시 전략 / 가상 매수</th><th>추적 상태 / 청산</th><th>순손익</th><th>손절 / 목표</th></tr></thead>
+        <tbody>{visible.map(r=><tr key={r.capture_id+":"+r.sample_index}>
+          <th>{r.name||r.ticker}<small>{r.capture_date} · {r.market} {r.ticker}</small><small>{label(r.action)}</small></th>
+          <td>{label(r.strategy)}{r.shares!=null&&r.shares>0&&<small>{r.entry_date} · {r.shares}주 × {money(r.entry_price)} · 원금 {money(r.principal_won)}</small>}</td>
+          <td>{label(r.status)}<small>{label(r.exit_reason||r.reason)}</small>{r.exit_date&&<small>{r.exit_date} · {money(r.exit_price)}</small>}{r.status==="CENSORED"&&<small>관측 {r.evaluated_through||"미확인"}</small>}</td>
+          <td className={r.timing_eligible?tone(r.net_pnl_won):""}>{money(r.net_pnl_won,true)}<small>{pct(r.net_return_pct)}</small>{(r.status==="CLOSED"||r.status==="CENSORED")&&!r.timing_eligible&&<small>시점 미확인/사후 재생 · 합계 제외</small>}</td>
+          <td><small>손절 {money(r.stop_price)}</small><small>목표 1 {money(r.target1_price)}</small><small>목표 2 {money(r.target2_price)}</small></td>
+        </tr>)}</tbody></table>{!visible.length&&<p>해당 조건의 확인된 추천 기록이 없습니다.</p>}
+      </div>
+      <h3>전략별 추적 성과</h3>
+      <div className="scanner-capture-journal-table-wrap"><table className="paper-table"><thead><tr><th>전략</th><th>진입 후보</th><th>청산 / 보유 중</th><th>청산 순손익</th><th>승률</th></tr></thead><tbody>{[...new Set(rows.map(r=>r.strategy||"UNKNOWN"))].sort().map(strategy=>{const s=seriesSummary(rows.filter(r=>(r.strategy||"UNKNOWN")===strategy));return <tr key={strategy}><th>{label(strategy)}</th><td>{s.entries}</td><td>{s.closed} / {s.open}</td><td className={tone(s.realized)}>{money(s.realized,true)}</td><td>{pct(s.winRate)}</td></tr>;})}</tbody></table></div>
+      <p className="scanner-capture-journal-note">저장된 캡처를 읽어 계산한 결과입니다. 자료가 없거나 청산 조건이 확인되지 않은 거래는 0원 손익으로 처리하지 않습니다. 생성 시각 확인은 독립적인 실제 게시·체결 가능성 검증을 대체하지 않습니다.</p>
+    </>}
+  </section>;
+}
+
 export default function RecommendationPerformanceReview() {
+  const [mode,setMode]=useState<"series"|"single">("series");
+  return <div>
+    <div className="paper-segments" role="group" aria-label="추천 성과 조회 방식" style={{marginBottom:12}}>
+      <button type="button" aria-pressed={mode==="series"} onClick={()=>setMode("series")}>지속 추적</button>
+      <button type="button" aria-pressed={mode==="single"} onClick={()=>setMode("single")}>추천 회차 상세</button>
+    </div>
+    {mode==="series"?<RecommendationSeriesReview/>:<SingleRecommendationPerformanceReview/>}
+  </div>;
+}
+
+function SingleRecommendationPerformanceReview() {
   const [captures, setCaptures] = useState<SavedCaptureJournalItem[]>([]);
   const [selected, setSelected] = useState("");
   const [offset, setOffset] = useState<number | null>(null);
