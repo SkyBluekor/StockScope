@@ -2117,3 +2117,39 @@ def test_restore_completed_clears_interruption_markers(tmp_path):
                    target_strategy_selection_runtime=target / "selection")
     assert not marker_path(a).exists() and not marker_path(b).exists()
     require_no_pending(a, b)
+
+
+def test_paper_history_runtime_roundtrip_explicit_and_no_overwrite(tmp_path):
+    from app.prospective.paper_history import PaperHistory, history_path
+    holdings=_holdings_db(tmp_path/"holdings.db")
+    market=_market_db(tmp_path/"market.db")
+    simulation=_simulation_db(tmp_path/"simulation.db")
+    inputs={"initial_capital_won":1000,"position_limit":1,"holding_days":20,"round_trip_cost_pct":0.3,
+            "window_days":30,"fixed_start":"2026-09-14"}
+    report={"contract":"STOCKSCOPE_SAVED_PORTFOLIO_V1","status":"READY","read_only":True,"performance_conclusion_allowed":False,
+        "assumptions":{**inputs,"reference_date":"2026-09-15","cutoff":"2026-09-14","span_days":2,
+                       "account_basis":"FIXED_START_REPLAY_NOT_IMMUTABLE_LEDGER"},
+        "summary":{"final_equity_won":1000,"net_pnl_won":0,"net_return_pct":0,"available_cash_won":1000,"unsettled_won":0,"open_mark_won":0},
+        "trades":[],"equity_curve":[{"date":"2026-09-14","equity_won":1000}],
+        "source_evidence":{"capture_replay_hash":"a"*64,"session_dates_hash":"b"*64}}
+    archive=PaperHistory(history_path(simulation,market))
+    saved=archive.save(inputs,report)
+    assert saved["status"]=="SAVED"
+    backup=create_backup(destination=tmp_path/"runtime-backup",include_market=True,
+        holdings_db=holdings,simulation_db=simulation,market_db=market,include_tracking=False,include_macro=False)
+    manifest=json.loads((backup/"backup_manifest.json").read_text(encoding="utf-8"))
+    assert manifest["extensions"]["paper_history_v1"]=={"present":True,"record_count":1,"file":"paper_history.sqlite3"}
+    assert manifest["files"]["paper_history.sqlite3"]["sha256"]==sha256_file(backup/"paper_history.sqlite3")
+    dest={"target_holdings":tmp_path/"restored-holdings.db","target_simulation":tmp_path/"restored-simulation.db",
+          "target_market":tmp_path/"restored-market.db"}
+    with pytest.raises(DataToolError):
+        restore_backup(backup,restore_paper_history=True,**dest)
+    assert not dest["target_holdings"].exists()
+    result=restore_backup(backup,restore_paper_history=True,restore_market=True,restore_simulation=True,**dest)
+    target=history_path(dest["target_simulation"],dest["target_market"])
+    assert result["paper_history"]["status"]=="RESTORED"
+    assert PaperHistory(target).get(saved["id"])["item"]["report"]==report
+    previous=sha256_file(target)
+    with pytest.raises(DataToolError):
+        restore_backup(backup,restore_paper_history=True,restore_market=True,restore_simulation=True,**dest)
+    assert sha256_file(target)==previous

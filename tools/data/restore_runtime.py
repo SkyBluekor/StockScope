@@ -140,8 +140,8 @@ def restore_backup(
         if not isinstance(paper_manifest,dict) or paper_manifest.get("present") is not True or paper_manifest.get("file")!="paper_history.sqlite3":
             raise DataToolError("백업에 가상 성과 이력이 없습니다.")
         source_paper=backup_dir/"paper_history.sqlite3"
-        validate_manifest_hash(source_paper,dict(files.get("paper_history.sqlite3") or {}),"paper_history.sqlite3")
         try:
+            validate_manifest_hash(source_paper,dict(files.get("paper_history.sqlite3") or {}),"paper_history.sqlite3")
             if verify_paper_history(source_paper)!=paper_manifest.get("record_count"):
                 raise ValueError("record count mismatch")
         except (OSError,ValueError,sqlite3.Error) as exc:
