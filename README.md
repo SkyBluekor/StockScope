@@ -5,12 +5,12 @@
 > **중요:** StockScope는 실제 매수·매도·정정·취소 주문을 수행하지 않습니다. 증권사 주문 API를 구현하지 않으며, 모든 가격·전략·손절·목표 값은 분석/시뮬레이션 참고용입니다.
 
 
-## 현재 개발 기준 — 2026-12-07
+## 현재 개발 기준 — 2026-12-16
 
 **[StockScope 통합 마스터 기술서](docs/STOCKSCOPE_MASTER_TECHNICAL_SPEC.md)** 한 문서에서 제품 목표, 기술 계약, 실제 구현 상태, 남은 개발, 검증·운영 경계를 확인합니다. 개발 순서는 기술서 §11을 따릅니다. 과거 JEV·R5R·vNext·버전별 명세 및 감사 기록은 상세 근거로 보존하되 이전의 "현재 최우선 작업" 지시는 더 이상 독립 실행 지시가 아닙니다.
 
-- 검증된 개인판 코드: `00671fd25ba579760e26c8adef823faa3b6fb5c9` · [CI 4/4](https://github.com/SkyBluekor/StockScope/actions/runs/47650492351)
-- 통합 PR #170 Draft, main 미병합. UX 개발 검증 완료, 실제 사용자 PC 최종 인수 대기.
+- 투자 관리 통합 인수 후보: `79e4319cf582e48dc08313e30a898dbfb0dfddc9` · [CI 4/4](https://github.com/SkyBluekor/StockScope/actions/runs/49590710862)
+- 통합 PR #170 Draft, main 미병합. 현재 기능 개발 범위를 고정하고 실제 사용자 PC 일괄 인수 대기. 독립 전략 성과·운영 승인 및 무기한 증분 계좌는 미완료.
 - [개발자 진입 안내](AGENTS.md) · [최종 인수 체크리스트](docs/audits/STOCKSCOPE_UX_R07_WINDOWS_ACCEPTANCE.md)
 
 아래 기능/버전별 설명은 구현 참고·변경 이력이며 현재 작업 상태와 우선순위는 마스터 기술서 §11을 기준으로 합니다.
