@@ -56,6 +56,10 @@ export default function useStockDataContract({
         signal: controller.signal,
       });
       if (generation !== generationRef.current || controller.signal.aborted) return null;
+      if (!result?.resources?.eod || !result.resources.analysis_result ||
+          result.request?.ticker !== normalizedCode || result.request.market !== market) {
+        throw new Error("종목 데이터 상태를 확인하지 못했습니다.");
+      }
       setContract(result);
       return result;
     } catch (reason) {

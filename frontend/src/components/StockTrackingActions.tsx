@@ -44,24 +44,26 @@ export default function StockTrackingActions({
 }: Props) {
   const [tracked, setTracked] = useState<HoldingStock | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState<"watch" | "held" | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [heldOpen, setHeldOpen] = useState(false);
-  const [quantity, setQuantity] = useState("1");
-  const [averagePrice, setAveragePrice] = useState(
-    referencePrice && referencePrice > 0 ? Math.round(referencePrice).toLocaleString("ko-KR") : "",
-  );
+  const [quantity, setQuantity] = useState("");
+  const [averagePrice, setAveragePrice] = useState("");
   const [effectiveAt, setEffectiveAt] = useState(localDateTimeValue());
 
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setLoadError(null);
     setMessage(null);
     setError(null);
     void listHoldingStocks()
       .then((rows) => {
         if (!active) return;
+        if (!Array.isArray(rows)) throw new Error("내 종목 목록 응답 형식이 올바르지 않습니다.");
         const match = rows.find(
           (row) => row.market === market && row.ticker.trim().toUpperCase() === code.trim().toUpperCase(),
         ) ?? null;
@@ -70,7 +72,7 @@ export default function StockTrackingActions({
       .catch((reason: unknown) => {
         if (!active) return;
         setTracked(null);
-        setError(reason instanceof Error ? reason.message : "내 종목 상태를 확인하지 못했습니다.");
+        setLoadError(reason instanceof Error ? reason.message : "내 종목 상태를 확인하지 못했습니다.");
       })
       .finally(() => {
         if (active) setLoading(false);
@@ -78,18 +80,19 @@ export default function StockTrackingActions({
     return () => {
       active = false;
     };
-  }, [code, market]);
+  }, [code, market, retry]);
 
   useEffect(() => {
-    setAveragePrice(referencePrice && referencePrice > 0 ? Math.round(referencePrice).toLocaleString("ko-KR") : "");
-    setQuantity("1");
+    setAveragePrice("");
+    setQuantity("");
     setEffectiveAt(localDateTimeValue());
     setHeldOpen(false);
-  }, [code, market, referencePrice]);
+  }, [code, market]);
 
   const heldQuantity = useMemo(() => totalQuantity(tracked), [tracked]);
 
   async function addWatch() {
+    if (loading || loadError || busy) return;
     setBusy("watch");
     setError(null);
     setMessage(null);
@@ -105,6 +108,7 @@ export default function StockTrackingActions({
   }
 
   async function addHeld() {
+    if (loading || loadError || busy) return;
     const parsedQuantity = parseFormattedNumber(quantity);
     const parsedPrice = parseFormattedNumber(averagePrice);
     if (parsedQuantity == null || parsedQuantity <= 0) {
@@ -140,6 +144,7 @@ export default function StockTrackingActions({
 
   const stateLabel = loading
     ? "내 종목 상태 확인 중..."
+    : loadError ? "내 종목 상태 확인 실패"
     : tracked?.is_held && tracked.watch_enabled
       ? `관심 · 보유 중${heldQuantity > 0 ? ` · ${heldQuantity.toLocaleString("ko-KR")}주` : ""}`
       : tracked?.is_held
@@ -157,17 +162,18 @@ export default function StockTrackingActions({
       </div>
 
       <div className="stock-tracking-buttons">
-        {!loading && !tracked?.watch_enabled && (
+        {loadError && !loading && <button type="button" className="stock-tracking-secondary" onClick={() => { setLoading(true); setRetry(n => n + 1); }}>내 종목 상태 다시 확인</button>}
+        {!loading && !loadError && !tracked?.watch_enabled && (
           <button type="button" className="stock-tracking-secondary" onClick={() => void addWatch()} disabled={busy != null}>
             {busy === "watch" ? "추가 중..." : "관심종목에 추가"}
           </button>
         )}
-        {!loading && !tracked?.is_held && (
+        {!loading && !loadError && !tracked?.is_held && (
           <button type="button" className="stock-tracking-primary" onClick={() => setHeldOpen(true)} disabled={busy != null}>
             기존 보유 등록
           </button>
         )}
-        {!loading && tracked && (tracked.watch_enabled || tracked.is_held) && (
+        {!loading && !loadError && tracked && (tracked.watch_enabled || tracked.is_held) && (
           <button
             type="button"
             className="stock-tracking-secondary"
@@ -178,6 +184,7 @@ export default function StockTrackingActions({
         )}
       </div>
 
+      {loadError && !loading && <div className="stock-tracking-message error" role="alert">등록 여부를 확인하지 못했습니다. 미등록으로 판단하지 않습니다. {loadError}</div>}
       {(message || error) && (
         <div className={`stock-tracking-message ${error ? "error" : ""}`} role="status">
           {error ?? message}
@@ -222,15 +229,12 @@ export default function StockTrackingActions({
                   onChange={setAveragePrice}
                   unit="원"
                   mode="price"
-                  seedValue={referencePrice}
-                  baseValue={referencePrice}
-                  baseLabel="확정 종가"
-                  quickPercentages={[-5, -1, 1, 5]}
+                  placeholder="실제 평균단가 입력"
                   ariaLabel="평균단가"
                 />
                 <small>
                   {referencePrice && referencePrice > 0
-                    ? "최근 확정 종가를 기본값으로 사용합니다. 실제 평균단가와 다르면 수정하세요."
+                    ? `최근 확정 종가 ${referencePrice.toLocaleString("ko-KR")}원은 참고값입니다. 실제 평균단가를 직접 입력하세요.`
                     : "실제 보유 평균단가를 입력하세요."}
                 </small>
               </label>
@@ -251,7 +255,7 @@ export default function StockTrackingActions({
 
             <div className="stock-tracking-dialog-actions">
               <button type="button" className="stock-tracking-secondary" onClick={() => setHeldOpen(false)} disabled={busy != null}>취소</button>
-              <button type="button" className="stock-tracking-primary" onClick={() => void addHeld()} disabled={busy != null}>
+              <button type="button" className="stock-tracking-primary" onClick={() => void addHeld()} disabled={busy != null || loading || Boolean(loadError) || !(Number(parseFormattedNumber(quantity)) > 0) || !(Number(parseFormattedNumber(averagePrice)) > 0)}>
                 {busy === "held" ? "등록 중..." : "기존 보유 등록"}
               </button>
             </div>

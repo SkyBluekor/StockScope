@@ -1,5 +1,7 @@
 # StockScope Implementation Baseline vNext
 
+> **2026-12-07 문서 통합 안내:** [통합 마스터 기술서 v3.0](STOCKSCOPE_MASTER_TECHNICAL_SPEC.md)이 유일한 현재 제품 개발·실행 기준입니다. 이 문서의 과거 작업 순서와 상태는 역사적 기록이며, 현행 순서는 통합 기술서 §11을 따릅니다. 아래 상세 설계·동결 계약·검증 증거는 보존합니다. 문서 통합은 권한, 계산, 운영 정책 또는 기존 구현의 변경을 뜻하지 않습니다.
+
 작성일: 2026-09-27 (Asia/Seoul) · 설계 버전: `vNext-2026-09-27`
 
 > 과거 입력 문서(Current State / Recovery Context / Astra handoff)는 현재 checkout의 active 문서가 아니다. 필요한 설계 이유는 `history/StockScope_R4_R5_R5R_설계변경이력.md`와 Git history에서 확인한다.

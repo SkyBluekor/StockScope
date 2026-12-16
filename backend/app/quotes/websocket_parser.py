@@ -19,8 +19,9 @@ WS_TR_ID_TO_VENUE: dict[str, QuoteVenue] = {
     value: key for key, value in VENUE_TO_WS_TR_ID.items()
 }
 
-# KIS official domestic-stock realtime execution columns. H0UNCNT0 currently
-# shares this layout with H0STCNT0/H0NXCNT0 for the fields StockScope uses.
+# Legacy 46-column execution layout. Current KIS official KRX/NXT/integrated
+# examples append MARKET_CLS_CODE (47 columns); the consumed positions are unchanged.
+# https://github.com/koreainvestment/open-trading-api/blob/main/examples_user/domestic_stock/domestic_stock_functions_ws.py
 QUOTE_COLUMNS: tuple[str, ...] = (
     "MKSC_SHRN_ISCD",
     "STCK_CNTG_HOUR",
@@ -69,6 +70,7 @@ QUOTE_COLUMNS: tuple[str, ...] = (
     "MRKT_TRTM_CLS_CODE",
     "VI_STND_PRC",
 )
+CURRENT_QUOTE_COLUMNS = (*QUOTE_COLUMNS, "MARKET_CLS_CODE")
 
 
 class WebSocketQuoteParseError(ValueError):
@@ -157,17 +159,22 @@ def parse_quote_frame(raw: str) -> tuple[ParsedQuoteTick, ...]:
         raise WebSocketQuoteParseError("realtime frame count must be positive")
 
     values = payload.split("^")
-    expected = count * len(QUOTE_COLUMNS)
-    if len(values) != expected:
+    columns = next(
+        (layout for layout in (CURRENT_QUOTE_COLUMNS, QUOTE_COLUMNS)
+         if len(values) == count * len(layout)),
+        None,
+    )
+    if columns is None:
         raise WebSocketQuoteParseError(
-            f"invalid field count: expected {expected}, got {len(values)}"
+            f"invalid field count: expected {count * len(QUOTE_COLUMNS)} or "
+            f"{count * len(CURRENT_QUOTE_COLUMNS)}, got {len(values)}"
         )
 
     ticks: list[ParsedQuoteTick] = []
-    width = len(QUOTE_COLUMNS)
+    width = len(columns)
     for index in range(count):
         row_values = values[index * width : (index + 1) * width]
-        row = dict(zip(QUOTE_COLUMNS, row_values, strict=True))
+        row = dict(zip(columns, row_values, strict=True))
         ticker = row["MKSC_SHRN_ISCD"].strip()
         if len(ticker) != 6 or not ticker.isdigit():
             raise WebSocketQuoteParseError("ticker must be six digits")

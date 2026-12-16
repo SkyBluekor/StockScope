@@ -342,6 +342,7 @@ export type HoldingDecisionRecord = {
   input_fingerprint: string;
   evidence: {
     plan_state?: string;
+    proposal_ready?: boolean;
     proposal_conflict?: string | null;
     latest_analysis_differs_from_active_plan?: boolean;
     new_plan_horizon_activatable?: boolean;
@@ -362,6 +363,51 @@ export type HoldingDecisionRecord = {
     created_at: string;
   }>;
 };
+
+export type HistoricalHoldingDecision = Pick<HoldingDecisionRecord,
+  "decision_id" | "position_id" | "created_at" | "status" | "primary_action"
+  | "source_active_plan_id" | "source_active_plan_version" | "source_analysis_revision_id"
+  | "source_position_quantity" | "source_position_average_price" | "source_position_status"
+  | "valuation_market_date" | "valuation_price" | "decision_policy_version"
+  | "input_fingerprint" | "alternatives" | "limitations">;
+
+export type HoldingDecisionTradeHistory = {
+  contract: "HOLDING_DECISION_TRADE_HISTORY_V1";
+  stock_id: string; market: string; ticker: string;
+  decisions: Array<{
+    decision: HistoricalHoldingDecision; account_name: string;
+    previous_record: HistoricalHoldingDecision | null;
+    comparison_status: string; changed_fields: string[];
+  }>;
+  trades: Array<{
+    event_id: string; position_id: string; account_name: string; event_type: string;
+    effective_at: string | null; created_at: string;
+    quantity_delta: string | null; unit_price: string | null;
+    before_average_price: string | null; before_quantity: string | null; after_quantity: string | null;
+    analysis_revision_id: string | null; gross_realized_pnl: string | null;
+    prior_decision: HistoricalHoldingDecision | null; link_status: string;
+    direct_decision_link_verified: false;
+  }>;
+  peak_references?: Array<{
+    position_id: string; account_name: string; status: string;
+    tracking_start_date: string | null; evaluated_through: string | null;
+    observed_sessions: number; unresolved_sessions: number;
+    peak_close: string | null; peak_date: string | null; peak_return_pct: string | null;
+    current_return_pct: string | null; drawdown_from_peak_pct: string | null;
+    return_decline_percentage_points: string | null; average_price: string | null;
+  }>;
+  decisions_truncated: boolean; trades_truncated: boolean;
+  read_only: true; broker_execution_verified: false;
+};
+
+export function getHoldingDecisionTradeHistory(
+  stockId: string, options: { signal?: AbortSignal } = {},
+): Promise<HoldingDecisionTradeHistory> {
+  return requestJson<HoldingDecisionTradeHistory>(
+    `/api/holdings/stocks/${encodeURIComponent(stockId)}/decision-trade-history`,
+    { signal: options.signal },
+  );
+}
 
 export type HoldingDecisionSupportResponse = {
   stock_id: string;
@@ -701,8 +747,8 @@ function jsonInit(method: string, body?: unknown): RequestInit {
   };
 }
 
-export function listHoldingStocks(): Promise<HoldingStock[]> {
-  return requestJson<HoldingStock[]>("/api/holdings/stocks");
+export function listHoldingStocks(options: { savedOnly?: boolean; signal?: AbortSignal } = {}): Promise<HoldingStock[]> {
+  return requestJson<HoldingStock[]>("/api/holdings/stocks" + (options.savedOnly ? "?saved_only=true" : ""), { signal: options.signal, cache: "no-store" });
 }
 
 export function getHoldingWorkspaceContext(
@@ -923,16 +969,6 @@ export function getLiveHoldingManagementProximity(
   return requestJson<LiveHoldingManagementProximityResponse>(
     `/api/holdings/stocks/${encodeURIComponent(stockId)}/management/live-proximity`,
     { signal: options.signal },
-  );
-}
-
-export function applyHoldingManagementPlan(
-  positionId: string,
-  analysisRevisionId: string,
-): Promise<{ plan: HoldingManagementPlan }> {
-  return requestJson<{ plan: HoldingManagementPlan }>(
-    `/api/holdings/positions/${encodeURIComponent(positionId)}/plans/apply`,
-    jsonInit("POST", { analysis_revision_id: analysisRevisionId, change_reason: null }),
   );
 }
 

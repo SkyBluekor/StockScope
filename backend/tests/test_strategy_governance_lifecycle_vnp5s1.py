@@ -473,3 +473,151 @@ def test_synthetic_evidence_to_activation_run_pin_and_rollback(tmp_path: Path):
             (breakout_version,),
         ).fetchone()
     assert row == ("OPERATING", "UNVERIFIED")
+
+
+def test_master_p4_readiness_cannot_be_used_as_governance_authority(tmp_path: Path, monkeypatch):
+    """Real isolated stores and HTTP routes, not an injected approval flag."""
+    from datetime import date, datetime
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.api.strategy_governance import router
+    from app.simulation.research_manifest import KST, ResearchManifestStore, migrate_research_store
+    from app.simulation.research_readiness import assess_readiness
+    from app.strategy.production_selection_policy import legacy_selection_policy
+
+    simulation = _db(tmp_path)
+    runtime = tmp_path / "isolated_selection"
+    migrate_research_store(simulation)
+    initial = legacy_selection_policy()
+    baseline = {
+        "policy_id": initial["policy_id"], "policy_hash": initial["policy_hash"],
+        "policy_hash_valid": True,
+        "scanner_baseline": {"baseline_id": BASELINE["scanner_baseline_id"],
+                             "production_fingerprint": BASELINE["production_fingerprint"],
+                             "production_policy_fingerprint": BASELINE["production_policy_fingerprint"]},
+        "operating_strategies": initial["operating_strategies"],
+    }
+    candidate = [r["strategy_key"] for r in initial["operating_strategies"]
+                 if r["strategy_key"] != "breakout"]
+    request = {
+        "request_id": "p4-readiness-no-authority", "hypothesis": "synthetic remove breakout",
+        "expected_policy_hash": initial["policy_hash"], "candidate_keys": candidate,
+        "source_run_id": None, "development_start": "2026-01-01", "development_end": "2026-10-01",
+        "holdout_start": "2026-10-03", "holdout_end": "2026-11-30",
+        "minimum_delta_pp": 0.5, "maximum_drawdown_pct": 10,
+        "minimum_signal_days": 30, "walk_forward_folds": 3,
+    }
+    manifest = ResearchManifestStore(simulation).create(
+        request, baseline_reader=lambda: baseline, source_reader=lambda _: None,
+        now=datetime(2026, 10, 2, 7, tzinfo=KST))
+    readiness = assess_readiness(manifest, as_of=date(2026, 10, 2))
+    assert readiness["decision"] == "INSUFFICIENT_VERIFIED_EVIDENCE"
+
+    monkeypatch.setenv("STOCKSCOPE_SIM_DB", str(simulation))
+    monkeypatch.setenv("STOCKSCOPE_STRATEGY_SELECTION_RUNTIME_DIR", str(runtime))
+    app = FastAPI()
+    app.include_router(router, prefix="/api")
+    url = "/api/simulation/strategy-governance"
+    version = _strategy_version(simulation, "breakout")
+    before = simulation.read_bytes()
+    with TestClient(app) as client:
+        for source in ("MASTER_P4_RESEARCH_READINESS_V1", "MASTER_P4_FORWARD_SHADOW_REPORT_V1",
+                       "MASTER_P4_FORWARD_SHADOW_PORTFOLIO_V1"):
+            result = client.post(url + "/evidence", json={
+                "source_kind": source, "source_report_id": readiness["report_hash"],
+                "strategy_version_id": version})
+            assert result.status_code == 409
+            assert result.json()["detail"]["code"] == "STRATEGY_EVIDENCE_SOURCE_NOT_ENABLED"
+
+        result = client.post(url + "/proposals/" + manifest["id"] + "/approve",
+                             json={"approved_by": "TEST", "production_change_allowed": True})
+        assert result.status_code == 422
+        result = client.post(url + "/proposals/" + manifest["id"] + "/approve",
+                             json={"approved_by": "TEST"})
+        assert result.status_code == 409
+        assert result.json()["detail"]["code"] == "Q7_APPROVAL_PROTOCOL_UNAPPROVED"
+        result = client.post(url + "/production-policy/activate",
+                             json={"approval_artifact_id": readiness["report_hash"],
+                                   "expected_active_policy_id": None})
+        assert result.status_code == 404
+        assert result.json()["detail"]["code"] == "APPROVAL_ARTIFACT_NOT_AVAILABLE"
+    assert simulation.read_bytes() == before
+    assert not runtime.exists()
+    assert ResearchManifestStore(simulation).get(manifest["id"]) == manifest
+
+
+def test_master_p4_isolated_transition_preserves_past_evidence_after_failure_and_rollback(tmp_path: Path, monkeypatch):
+    """Reuse the actual evidence/proposal/approval pipeline and freeze prior rows."""
+    import app.strategy.production_selection_policy as policy_module
+    from app.simulation.selection_policy_pin import serialize_selection_policy_pin, restore_selection_policy_pin
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from app.api.strategy_governance import router
+
+    simulation = _db(tmp_path)
+    runtime = tmp_path / "isolated_selection"
+    version = _strategy_version(simulation, "breakout")
+    report_id = _seed_report(simulation, strategy="breakout")
+    evidence = StrategyEvidenceService(simulation, clock=lambda: NOW)
+    artifact = evidence.create_from_prospective(strategy_version_id=version, report_id=report_id)
+    change = StrategyChangeService(simulation, evidence_service=evidence, baseline_provider=lambda: dict(BASELINE),
+                                   clock=lambda: NOW, allow_test_protocol=True)
+    protocol = make_test_approval_protocol()
+    proposal = change.create_proposal(client_request_id="p4-isolated-transition", changes=[
+        {"strategy_version_id": version, "expected_operational_status": "OPERATING",
+         "proposed_operational_status": "ON_HOLD"}], evidence_artifact_ids=[artifact["id"]],
+        affected_horizons=["LEGACY_UNSPECIFIED"], affected_regimes=["UNKNOWN"], approval_protocol=protocol)
+    approval = change.approve_proposal(proposal_id=proposal["id"], protocol=protocol, approved_by="TEST_FIXTURE")
+
+    # Real default API registry must reject the real synthetic approval artifact.
+    monkeypatch.setenv("STOCKSCOPE_SIM_DB", str(simulation))
+    monkeypatch.setenv("STOCKSCOPE_STRATEGY_SELECTION_RUNTIME_DIR", str(runtime))
+    app = FastAPI()
+    app.include_router(router, prefix="/api")
+    before = simulation.read_bytes()
+    with TestClient(app) as client:
+        blocked = client.post("/api/simulation/strategy-governance/production-policy/activate",
+                              json={"approval_artifact_id": approval["id"], "expected_active_policy_id": None})
+        assert blocked.status_code in (409, 422)
+        assert blocked.json()["detail"]["code"] == "TEST_APPROVAL_ACTIVATION_FORBIDDEN"
+    assert not runtime.exists()
+
+    selection = ProductionStrategySelectionRegistry(runtime_dir=runtime, simulation_db=simulation,
+        change_service=change, allow_test_activation=True, clock=lambda: NOW,
+        baseline_identity_provider=lambda: dict(BASELINE))
+    original = selection.pin_active_selection_policy()
+    frozen_original = serialize_selection_policy_pin(original)
+    replace = policy_module.os.replace
+    def fail_active(source, target):
+        if Path(target) == selection.active_path:
+            raise OSError("synthetic interrupted active publication")
+        return replace(source, target)
+    with monkeypatch.context() as patch:
+        patch.setattr(policy_module.os, "replace", fail_active)
+        with pytest.raises(SelectionPolicyError) as error:
+            selection.activate_approved_policy(approval_artifact_id=approval["id"], expected_active_policy_id=None)
+        assert error.value.code == "SELECTION_POLICY_ATOMIC_PUBLISH_FAILED"
+        assert not selection.active_path.exists()
+        assert selection.pin_active_selection_policy().metadata() == original.metadata()
+    # Retry can reuse immutable snapshots from the failed transaction.
+    activated = selection.activate_approved_policy(approval_artifact_id=approval["id"], expected_active_policy_id=None)
+    current = selection.pin_active_selection_policy()
+    frozen_current = serialize_selection_policy_pin(current)
+    assert current.policy_hash == activated["active_policy"]["policy_hash"]
+    assert "breakout" in original.operating_strategy_keys and "breakout" not in current.operating_strategy_keys
+    assert restore_selection_policy_pin(frozen_original).metadata() == original.metadata()
+    original_ref = selection.active_path.read_bytes()
+    with monkeypatch.context() as patch:
+        patch.setattr(policy_module.os, "replace", fail_active)
+        with pytest.raises(SelectionPolicyError):
+            selection.rollback_selection_policy(expected_active_policy_id=current.policy_id)
+        assert selection.active_path.read_bytes() == original_ref
+        assert selection.pin_active_selection_policy().metadata() == current.metadata()
+    selection.rollback_selection_policy(expected_active_policy_id=current.policy_id)
+    fresh = selection.pin_active_selection_policy()
+    assert "breakout" in fresh.operating_strategy_keys
+    assert restore_selection_policy_pin(frozen_current).metadata() == current.metadata()
+    assert selection.pin_active_selection_policy().policy_hash != current.policy_hash
+    assert simulation.read_bytes() == before
+    assert evidence.get_artifact(artifact["id"], verify_source=True)["current_source_status"] == "CURRENT"
+    assert change.get_approval(approval["id"])["approval_integrity"] == "MATCH"

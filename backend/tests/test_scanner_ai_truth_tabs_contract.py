@@ -6,15 +6,18 @@ ROOT = Path("frontend/src/components")
 
 def test_scanner_tabs_keep_default_summary_small() -> None:
     scanner = (ROOT / "ScannerPanel.tsx").read_text(encoding="utf-8")
-    assert 'useState<"summary" | "strategy" | "ai" | "history" | "news">("summary")' in scanner
+    assert 'useState<"summary" | "strategy" | "ai" | "history">("summary")' in scanner
     assert 'role="tablist"' in scanner
     assert 'role="tabpanel"' in scanner
-    for tab in ('"summary"', '"strategy"', '"ai"', '"history"', '"news"'):
+    for tab in ('"summary"', '"strategy"', '"ai"', '"history"'):
         assert 'activeTab === ' + tab in scanner
-    assert 'variant="summary"' in scanner
-    assert 'variant="compact"' in scanner
+    assert 'variant="summary"' not in scanner
+    summary_start = scanner.index('{activeTab === "summary"')
+    strategy_start = scanner.index('{activeTab === "strategy"', summary_start)
+    assert "<StockNewsPanel" not in scanner[summary_start:strategy_start]
+    assert "<ScannerDecisionSummary" in scanner[summary_start:strategy_start]
     assert 'className="scanner-ux3-summary"' in scanner
-    assert 'className="scanner-ux3-statuses"' in scanner
+    assert 'className="scanner-r03-reference-links"' in scanner
     assert 'historicalReviewStatus(candidate)' in scanner
     assert 'matchStoredJevReview(item, candidate, captureId, index)' in scanner
     assert 'requestJevReview(' not in scanner
@@ -45,14 +48,23 @@ def test_scanner_ai_uses_local_evidence_distinct_from_model() -> None:
     assert 'scannerAiReviewStatus' in progress
     assert 'progress.provider_required === 0' not in progress
     assert 'AI 분석 완료' not in progress
-    assert 'AI 검토 기능 준비 중' in ai
+    # N01 replaces the old generic "preparing" copy with the confirmed
+    # disabled-validation state, without treating local evidence as AI output.
+    assert 'featureStatus === "DISABLED_VALIDATION_PENDING"' in ai
+    assert 'state: "FEATURE_PENDING", label: "AI 검토 미제공"' in ai
+    assert '실제 종목 AI 검토의 검증 및 외부 전송 조건 확인 전입니다.' in ai
+    assert 'state: "FEATURE_ERROR", label: "AI 기능 상태 확인 실패"' in ai
+    assert 'outcome: "AI 판단 없음"' in ai
+    assert 'AI 검토 미제공 · 검증 대기' in panel
+    assert '이 종목의 AI 검토 제한 확인' in panel
 
 
-def test_scanner_summary_news_has_two_article_limit() -> None:
-    news = (ROOT / "StockNewsPanel.tsx").read_text(encoding="utf-8")
-    assert 'variant?: "full" | "compact" | "summary"' in news
-    assert 'variant === "summary" ? 2' in news
-    assert 'variant !== "summary" && (news?.count ?? 0) > collapsedLimit' in news
+def test_scanner_keeps_explicit_disclosures_without_retired_news() -> None:
+    scanner = (ROOT / "ScannerPanel.tsx").read_text(encoding="utf-8")
+    review = (ROOT / "ScannerAiReview.tsx").read_text(encoding="utf-8")
+    assert 'activeTab === "news"' not in scanner
+    assert not (ROOT / "StockNewsPanel.tsx").exists()
+    assert "<ScannerDartDisclosure" in review
 
 
 def test_scanner_backtest_keeps_provider_disabled_by_default() -> None:

@@ -229,6 +229,10 @@ def test_production_status_uses_same_baseline_aware_pin_as_scanner(
                 ),
             )
 
+        def read_policy_state(self):
+            reference, reason = self._load_reference()
+            return self.pin_active_selection_policy(), self.resolve_active_selection_policy(), reference, reason
+
         def _load_reference(self):
             return (
                 {

@@ -3,6 +3,7 @@ from __future__ import annotations
 import argparse
 import sqlite3
 import sys
+from contextlib import closing
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -74,14 +75,14 @@ def migrate_jev_typesafe(
     path = Path(simulation_db or simulation_db_path())
     if not path.is_file():
         raise DataToolError("Simulation DB가 없습니다.")
-    with sqlite3.connect(path) as conn:
+    with closing(sqlite3.connect(path)) as conn:
         base_tables = _tables(conn)
     if not REQUIRED_BASE_TABLES.issubset(base_tables):
         raise DataToolError(
             "TypeSafe JEV V2 migration requires prospective capture tables."
         )
 
-    with sqlite3.connect(path, timeout=20.0) as conn:
+    with closing(sqlite3.connect(path, timeout=20.0)) as conn, conn:
         conn.execute("PRAGMA foreign_keys=ON")
         conn.execute("BEGIN IMMEDIATE")
         conn.execute(

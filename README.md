@@ -5,19 +5,18 @@
 > **중요:** StockScope는 실제 매수·매도·정정·취소 주문을 수행하지 않습니다. 증권사 주문 API를 구현하지 않으며, 모든 가격·전략·손절·목표 값은 분석/시뮬레이션 참고용입니다.
 
 
-## 문서 읽기 순서
+## 현재 개발 기준 — 2026-12-16
 
-현재 설계/개발 상태를 확인할 때 과거 task spec을 순서대로 읽지 않습니다.
+**[StockScope 통합 마스터 기술서](docs/STOCKSCOPE_MASTER_TECHNICAL_SPEC.md)** 한 문서에서 제품 목표, 기술 계약, 실제 구현 상태, 남은 개발, 검증·운영 경계를 확인합니다. 개발 순서는 기술서 §11을 따릅니다. 과거 JEV·R5R·vNext·버전별 명세 및 감사 기록은 상세 근거로 보존하되 이전의 "현재 최우선 작업" 지시는 더 이상 독립 실행 지시가 아닙니다.
 
-1. [Master Architecture](docs/StockScope_MASTER_ARCHITECTURE_vNext.md)
-2. [Implementation Baseline](docs/StockScope_IMPLEMENTATION_BASELINE_vNext.md)
-3. 현재 작업 기준
-   - [R5R 통합 기준](docs/설계/StockScope_NEXT6E_R5R_통합설계기준_2026-10-05.md)
-   - [JEV 통합설계 v2](docs/설계/StockScope_JEV_통합설계_v2_2026-10-06.md)
-4. [Development Roadmap](docs/StockScope_DEVELOPMENT_ROADMAP_vNext.md)
-5. 필요할 때만 [R4/R5/R5R 설계변경이력](docs/history/StockScope_R4_R5_R5R_설계변경이력.md)
+- 투자 관리 통합 인수 후보: `79e4319cf582e48dc08313e30a898dbfb0dfddc9` · [CI 4/4](https://github.com/SkyBluekor/StockScope/actions/runs/49590710862)
+- 통합 PR #170 Draft, main 미병합. 현재 기능 개발 범위를 고정하고 실제 사용자 PC 일괄 인수 대기. 독립 전략 성과·운영 승인 및 무기한 증분 계좌는 미완료.
+- [개발자 진입 안내](AGENTS.md) · [최종 인수 체크리스트](docs/audits/STOCKSCOPE_UX_R07_WINDOWS_ACCEPTANCE.md)
 
-R5R actual evaluation은 `NEXT-6E-R5R-EVALUATION`, AI Decision Reviewer 평가는 `JEV-REVIEWER-EVALUATION`으로 구분합니다.
+아래 기능/버전별 설명은 구현 참고·변경 이력이며 현재 작업 상태와 우선순위는 마스터 기술서 §11을 기준으로 합니다.
+
+
+2026-12-16: 네이버 뉴스 검색 연동을 폐기했습니다. 뉴스 조회 API, 화면 및 설정 항목은 제공하지 않습니다. OpenDART 공시·공식 이벤트 근거는 유지합니다. 기존 로컬 `.env`의 폐기된 뉴스 변수는 더 이상 읽지 않습니다.
 
 ## 현재 구현 범위
 
@@ -49,7 +48,7 @@ R5R actual evaluation은 `NEXT-6E-R5R-EVALUATION`, AI Decision Reviewer 평가�
 - Python 3.11 이상
 - Node.js LTS / npm
 
-API 키는 설치 자체의 필수조건이 아닙니다. KRX, OpenDART, KIS, FRED, NAVER 등 외부 provider를 사용하는 기능은 해당 기능을 사용할 때 자신의 credential을 설정하면 됩니다.
+API 키는 설치 자체의 필수조건이 아닙니다. KRX, OpenDART, KIS, FRED 등 외부 provider를 사용하는 기능은 해당 기능을 사용할 때 자신의 credential을 설정하면 됩니다.
 
 ### 2. 저장소 Clone
 
@@ -538,4 +537,4 @@ Roadmap after v0.16:
 - Pullback 계열이 아닌 전략에서는 눌림 지지 실패가 현재 상위 전략의 행동을 잘못 차단하지 않도록 분리했습니다.
 - 조건 확인 개수와 스타일/전략 점수는 상승확률이 아닙니다.
 
-현재 구현 기준: **v0.18.2 완료 → 다음 큰 단계 v0.19 Backtest**
+과거 버전 이력 당시 기준: **v0.18.2 완료 → v0.19 Backtest**

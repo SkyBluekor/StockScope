@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sqlite3
 from datetime import datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -66,6 +67,7 @@ from app.holdings.lifecycle import (
 from app.holdings.performance import HoldingsPerformanceError, HoldingPerformanceService
 from app.holdings.management import HoldingsManagementError, HoldingManagementService
 from app.holdings.recovery import HoldingRecoveryService, HoldingsRecoveryError
+from app.holdings.read_only_catalog import ReadOnlyHoldingsCatalog
 from app.holdings.workspace_query import (
     HoldingsWorkspaceQueryError,
     HoldingsWorkspaceQueryService,
@@ -310,6 +312,7 @@ def _http_status(code: str) -> int:
         "HOLD_DECISION_STALE",
         "HOLD_DECISION_ACTION_BLOCKED",
         "HOLD_DECISION_PLAN_UNAVAILABLE",
+        "HOLD_DECISION_PLAN_NOT_READY",
         "HOLD_DECISION_PLAN_UNCHANGED",
         "HOLD_DECISION_RESOLUTION_CONFLICT",
         "HOLD_DECISION_APPLY_CONFLICT",
@@ -613,7 +616,44 @@ def _stored_analysis_payload(
 
 
 @router.get("/stocks")
-def list_stocks() -> list[dict[str, Any]]:
+def list_stocks(saved_only: bool = False) -> list[dict[str, Any]]:
+    if saved_only:
+        # Dashboard snapshot: no initialization, analysis calculation or provider calls.
+        raw = os.getenv("STOCKSCOPE_HOLDINGS_DB")
+        catalog = ReadOnlyHoldingsCatalog(Path(raw) if raw else DEFAULT_HOLDINGS_DB)
+        try:
+            with catalog.connection() as conn:
+                conn.execute("BEGIN")
+                rows = conn.execute("""
+                    SELECT s.id AS stock_id,s.market,s.ticker,s.name,s.watch_enabled,
+                           p.id AS position_id,p.position_account_id AS account_id,p.status,
+                           p.current_quantity AS quantity,p.current_average_price AS average_price,
+                           p.current_cost_basis AS cost_basis,p.opened_at,p.closed_at,p.opened_reason,
+                           p.last_observed_at,a.provider,a.account_kind,a.broker_environment,a.display_name AS account_name
+                    FROM monitored_stock s
+                    JOIN holding_position p ON p.monitored_stock_id=s.id
+                    JOIN position_account a ON a.id=p.position_account_id
+                    WHERE p.status='OPEN' AND a.account_kind IN ('MANUAL','BROKER')
+                      AND COALESCE(a.broker_environment,'REAL')!='VIRTUAL'
+                    ORDER BY s.market,s.ticker,p.id
+                """).fetchall()
+                result = {}
+                for row in rows:
+                    stock = result.setdefault(row["stock_id"], {
+                        "stock_id": row["stock_id"], "market": row["market"], "ticker": row["ticker"],
+                        "name": row["name"], "watch_enabled": bool(row["watch_enabled"]),
+                        "is_held": True, "positions": [], "current_analysis": None, "decision_context": None,
+                    })
+                    stock["positions"].append({k: row[k] for k in (
+                        "position_id","account_id","status","quantity","average_price","cost_basis",
+                        "opened_at","closed_at","opened_reason","last_observed_at","provider",
+                        "account_kind","broker_environment","account_name",
+                    )})
+                return list(result.values())
+        except HoldingsCatalogError as error:
+            _raise_holdings_error(error)
+        except sqlite3.Error as error:
+            raise HTTPException(status_code=409, detail={"code":"HOLD_SAVED_LIST_UNAVAILABLE","message":"저장 보유 원장을 확인할 수 없습니다."}) from error
     catalog = _catalog()
     try:
         targets = _history_service(catalog).list_analysis_targets()
@@ -652,6 +692,19 @@ def stock_decision_support(stock_id: str) -> dict[str, Any]:
         HoldingsCatalogError,
         HoldingsDecisionSupportError,
     ) as error:
+        _raise_holdings_error(error)
+
+
+@router.get("/stocks/{stock_id}/decision-trade-history")
+def stock_decision_trade_history(
+    stock_id: str, limit: int = Query(default=100, ge=1, le=200),
+) -> dict[str, Any]:
+    # Unlike the legacy _catalog() helper, this GET must not initialize or migrate.
+    raw = os.getenv("STOCKSCOPE_HOLDINGS_DB")
+    catalog = HoldingsCatalog(Path(raw) if raw else DEFAULT_HOLDINGS_DB)
+    try:
+        return _decision_support_service(catalog).history_for_stock(stock_id, limit=limit)
+    except (HoldingsCatalogError, HoldingsDecisionSupportError) as error:
         _raise_holdings_error(error)
 
 
@@ -821,18 +874,26 @@ def stock_management(stock_id: str) -> dict[str, Any]:
         _raise_holdings_error(error)
 
 
-@router.post("/positions/{position_id}/plans/apply")
+@router.post(
+    "/positions/{position_id}/plans/apply",
+    deprecated=True,
+)
 def apply_management_plan(position_id: str, request: ApplyManagementPlanRequest) -> dict[str, Any]:
-    catalog = _catalog()
-    try:
-        plan = _management_service(catalog).apply_analysis_plan(
-            position_id=position_id,
-            analysis_revision_id=request.analysis_revision_id,
-            change_reason=request.change_reason,
-        )
-        return {"plan": plan.to_dict()}
-    except (HoldingsCatalogError, HoldingsManagementError) as error:
-        _raise_holdings_error(error)
+    # HOLD.1-G6 legacy route accepted a bare analysis revision and wrote a
+    # plan without the P3-S1 current-use decision/evidence review. Do not
+    # upgrade this request into an implicit decision (or touch any database).
+    # Callers must use the explicit evaluate -> review -> apply-plan flow.
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "code": "HOLD_PLAN_DECISION_REVIEW_REQUIRED",
+            "message": (
+                "이전 직접 계획 적용 API는 더 이상 사용할 수 없습니다. "
+                "최신 보유 판단을 생성하고 손절·목표 가격을 확인한 뒤 "
+                "결정 ID로 새 관리 계획을 명시 적용하세요."
+            ),
+        },
+    )
 
 
 @router.get("/stocks/{stock_id}/management/live-proximity")

@@ -1,9 +1,13 @@
 # StockScope Development Roadmap vNext
 
+> **2026-12-07 문서 통합 안내:** [통합 마스터 기술서 v3.0](STOCKSCOPE_MASTER_TECHNICAL_SPEC.md)이 유일한 현재 제품 개발·실행 기준입니다. 이 문서의 과거 작업 순서와 상태는 역사적 기록이며, 현행 순서는 통합 기술서 §11을 따릅니다. 아래 상세 설계·동결 계약·검증 증거는 보존합니다. 문서 통합은 권한, 계산, 운영 정책 또는 기존 구현의 변경을 뜻하지 않습니다.
+
 작성일: 2026-09-27 (Asia/Seoul) · 설계 버전: `vNext-2026-09-27`
 
 
 > 과거 입력 문서(Current State / Recovery Context / Astra handoff)는 현재 checkout의 active 문서가 아니다. 필요한 설계 이유는 `history/StockScope_R4_R5_R5R_설계변경이력.md`와 Git history에서 확인한다.
+
+> **2026-10-28 실행 우선순위 갱신:** 아래 2026-10-06 절은 과거의 실행 구상입니다. 현재 작업은 **[JEV 실사용 마스터 계획](JEV_LIVE_INTEGRATION_MASTER_PLAN.md)의 JEV-LIVE-01~06 순서**, 다음 채팅 인계는 [JEV_NEXT_CHAT_HANDOFF](JEV_NEXT_CHAT_HANDOFF.md)를 따릅니다. G2-05는 보류. 기존 TypeSafe HTTP 어댑터와 V4 서비스는 이미 존재하지만 사용자용 JEV 실행은 비활성 상태이며, 실 KRX 유래 입력의 외부 전송은 S7.4 권한/시점 기준에 따라 HOLD입니다. **합성 데이터 실모델 연동 개발을 먼저 진행**하고, 실후보 호출은 확인된 허용 범위에 한해 확장합니다.
 
 ## 현재 실행 순서 — 2026-10-06
 
