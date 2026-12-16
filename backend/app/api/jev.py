@@ -20,7 +20,6 @@ from app.jev.independent_assertion_p6b import inspect_frozen_event_assertions
 from app.jev.real_event_audit_p6d import audit_existing_capture
 from app.jev.event_v5 import route_event_v5
 from app.jev import synthetic_event_v5_demo as v5_demo
-from app.core.config import get_settings
 from app.jev.scanner_integrity_s7_1 import assess_frozen_candidate
 from app.jev.scanner_v4_readiness_s7_5 import diagnose_candidate as diagnose_v4_candidate
 from app.jev.scanner_eligibility_s8 import diagnose_candidate as diagnose_s8_candidate
@@ -395,7 +394,6 @@ def jev_independent_event_reference(
     try:
         return inspect_frozen_event_reference(
             _db(), capture_id=capture_id, sample_index=sample_index,
-            naver_provider_kind=get_settings().naver_news_provider_kind,
         )
     except DecisionReviewContractError as exc:
         raise HTTPException(status_code=422, detail={
@@ -422,7 +420,6 @@ def jev_independent_event_assessment(
     try:
         return inspect_frozen_event_assertions(
             _db(), capture_id=capture_id, sample_index=sample_index,
-            naver_provider_kind=get_settings().naver_news_provider_kind,
         )
     except DecisionReviewContractError as exc:
         raise HTTPException(status_code=422, detail={
@@ -450,7 +447,6 @@ def jev_event_data_audit(
     try:
         return audit_existing_capture(
             _db(), capture_id=capture_id,
-            naver_provider_kind=get_settings().naver_news_provider_kind,
         )
     except DecisionReviewContractError as exc:
         raise HTTPException(status_code=422, detail={
@@ -477,7 +473,6 @@ def jev_event_v5_routing(
     try:
         assessment = inspect_frozen_event_assertions(
             _db(), capture_id=capture_id, sample_index=sample_index,
-            naver_provider_kind=get_settings().naver_news_provider_kind,
         )
         return route_event_v5(assessment)
     except DecisionReviewContractError as exc:
