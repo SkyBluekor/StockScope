@@ -10,9 +10,6 @@ def _settings(**overrides):
     values = {
         "krx_api_key": "krx-secret",
         "dart_api_key": "dart-secret",
-        "naver_news_client_id": "news-id",
-        "naver_news_client_secret": "news-secret",
-        "naver_news_provider_kind": "api_hub",
         "kis_app_key": "kis-key",
         "kis_app_secret": "kis-secret",
         "kis_account_no": "12345678",
@@ -30,10 +27,10 @@ def test_provider_status_reports_configured_kis_without_secrets(monkeypatch) -> 
 
     assert body["kis"]["enabled"] is True
     assert body["kis"]["role"] == "실계좌 잔고 · 현재가 · 실시간 시세"
-    assert body["naver_news"]["configured"] is True
+    assert "naver_news" not in body
 
     serialized = repr(body)
-    for secret in ("krx-secret", "dart-secret", "news-secret", "kis-key", "kis-secret", "12345678"):
+    for secret in ("krx-secret", "dart-secret", "kis-key", "kis-secret", "12345678"):
         assert secret not in serialized
 
 

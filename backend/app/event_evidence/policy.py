@@ -4,8 +4,6 @@ from dataclasses import asdict, dataclass
 from enum import Enum
 from typing import Any
 
-from app.news.policy import policy_for as news_policy_for
-
 from app.event_evidence.errors import EventEvidenceContractError
 
 
@@ -100,35 +98,23 @@ class EventEvidenceSourcePolicy:
 def naver_event_evidence_policy(
     provider_kind: str,
 ) -> EventEvidenceSourcePolicy:
-    news_policy = news_policy_for(provider_kind)
-    provider = news_policy.provider_kind
-
-    # NEWS.1 display permissions do not automatically grant P6 retention,
-    # AI transformation, historical evaluation, or prediction rights.
+    """Retired-source deny marker for old audit callers; no provider or API."""
+    provider = (provider_kind or "").strip().lower()
+    if provider not in {"developer_center", "api_hub"}:
+        raise EventEvidenceContractError("EVENT_EVIDENCE_SOURCE_NOT_APPROVED", "폐기된 출처입니다.")
     return EventEvidenceSourcePolicy(
-        policy_id=(
-            "P6-NAVER-"
-            + provider.upper()
-            + "-"
-            + news_policy.policy_version
-        ),
+        policy_id="P6-RETIRED-NAVER-"+provider.upper()+"-2026-12-16",
         source_kind="NAVER_NEWS",
-        policy_version=news_policy.policy_version,
-        display_allowed=bool(news_policy.display_allowed),
-        normalization_allowed=bool(
-            news_policy.display_normalization_allowed
-        ),
+        policy_version="retired-2026-12-16",
+        display_allowed=False,
+        normalization_allowed=False,
         raw_retention_allowed=False,
         derived_retention_allowed=False,
         ai_transform_allowed=False,
         historical_evaluation_allowed=False,
         prediction_input_allowed=False,
-        attribution_required=bool(news_policy.attribution_required),
-        policy_basis=(
-            "CURRENT_CODE_POLICY:app.news.policy:"
-            + news_policy.policy_version
-            + "; P6 retention/evaluation/prediction use is not approved"
-        ),
+        attribution_required=True,
+        policy_basis="RETIRED_SOURCE_NO_USE_APPROVED",
     )
 
 

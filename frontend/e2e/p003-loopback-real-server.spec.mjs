@@ -53,7 +53,6 @@ test("P0-03 real local FastAPI Job and TEMP prospective capture", async ({page, 
     if (method === "GET" && path === "/api/providers/status")
       return json({
         krx:{configured:false,role:"ISOLATED"},dart:{configured:false,role:"ISOLATED"},
-        naver_news:{configured:false,provider_kind:"ISOLATED",role:"ISOLATED"},
         kis:{enabled:false,role:"ISOLATED"},real_trading:false,
       });
     if (method === "GET" && path === "/api/holdings/stocks") return json([]);

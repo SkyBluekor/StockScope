@@ -3,7 +3,6 @@ export type HealthResponse = { status: string };
 export type ProviderStatus = {
   krx: { configured: boolean; role: string };
   dart: { configured: boolean; role: string };
-  naver_news: { configured: boolean; provider_kind: string; role: string };
   kis: { enabled: boolean; role: string };
   real_trading: boolean;
 };
@@ -407,34 +406,6 @@ export type StockContext = {
   sources: Record<string, string>;
 };
 
-export type StockNewsItem = {
-  id: string;
-  title: string;
-  description: string;
-  url: string;
-  source_url: string;
-  source_name: string | null;
-  source_domain: string | null;
-  provider: string;
-  published_at: string | null;
-  timestamp_kind: string;
-  query: string;
-  fetched_at: string;
-};
-
-export type StockNewsResponse = {
-  code: string;
-  market: "KOSPI" | "KOSDAQ";
-  company_name: string;
-  query: string;
-  fetched_at: string;
-  status: "ok" | string;
-  items: StockNewsItem[];
-  count: number;
-  cache: { hit: boolean; stale: boolean };
-  discarded_items: number;
-};
-
 export type StockEventEvidenceItem = {
   event_type: string;
   relation_type: string;
@@ -451,10 +422,6 @@ export type StockEventEvidenceResponse = {
   contract_version: string;
   code: string;
   market: "KOSPI" | "KOSDAQ";
-  recent_news: {
-    mode: "DISPLAY_ONLY";
-    decision_input: false;
-  };
   event_evidence: {
     status:
       | "NO_VALIDATED_EVIDENCE"
@@ -690,23 +657,6 @@ export async function fetchStockDataContract(
   return asJson<StockDataContract>(
     await fetch(
       `/api/data-contract/stocks/${encodeURIComponent(code.trim().toUpperCase())}?${query.toString()}`,
-      { signal: options.signal },
-    ),
-  );
-}
-
-export async function fetchStockNews(
-  code: string,
-  market: "KOSPI" | "KOSDAQ",
-  options: { limit?: number; signal?: AbortSignal } = {},
-): Promise<StockNewsResponse> {
-  const query = new URLSearchParams({
-    market,
-    limit: String(options.limit ?? 10),
-  });
-  return asJson<StockNewsResponse>(
-    await fetch(
-      `/api/stocks/${encodeURIComponent(code.trim().toUpperCase())}/news?${query.toString()}`,
       { signal: options.signal },
     ),
   );

@@ -55,7 +55,7 @@ export function dataStatusSummary(apiStatus: string, providers: ProviderStatus |
   if (providerStatusFailed) return { label: "데이터 설정 조회 실패", tone: "warn" as const };
   if (!providers) return { label: "데이터 설정 미확인", tone: "idle" as const };
   if (!providers.krx.configured) return { label: "시장 데이터 설정 필요", tone: "warn" as const };
-  if (!providers.dart.configured || !providers.naver_news.configured) {
+  if (!providers.dart.configured) {
     return { label: "일부 기능 설정 필요", tone: "warn" as const };
   }
   return { label: "기본 데이터 설정됨", tone: "idle" as const };
@@ -100,15 +100,6 @@ export default function DataStatusPanel({
       : "기업·공시 정보만 제한됩니다. 가격과 전략 분석은 계속 사용할 수 있습니다.",
     "사용 제한",
   );
-  const news = configuredState(
-    providers ? providers.naver_news.configured : null,
-    providers == null
-      ? "최근 뉴스 설정을 확인하지 못했습니다."
-      : providers.naver_news.configured
-      ? "종목별 최근 뉴스 검색 결과에 사용합니다."
-      : "최근 뉴스만 제한됩니다. 종목 분석과 전략 계산에는 영향을 주지 않습니다.",
-    "사용 제한",
-  );
   const kis: CapabilityState = providers == null
     ? { label: "확인되지 않음", tone: "idle", description: "선택적 증권사 연동 상태를 확인합니다." }
     : providers.kis.enabled
@@ -125,7 +116,7 @@ export default function DataStatusPanel({
   const running = dataTaskIsRunning(task);
   const freshness = dashboard?.data_freshness;
   const mismatchedDates = Boolean(freshness?.kospi_data_date && freshness?.kosdaq_data_date && freshness.kospi_data_date !== freshness.kosdaq_data_date);
-  const nextAction = refreshing ? "설정과 백엔드 조회 중" : apiStatus !== "정상" ? "서버 실행 상태를 확인한 뒤 다시 조회하세요." : providerStatusFailed || !providers ? "제공처 설정 상태를 다시 확인하세요." : !providers.krx.configured ? "신규 수집에는 KRX 설정이 필요합니다. 저장 자료는 별도 조회할 수 있습니다." : dashboardError ? "시장 현황에서 최근 조회 실패 원인과 기준일을 확인하세요." : mismatchedDates || freshness?.aggregate_available === false ? "시장별 기준일이 일치하는지 시장 현황에서 확인하세요." : !providers.dart.configured || !providers.naver_news.configured ? "필요한 기업·공시 또는 뉴스 설정을 확인하세요." : "필요한 기능의 설정과 시장 자료 기준일을 확인하세요.";
+  const nextAction = refreshing ? "설정과 백엔드 조회 중" : apiStatus !== "정상" ? "서버 실행 상태를 확인한 뒤 다시 조회하세요." : providerStatusFailed || !providers ? "제공처 설정 상태를 다시 확인하세요." : !providers.krx.configured ? "신규 수집에는 KRX 설정이 필요합니다. 저장 자료는 별도 조회할 수 있습니다." : dashboardError ? "시장 현황에서 최근 조회 실패 원인과 기준일을 확인하세요." : mismatchedDates || freshness?.aggregate_available === false ? "시장별 기준일이 일치하는지 시장 현황에서 확인하세요." : !providers.dart.configured ? "필요한 기업·공시 설정을 확인하세요." : "필요한 기능의 설정과 시장 자료 기준일을 확인하세요.";
 
   return (
     <div className="data-status-backdrop" role="presentation" onMouseDown={onClose}>
@@ -217,13 +208,6 @@ export default function DataStatusPanel({
           </div>
           <div className="data-status-capability-row">
             <div>
-              <span>최근 뉴스</span>
-              <small>{news.description}</small>
-            </div>
-            <strong className={`tone-${news.tone}`}>{news.label}</strong>
-          </div>
-          <div className="data-status-capability-row">
-            <div>
               <span>증권사 연동</span>
               <small>{kis.description}</small>
             </div>
@@ -246,13 +230,6 @@ export default function DataStatusPanel({
               <dd>
                 <strong className={`tone-${dart.tone}`}>{providers == null ? "확인되지 않음" : providers.dart.configured ? "설정됨" : "설정 필요"}</strong>
                 <span>{providers?.dart.role ?? "기업/공시/재무"}</span>
-              </dd>
-            </div>
-            <div>
-              <dt>NAVER NEWS</dt>
-              <dd>
-                <strong className={`tone-${news.tone}`}>{providers == null ? "확인되지 않음" : providers.naver_news.configured ? "설정됨" : "설정 필요"}</strong>
-                <span>{providers?.naver_news.role ?? "종목 최근 뉴스"}</span>
               </dd>
             </div>
             <div>

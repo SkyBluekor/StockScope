@@ -11,7 +11,6 @@ import HoldingDecisionPanel from "./HoldingDecisionPanel";
 import HoldingProtectionOverview from "./HoldingProtectionOverview";
 import HoldingRecoveryPanel from "./HoldingRecoveryPanel";
 import HoldingWatchStatus from "./HoldingWatchStatus";
-import StockNewsPanel from "./StockNewsPanel";
 import StockQuoteStrip from "./StockQuoteStrip";
 import {
   addWatchStock,
@@ -2951,13 +2950,6 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
                 analysis={selectedAnalysis}
                 refreshKey={chartRefreshKey}
                 decisionContext={detail.decision_context}
-              />
-
-              <StockNewsPanel
-                code={detail.ticker}
-                market={detail.market === "KOSDAQ" ? "KOSDAQ" : "KOSPI"}
-                companyLabel={detail.name}
-                variant="compact"
               />
 
               <details

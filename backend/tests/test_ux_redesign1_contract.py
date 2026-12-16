@@ -13,7 +13,7 @@ def test_ux_redesign1_header_uses_unified_data_status() -> None:
     assert ">KRX</span>" not in header_block
     assert ">DART</span>" not in header_block
 
-    for provider in ("KRX", "DART", "NAVER NEWS", "KIS"):
+    for provider in ("KRX", "DART", "KIS"):
         assert provider in panel
     assert "last_success" not in panel
     assert "lastSuccess" not in panel
@@ -160,43 +160,19 @@ def test_ux_redesign1d_scanner_can_add_candidates_to_holdings_without_reanalysis
     assert "onPrepareEvidence={() => void prepareCandidateEvidence(selectedCandidate)}" in scanner
 
 
-def test_ux_redesign1e_news_context_connects_scanner_and_holdings_without_changing_analysis() -> None:
-    news_panel = Path("frontend/src/components/StockNewsPanel.tsx").read_text(encoding="utf-8")
+def test_retired_news_is_absent_from_scanner_holdings_and_analysis() -> None:
     scanner = Path("frontend/src/components/ScannerPanel.tsx").read_text(encoding="utf-8")
     holdings = Path("frontend/src/components/HoldingsWorkspace.tsx").read_text(encoding="utf-8")
     analysis = Path("frontend/src/components/StockAnalysisWorkspace.tsx").read_text(encoding="utf-8")
     api = Path("frontend/src/services/api.ts").read_text(encoding="utf-8")
-    styles = Path("frontend/src/stock-analysis.css").read_text(encoding="utf-8")
-
-    assert 'variant?: "full" | "compact"' in news_panel
-    assert 'variant = "full"' in news_panel
-    assert "requestLimit = compact ? 5 : 10" in news_panel
-    assert "collapsedLimit = compact ? 3 : 5" in news_panel
-    assert "expandedLimit = compact ? 5 : 10" in news_panel
-    assert "AbortController" in news_panel
-    assert "requestIdRef" in news_panel
-
-    assert 'variant="compact"' in scanner
-    assert "code={candidate.code}" in scanner
-    assert "market={candidate.market}" in scanner
-    assert 'variant="compact"' in holdings
-    assert "code={detail.ticker}" in holdings
-    assert 'market={detail.market === "KOSDAQ" ? "KOSDAQ" : "KOSPI"}' in holdings
-
-    # Existing stock analysis keeps the default full-mode panel.
-    assert "<StockNewsPanel" in analysis
-    assert 'variant="compact"' not in analysis
-
-    # Reuse the existing news API; no Scanner rerun is connected to news display.
-    assert "fetchStockNews" in api
-    assert "/news?" in api
+    for source in (scanner, holdings, analysis, api):
+        assert "StockNewsPanel" not in source
+        assert "fetchStockNews" not in source
+    assert 'id: "news"' not in scanner
+    assert "StockEventEvidencePanel" in analysis
     candidate_detail = scanner[scanner.index("function CandidateDetail"):scanner.index("export default function ScannerPanel")]
-    assert "StockNewsPanel" in candidate_detail
     assert "runScanner(" not in candidate_detail
-
-    assert ".stock-news-panel.compact" in styles
-    assert "뉴스 검색 결과는 참고 정보이며 StockScope의 Strategy·Scanner·Ranking·Risk 계산을 변경하지 않습니다." in news_panel
-
+    assert "/news?" not in api
 
 def test_ux_redesign1f_watch_and_held_views_are_semantically_separated() -> None:
     holdings = Path("frontend/src/components/HoldingsWorkspace.tsx").read_text(encoding="utf-8")
@@ -243,9 +219,8 @@ def test_ux_redesign1f_watch_and_held_views_are_semantically_separated() -> None
     assert "recordManualSell" not in change_watch
     assert "recordManualCorrection" not in change_watch
 
-    # UX-REDESIGN.1E news context is retained in the same workspace.
-    assert "<StockNewsPanel" in holdings
-    assert 'variant="compact"' in holdings
+    # Retired provider does not participate in holdings management.
+    assert "<StockNewsPanel" not in holdings
 
     assert ".holdings-watch-overview" in styles
     assert ".holdings-entry-guardrail" in styles
@@ -311,59 +286,19 @@ def test_ux_redesign1g_past_performance_reuses_exact_session_result_without_rean
     assert ".backtest-result-context" in styles
 
 
-def test_ux_redesign1h_news1_is_compact_and_does_not_impersonate_news2_analysis() -> None:
-    panel = Path("frontend/src/components/StockNewsPanel.tsx").read_text(encoding="utf-8")
-    styles = Path("frontend/src/stock-analysis.css").read_text(encoding="utf-8")
+def test_official_event_reference_stays_separate_from_stock_analysis() -> None:
+    panel = Path("frontend/src/components/StockEventEvidencePanel.tsx").read_text(encoding="utf-8")
     workspace = Path("frontend/src/components/StockAnalysisWorkspace.tsx").read_text(encoding="utf-8")
-    scanner = Path("frontend/src/components/ScannerPanel.tsx").read_text(encoding="utf-8")
-    holdings = Path("frontend/src/components/HoldingsWorkspace.tsx").read_text(encoding="utf-8")
-
-    # Existing NEWS.1 result-count contracts remain intact.
-    assert 'variant = "full"' in panel
-    assert "requestLimit = compact ? 5 : 10" in panel
-    assert "collapsedLimit = compact ? 3 : 5" in panel
-    assert "expandedLimit = compact ? 5 : 10" in panel
-
-    # Company-name search results are described accurately, not as validated relevance.
-    assert "이름으로 조회한 최근 네이버 뉴스 검색 결과입니다." in panel
-    assert "와 직접 관련된 네이버 검색 결과" not in panel
-    assert "현재 조회된 최근 뉴스가 없습니다." in panel
-
-    # NEWS.2-style interpretation is explicitly not fabricated in NEWS.1.
-    assert "현재 뉴스 목록은 기사 검색 결과이며 호재·악재 또는 주가 방향을 판정하지 않습니다." in panel
-    assert "현재 이 화면에서는 제공하지 않습니다." in panel
-    assert 'className="stock-news-scope-details"' in panel
-    assert "{!compact && (" in panel
-    assert "fetchStockNews" in panel
-    assert "fetchNewsAnalysis" not in panel
-    assert "newsImpact" not in panel
-
-    # Articles stay editorial, concise, and leave the full article at the source.
-    assert "stock-news-item-copy" in panel
-    assert "원문 ↗" in panel
-    assert 'target="_blank"' in panel
-    assert 'rel="noopener noreferrer"' in panel
-    assert ".stock-news-item p" in styles
-    assert "-webkit-line-clamp: 2" in styles
-    assert "grid-template-columns: minmax(0, 1fr) auto" in styles
-
-    # Full news remains after company analysis and before investor-style analysis.
-    rendered_news = workspace.index("<StockNewsPanel", workspace.index("stock-analysis-company-summary"))
-    assert workspace.index("stock-analysis-company-summary") < rendered_news
-    assert rendered_news < workspace.index("stock-analysis-style-section")
-
-    # Scanner and Holdings keep the compact NEWS.1 mode from UX-REDESIGN.1E.
-    assert 'variant="compact"' in scanner
-    assert 'variant="compact"' in holdings
-
-    # The existing protected calculation disclaimer remains visible.
-    assert "Strategy·Scanner·Ranking·Risk 계산을 변경하지 않습니다." in panel
-
+    assert "fetchStockEventEvidence" in panel
+    assert "fetchStockNews" not in panel
+    assert "주가 방향 예측은 아직 검증되지 않아 제공하지 않습니다." in panel
+    rendered = workspace.index("<StockEventEvidencePanel", workspace.index("stock-analysis-company-summary"))
+    assert workspace.index("stock-analysis-company-summary") < rendered
+    assert rendered < workspace.index("stock-analysis-style-section")
 
 def test_ux_redesign1i_data_status_does_not_claim_unverified_connectivity() -> None:
     panel = Path("frontend/src/components/DataStatusPanel.tsx").read_text(encoding="utf-8")
     app = Path("frontend/src/App.tsx").read_text(encoding="utf-8")
-    news = Path("frontend/src/components/StockNewsPanel.tsx").read_text(encoding="utf-8")
     styles = Path("frontend/src/styles.css").read_text(encoding="utf-8")
 
     # Configuration is not presented as proven provider availability or freshness.
@@ -379,14 +314,15 @@ def test_ux_redesign1i_data_status_does_not_claim_unverified_connectivity() -> N
     assert "시장 데이터 설정 필요" in panel
     assert "일부 기능 설정 필요" in panel
     assert "기업·공시 정보만 제한됩니다. 가격과 전략 분석은 계속 사용할 수 있습니다." in panel
-    assert "최근 뉴스만 제한됩니다. 종목 분석과 전략 계산에는 영향을 주지 않습니다." in panel
+    assert "NAVER NEWS" not in panel
+    assert "naver_news" not in panel
     assert "사용 안 함" in panel
     assert "직접 등록한 관심·보유 종목은 계속 사용할 수 있습니다." in panel
 
     # Provider names are kept as technical details instead of the primary status surface.
     assert '<details className="data-status-providers">' in panel
     assert "<summary>기술 정보 보기</summary>" in panel
-    for provider in ("KRX", "DART", "NAVER NEWS", "KIS"):
+    for provider in ("KRX", "DART", "KIS"):
         assert provider in panel
 
     # Refresh wording accurately describes a configuration/status re-read, not a live probe.
@@ -407,9 +343,6 @@ def test_ux_redesign1i_data_status_does_not_claim_unverified_connectivity() -> N
     assert "결과 보기" in panel
     assert "진행 정보 확인 중" in panel
 
-    # A news-provider failure stays local to NEWS.1.
-    assert "최근 뉴스만 불러오지 못했습니다." in news
-    assert "종목 분석과 전략 계산 결과에는 영향을 주지 않습니다." in news
 
     assert ".data-status-capability-row small" in styles
     assert ".data-status-providers > summary" in styles
@@ -684,9 +617,8 @@ def test_ux_redesign1j4_prioritizes_held_management_and_separates_opening_balanc
     management = holdings.index('className="holdings-management-block"', pnl)
     held_actions = holdings.index('className="holdings-position-actions-primary"', management)
     chart = holdings.index("<HoldingsPriceChart", held_actions)
-    news = holdings.index("<StockNewsPanel", chart)
-    disclosure = holdings.index("holdings-analysis-disclosure", news)
-    assert quickbar < pnl < management < held_actions < chart < news < disclosure
+    disclosure = holdings.index("holdings-analysis-disclosure", chart)
+    assert quickbar < pnl < management < held_actions < chart < disclosure
     assert 'className="holdings-left-management"' not in holdings
 
     # Entry analysis is default-collapsed only for held perspective and is display-only.
@@ -695,7 +627,7 @@ def test_ux_redesign1j4_prioritizes_held_management_and_separates_opening_balanc
     assert 'open={detailPerspective === "watch" ? true : undefined}' in holdings
     assert "신규 진입 기준 가격" in holdings
     assert "현재 시점에 새 물량을 추가한다고 가정한 분석입니다." in holdings
-    disclosure_start = holdings.index("<details", news)
+    disclosure_start = holdings.rindex("<details", chart, disclosure)
     disclosure_end = holdings.index("</details>", disclosure_start)
     disclosure_block = holdings[disclosure_start:disclosure_end]
     # Opening the disclosure itself is display-only. A separate explicit "분석 실행"
@@ -885,91 +817,15 @@ def test_ux_redesign1j5_scanner_defaults_to_reading_and_separates_explicit_work(
     assert ".scanner-evidence-recovery-inline" in styles
 
 
-def test_ux_redesign1j7_full_news_uses_restrained_cards_and_preserves_compact_news() -> None:
-    panel = Path("frontend/src/components/StockNewsPanel.tsx").read_text(encoding="utf-8")
+def test_event_reference_preserves_async_isolation_and_has_no_news_style() -> None:
+    panel = Path("frontend/src/components/StockEventEvidencePanel.tsx").read_text(encoding="utf-8")
     styles = Path("frontend/src/stock-analysis.css").read_text(encoding="utf-8")
-    scanner = Path("frontend/src/components/ScannerPanel.tsx").read_text(encoding="utf-8")
-    holdings = Path("frontend/src/components/HoldingsWorkspace.tsx").read_text(encoding="utf-8")
-
-    # NEWS.1 request/display counts are unchanged.
-    assert "requestLimit = compact ? 5 : 10" in panel
-    assert "collapsedLimit = compact ? 3 : 5" in panel
-    assert "expandedLimit = compact ? 5 : 10" in panel
-    assert "news?.items.slice(0, expanded ? expandedLimit : collapsedLimit)" in panel
-
-    # Fetch isolation/race protection remains intact.
-    assert "new AbortController()" in panel
-    assert "requestIdRef" in panel
-    assert "requestId !== requestIdRef.current" in panel
+    assert "AbortController" in panel and "requestIdRef" in panel
     assert "controller.signal.aborted" in panel
-    assert "fetchStockNews(code, market, { limit: requestLimit, signal: controller.signal })" in panel
-
-    # Full news presents source -> time -> linked title, while compact keeps time -> source.
-    assert 'className="stock-news-source"' in panel
-    assert 'className="stock-news-time"' in panel
-    compact_meta = panel.index("{compact ? (")
-    compact_source = panel.index('className="stock-news-source"', compact_meta)
-    compact_time = panel.index('className="stock-news-time"', compact_meta)
-    full_branch = panel.index(") : (", compact_meta)
-    full_source = panel.index('className="stock-news-source"', full_branch)
-    full_time = panel.index('className="stock-news-time"', full_branch)
-    assert compact_time < compact_source < full_branch
-    assert full_branch < full_source < full_time
-
-    # The title remains the safe external link for every article.
-    assert '<a href={item.url} target="_blank" rel="noopener noreferrer">{item.title}</a>' in panel
-
-    # The separate "원문" affordance is compact-only; full cards do not reserve a right column for it.
-    origin_start = panel.index('className="stock-news-origin"')
-    compact_guard = panel.rfind("{compact && (", 0, origin_start)
-    assert compact_guard != -1
-    assert "원문 ↗" in panel
-
-    # Full layout is a restrained two-column editorial grid, collapsing to one column when narrow.
-    assert "UX-REDESIGN.1J-7" in styles
-    assert ".stock-news-panel.full .stock-news-list" in styles
-    assert "grid-template-columns: repeat(2, minmax(0, 1fr))" in styles
-    assert ".stock-news-panel.full .stock-news-item" in styles
-    assert "border: 1px solid var(--border-subtle)" in styles
-    assert "border-radius: 8px" in styles
-    assert "@media (max-width: 860px)" in styles
-    responsive_start = styles.index("@media (max-width: 860px)")
-    responsive_end = styles.index("@media (max-width: 720px)", responsive_start)
-    assert "grid-template-columns: 1fr" in styles[responsive_start:responsive_end]
-
-    # Long full titles are bounded to three lines and descriptions remain at two.
-    full_title_start = styles.index(".stock-news-panel.full .stock-news-item h4")
-    full_title_end = styles.index(".stock-news-panel.full .stock-news-item p", full_title_start)
-    full_title = styles[full_title_start:full_title_end]
-    assert "-webkit-line-clamp: 3" in full_title
-    full_description_start = full_title_end
-    full_description_end = styles.index(".stock-news-origin", full_description_start)
-    assert "-webkit-line-clamp: 2" in styles[full_description_start:full_description_end]
-
-    # Compact Scanner/Holdings news keeps its existing row/list contract and separate origin link.
-    assert 'variant="compact"' in scanner
-    assert 'variant="compact"' in holdings
-    compact_style_start = styles.index(".stock-news-panel.compact .stock-news-item")
-    compact_style_end = styles.index(".stock-news-panel.compact .stock-news-item h4", compact_style_start)
-    compact_style = styles[compact_style_start:compact_style_end]
-    assert "display: grid" in compact_style
-    assert "grid-template-columns: minmax(0, 1fr) auto" in compact_style
-    assert ".stock-news-panel.compact .stock-news-origin" in styles
-
-    # Missing metadata keeps explicit fallbacks; no synthetic article text is invented.
-    assert 'sourceName || sourceDomain || "출처 확인"' in panel
-    assert 'return "시각 정보 없음"' in panel
-    assert "{item.description && <p>{item.description}</p>}" in panel
-
-    # Expanding 5 -> 10 is local state only; it does not introduce another fetch path.
-    assert 'onClick={() => setExpanded((value) => !value)}' in panel
-    assert panel.count("fetchStockNews(") == 1
-
-    # NEWS.1 interpretation boundary and local error isolation remain visible.
-    assert "호재·악재 또는 주가 방향을 판정하지 않습니다." in panel
-    assert "최근 뉴스만 불러오지 못했습니다." in panel
-    assert "종목 분석과 전략 계산 결과에는 영향을 주지 않습니다." in panel
-
+    assert "fetchStockEventEvidence" in panel
+    assert "stock-news-" not in styles
+    assert ".stock-event-evidence-panel" in styles
+    assert not Path("frontend/src/components/StockNewsPanel.tsx").exists()
 
 def test_ux_redesign1j6_separates_stock_reads_from_explicit_strategy_execution() -> None:
     app = Path("frontend/src/App.tsx").read_text(encoding="utf-8")

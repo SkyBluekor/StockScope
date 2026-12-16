@@ -421,7 +421,6 @@ export default function App() {
     if (providerResult.status === "fulfilled"
       && typeof providerResult.value?.krx?.configured === "boolean"
       && typeof providerResult.value?.dart?.configured === "boolean"
-      && typeof providerResult.value?.naver_news?.configured === "boolean"
       && typeof providerResult.value?.kis?.enabled === "boolean") {
       setProviders(providerResult.value);
       setProviderStatusFailed(false);

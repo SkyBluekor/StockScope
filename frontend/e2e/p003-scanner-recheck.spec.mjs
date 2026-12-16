@@ -307,7 +307,7 @@ async function setup(page,{matched=false,additional=false,verifiedHistory=false,
     }
     if(req.method()==="GET"&&path==="/api/simulation/jev/review-feature"&&featureResponse)return fulfill(route,featureResponse);
     if(req.method()==="GET"&&path==="/api/health")return fulfill(route,{status:"ok"});
-    if(req.method()==="GET"&&path==="/api/providers/status")return fulfill(route,{krx:{configured:false,role:"MOCK_BLOCKED"},dart:{configured:false,role:"MOCK_BLOCKED"},naver_news:{configured:false,provider_kind:"MOCK",role:"MOCK_BLOCKED"},kis:{enabled:false,role:"MOCK_BLOCKED"},real_trading:false});
+    if(req.method()==="GET"&&path==="/api/providers/status")return fulfill(route,{krx:{configured:false,role:"MOCK_BLOCKED"},dart:{configured:false,role:"MOCK_BLOCKED"},kis:{enabled:false,role:"MOCK_BLOCKED"},real_trading:false});
     if(req.method()==="GET"&&path==="/api/holdings/stocks")return fulfill(route,[]);
     if(req.method()==="GET")return fulfill(route,{items:[],status:"DISABLED",available:false});
     violations.push(path);return fulfill(route,{detail:"Blocked by P0-03 E2E sandbox"},503);
@@ -930,7 +930,7 @@ test("UX-06 provider lookup failure is not missing configuration or live connect
   let fail=true;
   await page.route("**/api/providers/status",route=>fail?fulfill(route,{detail:"합성 설정 조회 실패"},503):fulfill(route,{
     krx:{configured:true,role:"mock"},dart:{configured:true,role:"mock"},
-    naver_news:{configured:true,provider_kind:"mock",role:"mock"},kis:{enabled:false,role:"mock"},real_trading:false
+    kis:{enabled:false,role:"mock"},real_trading:false
   }));
   await page.reload();
   const trigger=page.locator(".data-status-trigger");
@@ -1111,7 +1111,8 @@ test("UX-R03 rich Scanner keeps risk and action visible, details progressive",as
   await expect(decision).toContainText("6/9 조건 충족");
   await expect(decision.locator(".scanner-r03-key-reasons").getByText(/합성 중요 위험 경고/)).toBeVisible();
   await expect(decision.getByText("현재 가격 미확인 · 지금 진입 판단 불가",{exact:true})).toBeVisible();
-  await expect(detail.locator(".stock-news-panel")).toHaveCount(0);
+  await expect(detail.getByRole("tab",{name:"뉴스",exact:true})).toHaveCount(0);
+  await expect(detail.getByRole("region",{name:"최근 뉴스",exact:true})).toHaveCount(0);
   await expect(decision.getByRole("region",{name:"해외 금리 참고자료"})).not.toBeVisible();
   await expect(detail.getByRole("button",{name:"전문 분석 보기 →",exact:true})).toBeVisible();
   await expect(detail.getByRole("button",{name:"이 후보 최신 확정 일봉으로 다시 판단"})).toBeVisible();
@@ -1661,7 +1662,7 @@ test("UX-R06 status distinguishes unavailable backend, missing configuration and
   const {calls,violations,pageErrors}=await setup(page);
   let health=false,configured=false;
   await page.route("**/api/health",route=>health?fulfill(route,{status:"ok"}):fulfill(route,{detail:"테스트 연결 실패"},503));
-  await page.route("**/api/providers/status",route=>health?fulfill(route,{krx:{configured,role:"market"},dart:{configured:true,role:"disclosure"},naver_news:{configured:true,provider_kind:"mock",role:"news"},kis:{enabled:false,role:"broker"},real_trading:false}):fulfill(route,{detail:"설정 미확인"},503));
+  await page.route("**/api/providers/status",route=>health?fulfill(route,{krx:{configured,role:"market"},dart:{configured:true,role:"disclosure"},kis:{enabled:false,role:"broker"},real_trading:false}):fulfill(route,{detail:"설정 미확인"},503));
   const breadth={total:100,up:30,down:60,flat:10,up_ratio:.3,avg_abs_change_rate:2};
   await page.route("**/api/market/dashboard",route=>fulfill(route,{
     real_trading:false,data_date:"2026-12-03",requested_date:"2026-12-04",fallback_used:true,

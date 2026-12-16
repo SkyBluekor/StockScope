@@ -630,6 +630,7 @@ class EventEvidenceAsOfReader:
                     if (
                         not source_kinds
                         or "TEST_SYNTHETIC" in source_kinds
+                        or "NAVER_NEWS" in source_kinds
                     ):
                         diagnostics["excluded_synthetic_count"] += 1
                         continue

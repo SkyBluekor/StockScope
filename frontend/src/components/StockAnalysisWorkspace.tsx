@@ -7,7 +7,7 @@ import { analysisContractMessage, dataContractStatusLabel, dataContractTone } fr
 import type { StockQuotePollingState } from "../hooks/useStockQuote";
 import type { StockQuoteStreamState } from "../services/quoteStream";
 import StockAnalysisPriceChart from "./StockAnalysisPriceChart";
-import StockNewsPanel from "./StockNewsPanel";
+import StockEventEvidencePanel from "./StockEventEvidencePanel";
 import StockTrackingActions from "./StockTrackingActions";
 import StockQuoteStrip from "./StockQuoteStrip";
 import MacroEventReferenceInline from "./MacroEventReferenceInline";
@@ -328,7 +328,7 @@ export default function StockAnalysisWorkspace({
             )}
           </div>
           {selectedStockName && stockCode && (
-            <StockNewsPanel code={stockCode} market={stockMarket} companyLabel={selectedStockName} />
+            <StockEventEvidencePanel code={stockCode} market={stockMarket} />
           )}
         </>
       ) : (
@@ -616,11 +616,7 @@ export default function StockAnalysisWorkspace({
             <StockAnalysisPriceChart code={stock.code} market={stock.market} analysis={strategyAnalysis} />
           </section>
 
-          <StockNewsPanel
-            code={stock.code}
-            market={stock.market}
-            companyLabel={stock.company.corp_name ?? stock.stock.name ?? selectedStockName}
-          />
+          <StockEventEvidencePanel code={stock.code} market={stock.market} />
 
           {strategyAnalysis && (
             <section className="stock-analysis-style-summary stock-analysis-style-section">

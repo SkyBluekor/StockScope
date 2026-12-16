@@ -41,7 +41,6 @@ import {
   readActiveDataTask,
   writeActiveDataTask,
 } from "../services/dataTask";
-import StockNewsPanel from "./StockNewsPanel";
 import ScannerDecisionSummary from "./ScannerDecisionSummary";
 import ScannerPositionBoundaryCard from "./ScannerPositionBoundaryCard";
 import ScannerPriceStatus from "./ScannerPriceStatus";
@@ -459,7 +458,7 @@ function CandidateDetail({
   const canPrepareEvidence = evidencePreparationAvailable(candidate);
   const targetCap = targetCapExplanation(candidate);
   const s29 = scannerCandidateEvidence(candidate, rank - 1);
-  const [activeTab, setActiveTab] = useState<"summary" | "strategy" | "ai" | "history" | "news">("summary");
+  const [activeTab, setActiveTab] = useState<"summary" | "strategy" | "ai" | "history">("summary");
   // Lives above tab panels so a manual quote survives tab switches, never stock switches.
   const { snapshot: quoteSnapshot, checkPrice } = useScannerQuote(candidate);
   const tabs = [
@@ -467,7 +466,6 @@ function CandidateDetail({
     { id: "strategy", label: "전략·가격" },
     { id: "ai", label: "AI 검토" },
     { id: "history", label: "과거 검증" },
-    { id: "news", label: "뉴스" },
   ] as const;
   const aiTruth = scannerAiReviewStatus({
     candidate, result, enabled: aiReviewEnabled, available: aiReviewAvailable,
@@ -762,10 +760,6 @@ function CandidateDetail({
             )}
 
           </div>
-        )}
-        {activeTab === "news" && (
-          <StockNewsPanel key={candidateKey(candidate) + "-news"} code={candidate.code}
-            market={candidate.market} companyLabel={candidate.name} variant="compact" />
         )}
       </div>
       <footer className="scanner-selected-action scanner-ux5-action">
