@@ -234,7 +234,7 @@ def test_ux_redesign1g_past_performance_reuses_exact_session_result_without_rean
 
     # Past performance is explicitly optional and can return to stock analysis.
     assert "선택적 과거 검증" in backtest
-    assert "이 검증을 실행하지 않아도 종목 분석과 관심·보유 관리는 사용할 수 있습니다." in backtest
+    assert "과거 전략 비교 · 현재 판단과 별도" in backtest
     assert "onBackToAnalysis?: () => void" in backtest
     assert 'onBackToAnalysis={() => navigateApp("analysis")}' in app
 
@@ -275,7 +275,7 @@ def test_ux_redesign1g_past_performance_reuses_exact_session_result_without_rean
     assert "요청한 기간 전체와 실제 확보된 종목 데이터 범위가 다릅니다." in backtest
 
     # Existing Scanner context and advanced Exit research are still retained.
-    assert "종목 찾기에서 넘어온 현재 판단" in backtest
+    assert "탐색 당시 판단" in backtest
     assert "scannerContextMatchesDate" in backtest
     assert "고급 검증 · Exit 정책 연구" in backtest
     assert "createExitPolicyValidationJob" in backtest
@@ -489,8 +489,10 @@ def test_ux_redesign1j2_preserves_ui_context_and_rejects_stale_async_results() -
         assert "signal: options.signal" in read_block
 
     # Tracking returns to the user's last sub-view but never starts validation automatically.
-    assert "useState<TrackingMode>(readTrackingMode)" in tracking
-    assert "writeTrackingMode(next)" in tracking
+    assert "useState(performanceView)" in app
+    assert "readTrackingMode()" in session
+    assert "writeTrackingMode(mode)" in app
+    assert 'onView(key)' in tracking
     assert "create" not in tracking.lower()
 
 
@@ -729,7 +731,7 @@ def test_ux_redesign1j5_scanner_defaults_to_reading_and_separates_explicit_work(
     assert "holdingsReady && !isWatched && !isHeld" in detail
     assert "disabled={actionBusy} onClick={onAddWatch}" in detail
     assert "onRegisterHeld" not in detail
-    assert "전문 분석 보기 →" in detail
+    assert "종목 분석 →" in detail
     assert "onClick={onAnalyze}" in detail
     assert "내 종목 관리 →" in detail
     assert "scanner-selected-management-summary" in detail
@@ -752,7 +754,7 @@ def test_ux_redesign1j5_scanner_defaults_to_reading_and_separates_explicit_work(
     force_option_end = scanner.index("</details>", force_option_start)
     force_option = scanner[force_option_start:force_option_end]
     assert "runScanner(true)" in force_option
-    assert "현재 저장된 Scanner 계산 결과를 사용하지 않고" in force_option
+    assert "저장된 결과를 건너뛰고 다시 계산합니다." in force_option
     assert ">다시 분석</button>" not in scanner
     assert "runScanner(Boolean(result))" not in scanner
 
@@ -880,7 +882,7 @@ def test_ux_redesign1j6_separates_stock_reads_from_explicit_strategy_execution()
     assert "변경값으로 다시 분석" in workspace
     assert "분석 실행 옵션" in workspace
     assert "같은 조건으로 다시 분석" in workspace
-    assert "현재 세션의 분석 결과를 표시 중입니다." in workspace
+    assert "확정 일봉 분석 완료" in workspace
     assert "최신 분석" not in workspace
 
     # UX-R04: optional scenario inputs are directly beside the single run stage.
@@ -1052,7 +1054,8 @@ def test_j8_3_frontend_data_contract_integration() -> None:
 
     # Analysis UI explicitly labels stored server analysis separately from the session Strategy result.
     assert "저장된 분석 상태" in workspace
-    assert "서버에 저장된 Holdings 분석 상태를 별도로 확인합니다." in workspace
+    assert "storedAnalysisMessage = analysisContractMessage(dataContract)" in workspace
+    assert 'storedAnalysisMessage ?? "내 종목에 저장한 분석을 확인합니다."' in workspace
     assert "stock-analysis-data-state" in workspace
     assert "strategyAnalysis" in workspace
 

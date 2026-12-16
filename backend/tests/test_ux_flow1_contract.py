@@ -78,7 +78,8 @@ def test_checkpoint2_legacy_expert_analysis_is_secondary() -> None:
 
     assert '<details className="stock-analysis-expert-details">' in workspace
     assert "전문 분석·세부 설정" in workspace
-    assert workspace.index("StockNewsPanel") < workspace.index("stock-analysis-expert-details")
+    assert "StockNewsPanel" not in workspace
+    assert workspace.index("<StockTrackingActions") < workspace.index("stock-analysis-expert-details")
     assert ".stock-analysis-expert-details" in css
 
 
@@ -92,11 +93,11 @@ def test_checkpoint2_market_overview_is_default_entry() -> None:
     assert 'return "dashboard";' in app
     assert 'window.history.replaceState({}, "", "/dashboard")' in app
     assert 'appPage === "dashboard" && dashboard == null' in app
-    assert '>시장 현황</button>' in app
+    assert '["dashboard", "오늘"]' in app
     assert '<MarketOverviewWorkspace' in app
-    assert "<h1>시장 현황</h1>" in overview
+    assert "<h1>오늘의 투자 현황</h1>" in overview
     assert "오늘 시장의 흐름" not in overview
-    assert "종목 후보 찾기" in overview
+    assert "전체 후보 찾기" in overview
     assert "종목 분석" in overview
     assert "내 종목 관리" in overview
 

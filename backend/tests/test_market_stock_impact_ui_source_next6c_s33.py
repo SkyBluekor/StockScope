@@ -139,10 +139,10 @@ def test_old_market_impact_frontend_files_are_removed():
     assert all(not path.exists() for path in old_paths)
 
 
-def test_s4_keeps_news_event_detail_and_does_not_add_app_level_state():
+def test_s4_keeps_event_detail_and_does_not_add_app_level_state():
     app = (ROOT / "frontend/src/App.tsx").read_text(encoding="utf-8")
-    news = (
-        ROOT / "frontend/src/components/StockNewsPanel.tsx"
+    events = (
+        ROOT / "frontend/src/components/StockEventEvidencePanel.tsx"
     ).read_text(encoding="utf-8")
     backend_api = (
         ROOT / "backend/app/api/macro.py"
@@ -150,6 +150,6 @@ def test_s4_keeps_news_event_detail_and_does_not_add_app_level_state():
 
     assert "MacroEventReferenceInline" not in app
     assert "macroEventReference" not in app
-    assert "fetchStockEventEvidence" in news
-    assert "검증된 이벤트 근거" in news
+    assert "fetchStockEventEvidence" in events
+    assert "검증된 이벤트 근거" in events
     assert "NEXT-6D-S4" not in backend_api

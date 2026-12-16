@@ -480,7 +480,7 @@ export default function SimulationWorkspace() {
   return (
     <section className="simulation-workspace sim-validation-foundation">
       <header className="sim-page-head">
-        <div><span className="sim-eyebrow">Scanner 전략 전체 검증</span><h1>전략 성과 검증</h1><p>과거 판단을 거래일별로 재현하고, 저장된 후보가 이후 실제로 어떻게 움직였는지 확인합니다.</p></div>
+        <div><h1>전략 성과 검증</h1><p>거래일별로 과거 판단과 이후 가격 변화를 확인합니다.</p></div>
         {preview && <div className="sim-date-block"><span>Market Store 최신</span><strong>{dateText(preview.market_data_latest_date)}</strong><small>{preview.partial_end_month ? "현재 월은 확보된 거래일까지" : "확정 데이터 기준"}</small></div>}
       </header>
 
@@ -495,7 +495,7 @@ export default function SimulationWorkspace() {
 
       {mode === "new" ? <>
         <section className="sim-validation-block">
-          <div className="sim-section-head"><div><span className="sim-section-kicker">검증 설정</span><h2>무엇을, 어느 기간에 검증할지 저장합니다.</h2></div><small>최소 60 실제 거래일</small></div>
+          <div className="sim-section-head"><div><h2>검증 대상과 기간</h2></div><small>최소 60 실제 거래일</small></div>
 
           <div className="sim-validation-row sim-validation-name-row">
             <span>검증 이름</span>
@@ -546,12 +546,12 @@ export default function SimulationWorkspace() {
         </section>
 
         <section className="sim-validation-block sim-draft-action">
-          <div><span className="sim-section-kicker">저장</span><h2>설정을 먼저 보존합니다.</h2><p>저장된 설정은 검증 대상·Scanner 버전·시장·실제 거래일 범위를 함께 남깁니다. 실행 엔진은 다음 단계에서 이 설정을 읽어 사용합니다.</p></div>
+          <div><h2>조건 저장</h2><p>검증 대상, 탐색 버전, 시장, 거래일 범위를 저장합니다.</p></div>
           <button className="sim-primary" disabled={busy || !preview?.valid || !draftName.trim()} onClick={() => void saveDraft()}>{busy ? "처리 중…" : "설정 저장"}</button>
         </section>
 
         <section className="sim-validation-block sim-replay-intro">
-          <div><span className="sim-section-kicker">과거 Scanner 재생</span><h2>저장 후 실제 거래일별 판단을 재현합니다.</h2><p>선택한 날짜 당시까지 Market Store에 저장된 데이터만 사용합니다. 거래 체결과 수익률 평가는 다음 검증 단계에서 수행합니다.</p></div>
+          <div><h2>과거 판단 재현</h2><p>각 거래일까지 저장된 자료만 사용합니다. 체결과 수익률은 다음 단계에서 평가합니다.</p></div>
         </section>
       </> : <section className="sim-validation-block">
         <div className="sim-section-head"><div><span className="sim-section-kicker">보존 데이터</span><h2>저장된 검증</h2></div><button className="sim-secondary" onClick={startNew}>+ 새 검증</button></div>

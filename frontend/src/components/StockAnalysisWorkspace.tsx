@@ -50,6 +50,7 @@ type Props = {
   originEvidence?: ScannerOriginEvidence | null;
   holdingReference?: HoldingReviewReference | null;
   onBackToScanner: () => void;
+  onBacktest: () => void;
   onOpenHoldings: (target: { market: "KOSPI" | "KOSDAQ"; ticker: string; name: string }) => void;
   scenarioSettings?: ReactNode;
   children?: ReactNode;
@@ -159,6 +160,7 @@ export default function StockAnalysisWorkspace({
   originEvidence,
   holdingReference,
   onBackToScanner,
+  onBacktest,
   onOpenHoldings,
   scenarioSettings,
   children,
@@ -189,19 +191,12 @@ export default function StockAnalysisWorkspace({
   return (
     <section className="stock-analysis-workspace">
       <header className="stock-analysis-page-head">
-        <div>
-          <span className="eyebrow">STOCK ANALYSIS</span>
-          <h1>종목 분석</h1>
-          <p>확정 일봉 분석을 확인하고, 필요할 때 참고가격 시나리오를 별도로 비교합니다.</p>
+        <h1>종목 분석</h1>
+        <div className="flow-actions">
+          {scannerOrigin && <button type="button" onClick={onBackToScanner}>후보 목록으로 돌아가기</button>}
+          <button type="button" onClick={onBacktest}>종목 과거 성과</button>
         </div>
       </header>
-
-      {scannerOrigin && (
-        <div className="stock-analysis-origin" role="status">
-          <span>종목 후보 찾기에서 선택한 종목입니다.</span>
-          <button type="button" onClick={onBackToScanner}>후보 목록으로 돌아가기</button>
-        </div>
-      )}
 
       {scannerOrigin && originEvidence && (
         <section className="stock-analysis-data-state" aria-label="선택 당시 Scanner 판단">
@@ -211,11 +206,12 @@ export default function StockAnalysisWorkspace({
             <small>{originEvidence.reason}</small>
             <small>조건 {originEvidence.passed ?? "?"}/{originEvidence.total ?? "?"}
               {originEvidence.rank != null ? " · 당시 순위 "+originEvidence.rank : ""}
-              {" · 위험 "+(originEvidence.riskStatus ?? "미확인")}</small>
-            {originEvidence.generatedAt && <small>탐색 결과 생성 {originEvidence.generatedAt}</small>}
-            <small>탐색 화면에서 전달된 당시 참고 · DB 원본 검증을 대신하지 않습니다.
-              {originEvidence.captureStatus ? " 저장 상태 "+originEvidence.captureStatus : " 저장 상태 미확인"}</small>
-            {originEvidence.captureId && <details><summary>기록 참조</summary><small>{originEvidence.captureId}</small></details>}
+              {" · 위험 "+(originEvidence.riskStatus === "REVIEW" ? "확인 필요" : originEvidence.riskStatus ?? "미확인")}</small>
+            <details><summary>저장 기록 · {originEvidence.captureStatus === "COMPLETE" ? "완료" : originEvidence.captureStatus || "미확인"}</summary>
+              <small>탐색 당시 참고 정보 · 원본 검증 별도</small>
+              {originEvidence.generatedAt && <small>생성 {originEvidence.generatedAt}</small>}
+              {originEvidence.captureId && <small>{originEvidence.captureId}</small>}
+            </details>
           </div>
           <div className="stock-analysis-resource-state">
             <span>반대 근거와 다음 확인</span>
@@ -228,7 +224,7 @@ export default function StockAnalysisWorkspace({
             <span>현재 조회와 구분</span>
             <strong>{stock ? "현재 조회 일봉 "+formatDate(stock.data_date) : "현재 일봉 확인 전"}</strong>
             <small>{strategyBasisDate ? "별도 전략 분석 기준 "+formatDate(strategyBasisDate) : "현재 전략 재분석 전"}</small>
-            <small>현재 정보로 당시 추천을 수정하거나 실제 보유 계획을 자동 변경하지 않습니다.</small>
+            <small>당시 추천과 보유 계획은 유지됩니다.</small>
           </div>
         </section>
       )}
@@ -280,7 +276,7 @@ export default function StockAnalysisWorkspace({
           {stockSearchOpen && stockQuery.trim().length >= 2 && (
             <div className="stock-suggestions">
               {stockSearchResults.map((item) => (
-                <button type="button" key={`${item.market}-${item.code}`} onMouseDown={() => onChooseStock(item)}>
+                <button type="button" key={`${item.market}-${item.code}`} onClick={() => onChooseStock(item)}>
                   <span className={`market-badge ${item.market.toLowerCase()}`}>{item.market}</span>
                   <div>
                     <strong>{item.name}</strong>
@@ -356,10 +352,56 @@ export default function StockAnalysisWorkspace({
                 </div>
               </div>
             </div>
-            <div className="stock-analysis-head-actions">
-              <small>기본 정보와 차트는 조회 즉시 표시됩니다.</small>
-              <small>전략 계산은 필요할 때 직접 실행합니다.</small>
+          </section>
+
+          {scenarioSettings && <section className="stock-analysis-scenario-stage" aria-label="가상 분석 설정">{scenarioSettings}</section>}
+
+          <section className={`stock-analysis-execution ${analysisOutdated ? "outdated" : strategyAnalysis ? "has-result" : "not-run"}`}>
+            <div>
+              <h3>전략 분석</h3>
+              {!strategyAnalysis ? (
+                <p>{strategyBusy ? "확정 일봉 기준 전략 분석을 계산하고 있습니다." : strategyMessage}</p>
+              ) : analysisOutdated ? (
+                <p>이전 입력 기준입니다. 변경한 조건으로 다시 분석하세요.</p>
+              ) : strategyBusy ? (
+                <p>계산 중입니다. 완료될 때까지 이전 결과를 표시합니다.</p>
+              ) : (
+                <p>
+                  {manualReferenceBasis
+                    ? "참고가격 시나리오 분석 완료"
+                    : confirmedEodBasis
+                      ? "확정 일봉 분석 완료"
+                      : "분석 기준 확인 중"}
+                  {strategyBasisDate
+                    ? manualReferenceBasis
+                      ? ` · 기초 확정 일봉 ${formatDate(strategyBasisDate)}`
+                      : ` · 기준 ${formatDate(strategyBasisDate)}`
+                    : ""}
+                </p>
+              )}
+              {strategyAnalysis && <small className="stock-analysis-execution-status">{strategyMessage}</small>}
             </div>
+
+            {!strategyAnalysis ? (
+              <button type="button" className="stock-analysis-run" onClick={onRunAnalysis} disabled={strategyBusy}>
+                {strategyBusy ? "전략 분석 중..." : "전략 분석 실행"}
+              </button>
+            ) : analysisOutdated ? (
+              <button type="button" className="stock-analysis-run" onClick={onRunAnalysis} disabled={strategyBusy}>
+                {strategyBusy ? "전략 분석 중..." : "변경값으로 다시 분석"}
+              </button>
+            ) : (
+              <details className="stock-analysis-run-options">
+                <summary>분석 실행 옵션</summary>
+                <div>
+                  <strong>같은 조건으로 다시 분석</strong>
+                  <p>새 분석이 끝날 때까지 기존 결과를 유지합니다.</p>
+                  <button type="button" onClick={onRunAnalysis} disabled={strategyBusy}>
+                    {strategyBusy ? "새 분석 계산 중..." : "같은 조건으로 다시 분석"}
+                  </button>
+                </div>
+              </details>
+            )}
           </section>
 
           <StockQuoteStrip
@@ -394,7 +436,7 @@ export default function StockAnalysisWorkspace({
               <strong className={storedAnalysisResource ? `tone-${dataContractTone(storedAnalysisResource.status)}` : ""}>
                 {storedAnalysisResource ? dataContractStatusLabel(storedAnalysisResource.status) : "상태 미확인"}
               </strong>
-              <small>{storedAnalysisMessage ?? "서버에 저장된 Holdings 분석 상태를 별도로 확인합니다."}</small>
+              <small>{storedAnalysisMessage ?? "내 종목에 저장한 분석을 확인합니다."}</small>
             </div>
             {dataContractError && (
               <button type="button" className="stock-analysis-contract-retry" onClick={onRefreshDataContract}>
@@ -402,57 +444,6 @@ export default function StockAnalysisWorkspace({
               </button>
             )}
           </div>
-
-          {scenarioSettings && <section className="stock-analysis-scenario-stage" aria-label="가상 분석 설정">{scenarioSettings}</section>}
-
-          <section className={`stock-analysis-execution ${analysisOutdated ? "outdated" : strategyAnalysis ? "has-result" : "not-run"}`}>
-            <div>
-              <span>STOCKSCOPE STRATEGY</span>
-              <h3>전략 분석</h3>
-              {!strategyAnalysis ? (
-                <p>{strategyBusy ? "확정 일봉 기준 전략 분석을 계산하고 있습니다." : strategyMessage}</p>
-              ) : analysisOutdated ? (
-                <p>입력값이 변경되었습니다. 아래 결과는 이전 입력 기준이며, 변경한 조건은 아직 반영되지 않았습니다.</p>
-              ) : strategyBusy ? (
-                <p>새 분석을 계산 중입니다. 현재 표시 중인 이전 완료 결과는 그대로 유지합니다.</p>
-              ) : (
-                <p>
-                  {manualReferenceBasis
-                    ? "현재 세션의 참고가격 시나리오 결과를 표시 중입니다."
-                    : confirmedEodBasis
-                      ? "현재 세션의 분석 결과를 표시 중입니다."
-                      : "현재 세션의 분석 결과를 표시 중이며, 응답의 분석 기준을 확인하고 있습니다."}
-                  {strategyBasisDate
-                    ? manualReferenceBasis
-                      ? ` · 기초 확정 일봉 ${formatDate(strategyBasisDate)}`
-                      : ` · 기준 ${formatDate(strategyBasisDate)} 확정 일봉`
-                    : ""}
-                </p>
-              )}
-              {strategyAnalysis && <small className="stock-analysis-execution-status">{strategyMessage}</small>}
-            </div>
-
-            {!strategyAnalysis ? (
-              <button type="button" className="stock-analysis-run" onClick={onRunAnalysis} disabled={strategyBusy}>
-                {strategyBusy ? "전략 분석 중..." : "전략 분석 실행"}
-              </button>
-            ) : analysisOutdated ? (
-              <button type="button" className="stock-analysis-run" onClick={onRunAnalysis} disabled={strategyBusy}>
-                {strategyBusy ? "전략 분석 중..." : "변경값으로 다시 분석"}
-              </button>
-            ) : (
-              <details className="stock-analysis-run-options">
-                <summary>분석 실행 옵션</summary>
-                <div>
-                  <strong>같은 조건으로 다시 분석</strong>
-                  <p>현재 입력 조건으로 Strategy 분석을 새로 실행합니다. 기존 결과는 새 분석이 성공할 때까지 유지합니다.</p>
-                  <button type="button" onClick={onRunAnalysis} disabled={strategyBusy}>
-                    {strategyBusy ? "새 분석 계산 중..." : "같은 조건으로 다시 분석"}
-                  </button>
-                </div>
-              </details>
-            )}
-          </section>
 
           {strategyAnalysis && summary && (
             <>

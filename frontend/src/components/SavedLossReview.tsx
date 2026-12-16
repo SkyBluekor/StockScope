@@ -1,4 +1,5 @@
-import {useState} from "react";
+import CaptureObservationJournal from "./CaptureObservationJournal";
+import {useEffect, useRef, useState} from "react";
 import "./recommendationPerformanceReview.css";
 type Loss={capture_id:string;sample_index:number;market:string;ticker:string;name?:string;strategy:string;signal_date:string;entry_date:string;exit_date:string;entry_price?:number;exit_price?:number;stop_price?:number;signal_close?:number;signal_reference_stop?:number;target1_price?:number;net_pnl_won:number;net_return_pct?:number;exit_reason?:string;classification:string;snapshot_hash?:string;policy_id?:string;source_scanner_version?:string;source_input_fingerprint?:string;integrity_category?:string};
 type Blocked={capture_id:string;sample_index:number;market:string;ticker:string;name?:string;signal_date:string;prior_loss_capture_id:string;prior_loss_sample_index:number;prior_loss_exit_date:string;net_pnl_won:number|null};
@@ -12,6 +13,15 @@ const reasons:Record<string,string>={CAPTURE_LIMIT:"추천 회차 한도 초과"
 const money=(v?:number|null,signed=false)=>v==null?"—":(signed&&v>0?"+":"")+v.toLocaleString("ko-KR",{maximumFractionDigits:0})+"원";
 const hypothesis=(k:string)=>({GAP_STOP:"갭 위험 또는 종목 변동성 조건이 부족했는지 조사",STOP:"진입 조건·손절 거리와 시장 환경 조사",SAME_DAY_STOP_PRIORITY:"일봉 내 체결 순서 불확실성 검토",COST_ERODED_GAIN:"비용 대비 목표 이익 폭 검토",TRAILING_LOSS:"보호선 갱신 및 이익 반납 범위 조사",TIME_EXIT_LOSS:"보유기간·추세 지속성 검토"} as Record<string,string>)[k]??"당시 청산 정책과 가격 근거 검토";
 export default function SavedLossReview(){
+  const [source,setSource]=useState<Loss|null>(null);
+  const opener = useRef<HTMLButtonElement>(null);
+  const sourcePanel = useRef<HTMLElement>(null);
+  useEffect(() => {
+    if (source) {
+      sourcePanel.current?.focus({preventScroll:true});
+      sourcePanel.current?.scrollIntoView({block:"start"});
+    }
+  }, [source]);
   const [windowDays,setWindowDays]=useState(30),[days,setDays]=useState(20),[budget,setBudget]=useState("1000000"),[cost,setCost]=useState(".3");
   const [busy,setBusy]=useState(false),[error,setError]=useState(""),[report,setReport]=useState<Report|null>(null);
   const [filter,setFilter]=useState("ALL"),[search,setSearch]=useState(""),[cooldown,setCooldown]=useState(5);
@@ -22,7 +32,7 @@ export default function SavedLossReview(){
   const rows=(report?.losses??[]).filter(r=>(filter==="ALL"||r.classification===filter)&&[r.name,r.ticker,r.strategy].some(v=>String(v??"").toLowerCase().includes(search.trim().toLowerCase())));
   const comparison=report?.comparisons?.find(r=>r.cooldown_sessions===cooldown);
   async function run(){
-    if(!valid||busy)return;setBusy(true);setError("");setReport(null);
+    if(!valid||busy)return;setBusy(true);setError("");setReport(null);setSource(null);
     try{
       const q=new URLSearchParams({window_days:String(windowDays),holding_days:String(days),purchase_budget_won:String(amount),round_trip_cost_pct:String(fee)});
       const response=await fetch("/api/simulation/prospective/paper-loss-review?"+q,{cache:"no-store"});
@@ -35,13 +45,13 @@ export default function SavedLossReview(){
     }catch(e){setError(e instanceof Error?e.message:"실패 분석 조회 실패");}finally{setBusy(false);}
   }
   return <section className="scanner-capture-journal paper-review" aria-label="추천 실패 분석">
-    <header className="scanner-capture-journal-head"><div><strong>추천 실패 분석</strong><p>추천 당시 원본과 가상 청산 결과를 연결해 손실 유형과 반복 추천 제한의 반례를 확인합니다.</p></div></header>
+    <header className="scanner-capture-journal-head"><div><strong>추천 실패 분석</strong><p>가상 청산 손실과 재추천 제한의 영향을 비교합니다.</p></div></header>
     <div className="paper-controls"><label>조회 기간<select value={windowDays} disabled={busy} onChange={e=>setWindowDays(Number(e.target.value))}>{[[7,"1주"],[30,"1개월"],[90,"3개월"]].map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
       <label>종목당 가상 원금<input type="number" min="1" max="100000000" value={budget} disabled={busy} onChange={e=>setBudget(e.target.value)}/></label>
       <label>보유기간<select value={days} disabled={busy} onChange={e=>setDays(Number(e.target.value))}>{[5,10,20].map(v=><option key={v} value={v}>{v}거래일</option>)}</select></label>
       <label>왕복 비용 (%)<input type="number" min="0" max="5" step=".05" value={cost} disabled={busy} onChange={e=>setCost(e.target.value)}/></label>
       <button type="button" className="paper-run" disabled={busy||!valid} onClick={()=>void run()}>{busy?"분석 중…":"저장 추천 실패 분석"}</button></div>
-    <p className="scanner-capture-journal-note">실제 추천 정책 변경 없음 · 저장 원본 재생만 수행합니다. 손절 유형은 관측 사실이고 원인 설명은 검증해야 할 가설입니다. 최대 30회차·1,000후보.</p>
+    <p className="scanner-capture-journal-note">실제 추천 정책 변경 없음 · 최대 30회차, 1,000후보. 손절 유형은 관측 결과이며 원인은 가설입니다.</p>
     {error&&<p role="alert">{error}</p>}{busy&&<p role="status">저장 추천과 확정 시세를 대조합니다.</p>}
     {report&&report.status!=="READY"&&<p role="status">분석 보류 · {reasons[report.reason??""]??report.reason??report.status} {report.detail}</p>}
     {report?.status==="READY"&&a&&c&&<>
@@ -50,8 +60,17 @@ export default function SavedLossReview(){
       <div className="paper-kpis"><div><small>청산 손실 신호</small><strong>{c.loss_count}건</strong></div><div><small>독립 신호 손실 합계</small><strong className="paper-negative">{money(c.loss_count?-(report.losses??[]).reduce((sum,r)=>sum-r.net_pnl_won,0):null,true)}</strong></div><div><small>청산 손실 비율</small><strong>{c.closed_eligible_count?(100*c.loss_count/c.closed_eligible_count).toFixed(1)+"%":"—"}</strong></div></div>
       <h3>전략별 손실 유형</h3>
       <div className="scanner-capture-journal-table-wrap"><table className="paper-table"><thead><tr><th>전략</th><th>청산 / 손실</th><th>손실 합계</th><th>청산 순손익</th><th>관측 유형</th></tr></thead><tbody>{report.strategies?.map(r=><tr key={r.strategy}><th>{r.strategy}</th><td>{r.closed_count} / {r.loss_count}</td><td>{money(-r.loss_won,true)}</td><td>{money(r.net_pnl_won,true)}</td><td>{Object.entries(r.types).map(([k,v])=>(classes[k]??k)+" "+v+"건").join(" · ")||"손실 없음"}</td></tr>)}</tbody></table></div>
-      <div className="paper-list-head"><strong>개별 손실 사례</strong><label>유형 <select value={filter} onChange={e=>setFilter(e.target.value)}><option value="ALL">전체</option>{Object.entries(classes).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label><label>종목·전략 <input value={search} onChange={e=>setSearch(e.target.value)}/></label></div>
-      <div className="scanner-capture-journal-table-wrap" role="region" aria-label="개별 추천 손실 사례" tabIndex={0}><table className="paper-table"><thead><tr><th>추천일 / 종목</th><th>진입 / 청산</th><th>손실 / 관측 유형</th><th>당시 근거와 조사 가설</th></tr></thead><tbody>{rows.map(r=><tr key={r.capture_id+":"+r.sample_index}><th>{r.name||r.ticker}<small>{r.signal_date} · {r.market} {r.ticker}</small><small>{r.strategy}</small></th><td>{r.entry_date} · {money(r.entry_price)}<small>{r.exit_date} · {money(r.exit_price)}</small><small>적용 손절 {money(r.stop_price)}</small></td><td className="paper-negative">{money(r.net_pnl_won,true)}<small>{r.net_return_pct?.toFixed(2)}%</small><small>{classes[r.classification]??r.classification}</small></td><td>{hypothesis(r.classification)}<details><summary>추천 원본 식별 정보</summary><small>회차 {r.capture_id} / 후보 {r.sample_index}</small><small>원본 지문 {r.snapshot_hash??"미확인"}</small><small>신호 종가 {money(r.signal_close)} · 당시 손절 참고 {money(r.signal_reference_stop)}</small><small>당시 정책 {r.policy_id??"미확인"} · {r.source_scanner_version??"버전 미확인"}</small><small>근거 {r.integrity_category??"미확인"} · 시장/업종/기업행위 등 대립 설명 미검증</small></details></td></tr>)}</tbody></table>{!rows.length&&<p>해당 조건의 적격 손실 사례가 없습니다.</p>}</div>
+      <div className="paper-list-head"><strong>개별 손실 사례</strong><label>유형 <select value={filter} onChange={e=>{setSource(null);setFilter(e.target.value);}}><option value="ALL">전체</option>{Object.entries(classes).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label><label>종목·전략 <input value={search} onChange={e=>{setSource(null);setSearch(e.target.value);}}/></label></div>
+      <div className="scanner-capture-journal-table-wrap" role="region" aria-label="개별 추천 손실 사례" tabIndex={0}><table className="paper-table"><thead><tr><th>추천일 / 종목</th><th>진입 / 청산</th><th>손실 / 관측 유형</th><th>당시 근거와 조사 가설</th></tr></thead><tbody>{rows.map(r=><tr key={r.capture_id+":"+r.sample_index}><th>{r.name||r.ticker}<small>{r.signal_date} · {r.market} {r.ticker}</small><small>{r.strategy}</small></th><td>{r.entry_date} · {money(r.entry_price)}<small>{r.exit_date} · {money(r.exit_price)}</small><small>적용 손절 {money(r.stop_price)}</small></td><td className="paper-negative">{money(r.net_pnl_won,true)}<small>{r.net_return_pct?.toFixed(2)}%</small><small>{classes[r.classification]??r.classification}</small></td><td>{hypothesis(r.classification)}
+        <button className="flow-jump" aria-expanded={source===r}
+          onClick={event=>{opener.current=event.currentTarget;setSource(source===r?null:r);}}>{source===r?"닫기":"당시 추천 보기"}</button>
+        <details><summary>추천 원본 식별 정보</summary><small>회차 {r.capture_id} / 후보 {r.sample_index}</small><small>원본 지문 {r.snapshot_hash??"미확인"}</small><small>신호 종가 {money(r.signal_close)} · 당시 손절 참고 {money(r.signal_reference_stop)}</small><small>당시 정책 {r.policy_id??"미확인"} · {r.source_scanner_version??"버전 미확인"}</small><small>근거 {r.integrity_category??"미확인"} · 시장/업종/기업행위 등 대립 설명 미검증</small></details></td></tr>)}</tbody></table>{!rows.length&&<p>해당 조건의 적격 손실 사례가 없습니다.</p>}</div>
+      {source && <section className="loss-origin" ref={sourcePanel} tabIndex={-1} aria-label="손실 종목의 당시 추천">
+        <h3>{source.name || source.ticker} · {source.signal_date}</h3>
+        <CaptureObservationJournal key={source.capture_id+":"+source.sample_index} active fixed
+          currentCaptureId={source.capture_id} sample={source} />
+        <button type="button" onClick={()=>{setSource(null);opener.current?.focus();}}>기록 닫기</button>
+      </section>}
       <h3>재추천 대기 규칙 비교 (연구 전용)</h3><p>이전 허용 신호의 손실 청산일 다음 날 이후에 생성된 같은 종목의 추천만 제한합니다. 제한된 거래는 대기 기간을 다시 연장하지 않습니다. 조회 기간 이전 손실은 포함되지 않으며 독립 가상 원금 기준입니다.</p>
       <div className="paper-segments" role="group" aria-label="재추천 대기 거래일">{[5,10,20].map(n=><button type="button" key={n} aria-pressed={cooldown===n} onClick={()=>setCooldown(n)}>{n}거래일</button>)}</div>
       {comparison&&<><p>{comparison.status==="PARTIAL_DESCRIPTIVE_ONLY"?"미확인 결과 포함 · 부분 관측":"관측된 결과의 설명적 비교 · 독립 검증 전"} · 제한 {comparison.blocked_count}건 · 결과 미확인 {comparison.unknown_blocked_count}건</p>

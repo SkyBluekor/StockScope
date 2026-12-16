@@ -1,31 +1,42 @@
-import { useState } from "react";
 import RecommendationTracking from "./RecommendationTracking";
 import RecommendationPerformanceReview from "./RecommendationPerformanceReview";
 import SimulationWorkspace from "./SimulationWorkspace";
 import "../tracking.css";
-import { readTrackingMode, writeTrackingMode, type TrackingMode } from "../services/uiSession";
+import type { PerformanceView } from "../services/uiSession";
 
-export default function TrackingWorkspace() {
-  const [mode, setModeState] = useState<TrackingMode>(readTrackingMode);
+const sections = [
+  ["single", "추천 기록"], ["series", "추천별 성과"], ["portfolio", "가상 계좌"],
+  ["loss", "손실 분석"], ["improvement", "전략 비교"], ["historical", "전략 검증"],
+] as const;
 
-  function setMode(next: TrackingMode) {
-    setModeState(next);
-    writeTrackingMode(next);
-  }
+type Props = {
+  view: PerformanceView;
+  onView: (view:PerformanceView) => void;
+  target: {market:string; code:string; date:string} | null;
+  onHoldings: () => void;
+  onScanner: () => void;
+};
+
+export default function TrackingWorkspace({view,onView,target,onHoldings,onScanner}:Props) {
+  if (view === "tracking") return (
+    <div className="tracking-shell">
+      <nav className="flow-switch" aria-label="내 종목 메뉴">
+        <button onClick={onHoldings}>보유·관심</button>
+        <button aria-current="page" onClick={() => onView("tracking")}>직접 추적</button>
+        {target && <button onClick={onScanner}>후보 목록으로 돌아가기</button>}
+      </nav>
+      <RecommendationTracking target={target}/>
+    </div>
+  );
+
   return (
     <div className="tracking-shell">
-      <div className="tracking-mode-switch" role="tablist" aria-label="종목 성과 추적, 추천 성과 검증, 전략 성과 검증">
-        <button role="tab" aria-selected={mode === "tracking"} className={mode === "tracking" ? "active" : ""} onClick={() => setMode("tracking")}>종목 성과 추적</button>
-        <button role="tab" aria-selected={mode === "recommendations"} className={mode === "recommendations" ? "active" : ""} onClick={() => setMode("recommendations")}>추천 성과 검증</button>
-        <button role="tab" aria-selected={mode === "historical"} className={mode === "historical" ? "active" : ""} onClick={() => setMode("historical")}>전략 성과 검증</button>
-      </div>
-      {mode === "recommendations" ? (
-        <RecommendationPerformanceReview />
-      ) : mode === "tracking" ? (
-        <RecommendationTracking />
-      ) : (
-        <SimulationWorkspace />
-      )}
+      <nav className="flow-switch" aria-label="성과·검증 메뉴">
+        {sections.map(([key,label]) => (
+          <button key={key} aria-pressed={view===key} onClick={()=>onView(key)}>{label}</button>
+        ))}
+      </nav>
+      {view === "historical" ? <SimulationWorkspace/> : <RecommendationPerformanceReview mode={view}/>}
     </div>
   );
 }

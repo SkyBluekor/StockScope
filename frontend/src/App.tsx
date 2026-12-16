@@ -25,6 +25,7 @@ import {
 import {
   readAnalysisSelectionContext,
   writeAnalysisSelectionContext,
+  performanceView, readRecommendationReviewMode, readTrackingMode, type PerformanceView,
   writeTrackingMode,
   writeRecommendationReviewMode,
 } from "./services/uiSession";
@@ -296,6 +297,9 @@ export default function App() {
   const [macroReferenceLoading, setMacroReferenceLoading] = useState(false);
   const [macroReferenceError, setMacroReferenceError] = useState<string | null>(null);
   const [appPage, setAppPage] = useState<AppPage>(() => pageFromPathname(window.location.pathname));
+  const [view, setView] = useState(performanceView);
+  const [holdingTarget, setHoldingTarget] = useState<{ market:"KOSPI" | "KOSDAQ"; ticker:string; name:string } | null>(null);
+  const [trackTarget, setTrackTarget] = useState<{market:string; code:string; date:string} | null>(null);
   const primaryNavRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
     const nav = primaryNavRef.current;
@@ -502,7 +506,14 @@ export default function App() {
       window.history.replaceState({}, "", "/dashboard");
     }
 
+    if (window.location.pathname === "/simulation" && !window.location.search) {
+      window.history.replaceState({}, "", "/simulation?view=" + performanceView());
+    }
     const handlePopState = () => {
+      setMarketScanRequest(null);
+      setTrackTarget(null);
+      setHoldingTarget(null);
+      if (pageFromPathname(window.location.pathname) === "simulation") setView(performanceView());
       setAppPage(pageFromPathname(window.location.pathname));
       window.scrollTo({ top: 0, behavior: "auto" });
     };
@@ -949,7 +960,23 @@ const strategyName: Record<string, string> = {
     });
   }
 
+  function openPerformance(next: PerformanceView, target: typeof trackTarget = null) {
+    setHoldingTarget(null);
+    setTrackTarget(target);
+    setMarketScanRequest(null);
+    setView(next);
+    const mode = next === "tracking" || next === "historical" ? next : "recommendations";
+    writeTrackingMode(mode);
+    if (next !== "tracking" && next !== "historical") writeRecommendationReviewMode(next);
+    const url = "/simulation?view=" + next;
+    if (window.location.pathname + window.location.search !== url) window.history.pushState({}, "", url);
+    setAppPage("simulation");
+    window.scrollTo(0, 0);
+  }
+
   function navigateApp(page: AppPage) {
+    setHoldingTarget(null);
+    setTrackTarget(null);
     if (page !== "scanner") setMarketScanRequest(null);
     const pathname = `/${page}`;
     if (window.location.pathname !== pathname) window.history.pushState({}, "", pathname);
@@ -964,6 +991,7 @@ const strategyName: Record<string, string> = {
       // Direct navigation still works when sessionStorage is unavailable.
     }
     navigateApp("holdings");
+    setHoldingTarget(target);
   }
 
   function openAnalysisFromHoldings(item: StockSearchItem, reference?: HoldingReviewReference | null) {
@@ -999,6 +1027,12 @@ const strategyName: Record<string, string> = {
   }
 
   const dataSummary = dataStatusSummary(apiStatus, providers, providerRefreshing, providerStatusFailed);
+  const navigation = [
+    ["dashboard", "오늘"], ["scanner", "종목 찾기"], ["analysis", "종목 분석"],
+    ["holdings", "내 종목"], ["simulation", "성과·검증"],
+  ] as const;
+  const activePage = appPage === "backtest" ? "analysis"
+    : appPage === "simulation" && view === "tracking" ? "holdings" : appPage;
   const dataTaskRunning = dataTaskIsRunning(activeDataTask);
 
   return (
@@ -1009,12 +1043,14 @@ const strategyName: Record<string, string> = {
           <strong className="brand">StockScope</strong>
         </div>
         <nav ref={primaryNavRef} className="topnav" aria-label="주요 기능">
-          <button type="button" aria-current={appPage === "dashboard" ? "page" : undefined} className={`nav-item ${appPage === "dashboard" ? "active" : ""}`} onClick={() => navigateApp("dashboard")}>시장 현황</button>
-          <button type="button" aria-current={appPage === "analysis" ? "page" : undefined} className={`nav-item ${appPage === "analysis" ? "active" : ""}`} onClick={() => navigateApp("analysis")}>종목 분석</button>
-          <button type="button" aria-current={appPage === "backtest" ? "page" : undefined} className={`nav-item ${appPage === "backtest" ? "active" : ""}`} onClick={() => navigateApp("backtest")}>종목 과거 성과</button>
-          <button type="button" aria-current={appPage === "scanner" ? "page" : undefined} className={`nav-item ${appPage === "scanner" ? "active" : ""}`} onClick={() => navigateApp("scanner")}>종목 후보 찾기</button>
-          <button type="button" aria-current={appPage === "simulation" ? "page" : undefined} className={`nav-item ${appPage === "simulation" ? "active" : ""}`} onClick={() => navigateApp("simulation")}>종목 성과 추적</button>
-          <button type="button" aria-current={appPage === "holdings" ? "page" : undefined} className={`nav-item ${appPage === "holdings" ? "active" : ""}`} onClick={() => navigateApp("holdings")}>내 종목 관리</button>
+          {navigation.map(([page, label]) => (
+            <button type="button" key={page} aria-current={activePage === page ? "page" : undefined}
+              className={activePage === page ? "nav-item active" : "nav-item"}
+              onClick={() => page === "simulation"
+                ? openPerformance(activePage === page ? view
+                  : readTrackingMode() === "historical" ? "historical" : readRecommendationReviewMode())
+                : navigateApp(page)}>{label}</button>
+          ))}
         </nav>
         <div className="header-actions">
           <button
@@ -1107,7 +1143,7 @@ const strategyName: Record<string, string> = {
               macroReferenceError={macroReferenceError}
               onReload={() => void loadDashboard()}
               onNavigate={navigateApp}
-              onOpenPerformance={(mode="series")=>{writeTrackingMode("recommendations");writeRecommendationReviewMode(mode);navigateApp("simulation");}}
+              onOpenPerformance={(mode="single") => openPerformance(mode)}
               onOpenHolding={openHoldingsForStock}
               onMarketScan={openMarketScan}
             />
@@ -1148,6 +1184,7 @@ const strategyName: Record<string, string> = {
               scannerOrigin={scannerOrigin}
               originEvidence={normalizeScannerOrigin(originEvidence, stockMarket, stockCode)}
               holdingReference={matchingHoldingReference(holdingReference, stockMarket, stockCode)}
+              onBacktest={() => navigateApp("backtest")}
               onBackToScanner={() => navigateApp("scanner")}
               onOpenHoldings={openHoldingsForStock}
               scenarioSettings={stock && (
@@ -2348,6 +2385,7 @@ const strategyName: Record<string, string> = {
             />
           ) : appPage === "scanner" ? (
             <ScannerPanel
+              onTrackCandidate={target => openPerformance("tracking", target)}
               marketScanRequest={marketScanRequest}
               onMarketScanRequestHandled={() => setMarketScanRequest(null)}
               aiReviewEnabled={jevReviewEnabled}
@@ -2360,9 +2398,10 @@ const strategyName: Record<string, string> = {
               onOpenHoldings={(target) => openHoldingsForStock(target)}
             />
           ) : appPage === "simulation" ? (
-            <TrackingWorkspace />
+            <TrackingWorkspace view={view} onView={openPerformance} target={trackTarget}
+              onHoldings={() => navigateApp("holdings")} onScanner={() => navigateApp("scanner")} />
           ) : (
-            <HoldingsWorkspace onAnalyzeStock={openAnalysisFromHoldings} />
+            <HoldingsWorkspace target={holdingTarget} onAnalyzeStock={openAnalysisFromHoldings} onTracking={() => openPerformance("tracking")} />
           )}
 
           <footer>

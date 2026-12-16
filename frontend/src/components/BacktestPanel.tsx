@@ -157,12 +157,12 @@ function isAbortError(error: unknown) {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
-function readScannerAnalysisContext(code: string): ScannerAnalysisContext | null {
+function readScannerAnalysisContext(code: string, market: Market): ScannerAnalysisContext | null {
   try {
     const raw = window.sessionStorage.getItem("stockscope-scanner-analysis-context");
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ScannerAnalysisContext;
-    if (parsed.code !== code) return null;
+    if (parsed.code !== code || parsed.market !== market) return null;
     if (!Number.isFinite(parsed.saved_at) || Date.now() - parsed.saved_at > 30 * 60 * 1000) return null;
     return parsed;
   } catch {
@@ -492,15 +492,15 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
   } | null>(null);
   const workspaceTopRef = useRef<HTMLDivElement | null>(null);
   const stockSearchRequestIdRef = useRef(0);
-  const [scannerContext, setScannerContext] = useState<ScannerAnalysisContext | null>(() => readScannerAnalysisContext(code));
+  const [scannerContext, setScannerContext] = useState<ScannerAnalysisContext | null>(() => readScannerAnalysisContext(code, market));
   const [showStrategyGuides, setShowStrategyGuides] = useState(false);
   const [showComparisonCriteria, setShowComparisonCriteria] = useState(false);
   const [showAdvancedResearch, setShowAdvancedResearch] = useState(false);
 
   useEffect(() => {
     setStockQuery(stockName ? `${stockName} (${code})` : code);
-    setScannerContext(readScannerAnalysisContext(code));
-  }, [code, stockName]);
+    setScannerContext(readScannerAnalysisContext(code, market));
+  }, [code, market, stockName]);
 
   useEffect(() => {
     const query = stockQuery.trim();
@@ -892,7 +892,7 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
         <div>
           <span>선택적 과거 검증</span>
           <h1>{stockName ? `${stockName} 과거 성과` : "종목 과거 성과"}</h1>
-          <p>현재 검토 중인 조건이 과거에는 어떻게 작동했는지 확인합니다. 이 검증을 실행하지 않아도 종목 분석과 관심·보유 관리는 사용할 수 있습니다.</p>
+          <p>과거 전략 비교 · 현재 판단과 별도</p>
         </div>
         {onBackToAnalysis && (
           <button type="button" className="backtest-back-analysis" onClick={onBackToAnalysis}>종목 분석으로</button>
@@ -908,17 +908,15 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
         <div className="multi-strategy-setup">
           <section className="backtest-question-panel">
             <div>
-              <span>이번에 확인하는 질문</span>
               <strong>{stockName || code || "선택 종목"} · {market}</strong>
               <p>
-                {formatCompactDate(startDate)} ~ {formatCompactDate(endDate)} 동안 StockScope의 10가지 전략이
-                같은 데이터에서 어떻게 작동했는지 비교합니다.
+                {formatCompactDate(startDate)} ~ {formatCompactDate(endDate)} · 동일 기간 10개 전략 비교
               </p>
             </div>
             <div className="backtest-question-context">
               {scannerContext ? (
                 <>
-                  <span>종목 찾기에서 넘어온 현재 판단</span>
+                  <span>탐색 당시 판단</span>
                   <strong>{scannerContext.strategy_easy_name} · {scannerContext.action_label}</strong>
                   <small>{scannerContext.data_date} 기준 · {scannerContext.passed}/{scannerContext.total} 조건 충족</small>
                 </>

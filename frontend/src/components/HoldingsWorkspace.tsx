@@ -50,6 +50,8 @@ import {
 import "../holdings.css";
 
 type Props = {
+  target?: HoldingsNavigationTarget | null;
+  onTracking?: () => void;
   onAnalyzeStock?: (item: StockSearchItem, reference?: HoldingReviewReference | null) => void;
 };
 
@@ -73,7 +75,7 @@ function readHoldingsNavigationTarget(): HoldingsNavigationTarget | null {
   try {
     const raw = window.sessionStorage.getItem("stockscope-holdings-target");
     if (!raw) return null;
-    window.sessionStorage.removeItem("stockscope-holdings-target");
+
     const parsed = JSON.parse(raw) as Partial<HoldingsNavigationTarget>;
     const market = parsed.market === "KOSPI" || parsed.market === "KOSDAQ" ? parsed.market : null;
     const ticker = typeof parsed.ticker === "string" ? parsed.ticker.trim().toUpperCase() : "";
@@ -761,12 +763,18 @@ function timelineDescription(item: HoldingTimelineItem) {
   }
 }
 
-export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
+export default function HoldingsWorkspace({ target, onAnalyzeStock, onTracking }: Props) {
   const [stocks, setStocks] = useState<HoldingStock[]>([]);
   const [overviewRefreshKey, setOverviewRefreshKey] = useState(0);
-  const [navigationTarget] = useState<HoldingsNavigationTarget | null>(readHoldingsNavigationTarget);
+  const [navigationTarget] = useState<HoldingsNavigationTarget | null>(() => target ?? readHoldingsNavigationTarget());
   const [initialViewContext] = useState(() => readHoldingsViewContext());
   const navigationTargetConsumedRef = useRef(false);
+  const [missingTarget, setMissingTarget] = useState(false);
+  const stockListRequest = useRef(0);
+  useEffect(() => {
+    if (!navigationTarget) return;
+    try { window.sessionStorage.removeItem("stockscope-holdings-target"); } catch { /* optional */ }
+  }, [navigationTarget]);
   const [selectedStockId, setSelectedStockId] = useState<string | null>(
     navigationTarget ? null : initialViewContext?.selectedStockId ?? null,
   );
@@ -1025,10 +1033,12 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
     preferredId?: string | null,
     selectionMode: "prefer-target" | "preserve-current" = "prefer-target",
   ) {
+    const request = ++stockListRequest.current;
     setLoadingStocks(true);
     setStockListError(null);
     try {
       const rows = await listHoldingStocks();
+      if (request !== stockListRequest.current) return;
       if (!Array.isArray(rows)) throw new Error("내 종목 목록 응답 형식이 올바르지 않습니다.");
       setStocks(rows);
       setOverviewRefreshKey(key => key + 1);
@@ -1039,7 +1049,13 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
               && row.ticker.trim().toUpperCase() === navigationTarget.ticker,
           )?.stock_id ?? null
         : null;
-      if (!navigationTargetConsumedRef.current) navigationTargetConsumedRef.current = true;
+      if (!navigationTargetConsumedRef.current && navigationTarget && !navigationTargetId) {
+        setMissingTarget(true);
+        setSelectedStockId(null);
+        return;
+      }
+      setMissingTarget(false);
+      navigationTargetConsumedRef.current = true;
 
       const currentSelection = selectedStockIdRef.current;
       const keep = navigationTargetId
@@ -1066,9 +1082,10 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
         setLiveManagementError(null);
       }
     } catch (loadError) {
+      if (request !== stockListRequest.current) return;
       setStockListError(readableError(loadError, "내 종목 목록을 불러오지 못했습니다."));
     } finally {
-      setLoadingStocks(false);
+      if (request === stockListRequest.current) setLoadingStocks(false);
     }
   }
 
@@ -1118,6 +1135,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
   useEffect(() => {
     void reloadStocks();
     return () => {
+      stockListRequest.current++;
       detailRequestIdRef.current += 1;
       detailAbortRef.current?.abort();
       livePerformanceRequestIdRef.current += 1;
@@ -1227,7 +1245,11 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
   }, [stocks, stockFilter, query]);
 
   useEffect(() => {
-    if (loadingStocks) return;
+    if (loadingStocks || (missingTarget && !selectedStockId)) return;
+    if (missingTarget && selectedStockId) {
+      navigationTargetConsumedRef.current = true;
+      setMissingTarget(false);
+    }
     if (visibleStocks.length === 0) {
       if (selectedStockId != null) setSelectedStockId(null);
       return;
@@ -1235,7 +1257,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
     if (!selectedStockId || !visibleStocks.some((stock) => stock.stock_id === selectedStockId)) {
       setSelectedStockId(visibleStocks[0].stock_id);
     }
-  }, [loadingStocks, selectedStockId, visibleStocks]);
+  }, [loadingStocks, selectedStockId, visibleStocks, missingTarget]);
 
   const visibleTimeline = useMemo(() => {
     if (timelineFilter === "analysis") return timeline.filter((item) => item.kind === "ANALYSIS");
@@ -1986,16 +2008,38 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
   return (
     <div className="holdings-workspace">
       <section className="holdings-page-head">
-        <div>
-          <span className="eyebrow">HOLDINGS</span>
-          <h1>내 종목 관리</h1>
-          <p>관심 종목의 현재 판단과 실제 보유 상태, 손익과 보유분 관리 기준을 확인합니다.</p>
-        </div>
+        <h1>내 종목 관리</h1>
         <button type="button" className="holdings-secondary" onClick={() => setAddOpen(true)}>
           + 종목 추가
         </button>
       </section>
 
+          <div className="holdings-filter-row">
+            <div className="holdings-tabs" role="group" aria-label="종목 구분">
+              <button aria-pressed={stockFilter === "all"} className={stockFilter === "all" ? "active" : ""} onClick={() => setStockFilter("all")}>
+                전체 {stockListLoaded ? stocks.length : "—"}
+              </button>
+              <button aria-pressed={stockFilter === "watch"} className={stockFilter === "watch" ? "active" : ""} onClick={() => setStockFilter("watch")}>
+                관심 {stockListLoaded ? summary.watched : "—"}
+              </button>
+              <button aria-pressed={stockFilter === "held"} className={stockFilter === "held" ? "active" : ""} onClick={() => setStockFilter("held")}>
+                보유 {stockListLoaded ? summary.held : "—"}
+              </button>
+              {onTracking && <button type="button" onClick={onTracking}>직접 추적 →</button>}
+            </div>
+            <input
+              className="holdings-search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="종목명 또는 종목코드 검색"
+              aria-label="내 종목 검색"
+            />
+          </div>
+
+      {missingTarget && !selectedStockId && <div role="alert" className="holdings-notice error">
+        {navigationTarget?.name || navigationTarget?.ticker} · 목록에서 찾을 수 없습니다.
+        <button onClick={() => {navigationTargetConsumedRef.current=true;setMissingTarget(false);}}>목록 보기</button>
+      </div>}
       {stockListLoaded && stockListError && <p className="holdings-summary-stale" role="status">이전 목록 기준 요약 · 최신 조회 실패</p>}
       <section className="holdings-summary" aria-label="내 종목 요약">
         <div><span>관심 종목</span><strong>{stockListLoaded ? summary.watched : "—"}</strong></div>
@@ -2011,7 +2055,7 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
         </div>
       )}
 
-      {stockListLoaded && !stockListError && !loadingStocks && <HoldingsActionOverview
+      {stockFilter !== "watch" && stockListLoaded && !stockListError && !loadingStocks && <HoldingsActionOverview
         stocks={stocks} refreshKey={overviewRefreshKey}
         onSelect={(stockId) => {
           setStockFilter("held"); setQuery(""); setSelectedStockId(stockId);
@@ -2027,27 +2071,6 @@ export default function HoldingsWorkspace({ onAnalyzeStock }: Props) {
               <h2>내 종목 목록</h2>
               <span>{stockListLoaded ? `${stocks.length}개 종목${stockListError ? " · 이전 조회" : ""}` : "목록 미확인"}</span>
             </div>
-          </div>
-
-          <div className="holdings-filter-row">
-            <div className="holdings-tabs" role="tablist" aria-label="종목 구분">
-              <button className={stockFilter === "all" ? "active" : ""} onClick={() => setStockFilter("all")}>
-                전체 {stockListLoaded ? stocks.length : "—"}
-              </button>
-              <button className={stockFilter === "watch" ? "active" : ""} onClick={() => setStockFilter("watch")}>
-                관심 {stockListLoaded ? summary.watched : "—"}
-              </button>
-              <button className={stockFilter === "held" ? "active" : ""} onClick={() => setStockFilter("held")}>
-                보유 {stockListLoaded ? summary.held : "—"}
-              </button>
-            </div>
-            <input
-              className="holdings-search"
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="종목명 또는 종목코드 검색"
-              aria-label="내 종목 검색"
-            />
           </div>
 
           {stockListError && <div className="holdings-notice error" role="alert">

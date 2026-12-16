@@ -156,7 +156,7 @@ export default function MarketOverviewWorkspace({
   return (
     <section className="market-overview-workspace" aria-label="시장 현황">
       <header className="market-overview-head market-r02-head">
-        <div><h1>시장 현황</h1><small>분석 전용 · 주문 전송 없음</small></div>
+        <h1>오늘의 투자 현황</h1>
         <div className="date-box market-r02-date">
           <strong>{commonDate ? formatDate(commonDate) + " 확정 일봉" : dashboard ? "시장별 기준일" : "기준일 미확인"}</strong>
           {dashboard && !aggregateAvailable && <small>KOSPI {formatDate(dashboard.data_freshness.kospi_data_date)} · KOSDAQ {formatDate(dashboard.data_freshness.kosdaq_data_date)}</small>}
@@ -192,6 +192,16 @@ export default function MarketOverviewWorkspace({
             <strong>통합 시장 비교 보류</strong>
             <span>{aligned ? "일부 종목·지수 자료 부족" : "시장별 기준일 다름"}</span>
           </div>}
+          <section className="market-overview-next market-r02-actions" aria-label="다음 작업">
+            <div><strong>시장 현황</strong></div>
+            <nav aria-label="시장별 후보 찾기">
+              <button type="button" className="market-overview-primary" onClick={() => onMarketScan ? onMarketScan({scope:"ALL",referenceDate:commonDate}) : onNavigate("scanner")}>전체 후보 찾기</button>
+              {onMarketScan && <>
+                <button type="button" onClick={() => onMarketScan({scope:"KOSPI",referenceDate:dashboard.data_freshness.kospi_data_date ?? null})}>KOSPI 후보 찾기</button>
+                <button type="button" onClick={() => onMarketScan({scope:"KOSDAQ",referenceDate:dashboard.data_freshness.kosdaq_data_date ?? null})}>KOSDAQ 후보 찾기</button>
+              </>}
+            </nav>
+          </section>
           <section className="market-r02-board" aria-label="핵심 시장 지표">
             <IndexCard name="KOSPI" point={dashboard.indices.kospi} history={dashboard.history.kospi}
               session={dashboard.market_sessions?.KOSPI} basisDate={dashboard.data_freshness.kospi_data_date} commonDate={commonDate} />
@@ -206,16 +216,6 @@ export default function MarketOverviewWorkspace({
               </div>}
               <div><small>변동성</small><strong>{aggregateAvailable ? dashboard.market.volatility_proxy : "확인 불가"}</strong><span>{aggregateAvailable ? `평균 절대 등락 ${dashboard.market.breadth.avg_abs_change_rate.toFixed(2)}%` : "자료 확인 전"}</span></div>
             </div>
-          </section>
-          <section className="market-overview-next market-r02-actions" aria-label="다음 작업">
-            <div><strong>탐색할 시장</strong><small>범위 선택 후 탐색 실행</small></div>
-            <nav aria-label="시장별 후보 찾기">
-              <button type="button" className="market-overview-primary" onClick={() => onMarketScan ? onMarketScan({scope:"ALL",referenceDate:commonDate}) : onNavigate("scanner")}>종목 후보 찾기 <small>전체</small></button>
-              {onMarketScan && <>
-                <button type="button" onClick={() => onMarketScan({scope:"KOSPI",referenceDate:dashboard.data_freshness.kospi_data_date ?? null})}>KOSPI 후보 찾기</button>
-                <button type="button" onClick={() => onMarketScan({scope:"KOSDAQ",referenceDate:dashboard.data_freshness.kosdaq_data_date ?? null})}>KOSDAQ 후보 찾기</button>
-              </>}
-            </nav>
           </section>
           <details className="market-r02-details">
             <summary>시장 상세 자료 <small>시장 폭 · 업종 · 거래대금 · 거시 참고</small></summary>

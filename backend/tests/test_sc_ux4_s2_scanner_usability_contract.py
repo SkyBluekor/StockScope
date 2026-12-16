@@ -53,18 +53,19 @@ def test_summary_prioritizes_main_decision_and_single_next_step() -> None:
     assert 'keepAsOfNextStep || view.asOfPrice.state !== "IN_RANGE"' in summary
     assert "scanner-r03-condition-count" in summary
     assert 'variant="summary"' not in panel
-    assert 'activeTab === "news"' in panel and 'variant="compact"' in panel
+    assert 'activeTab === "news"' not in panel
+    assert 'activeTab === "history"' in panel
     assert '<div className="scanner-r03-reference-links">' in panel
     assert 'className="scanner-ux3-prices scanner-r03-metrics"' in panel
     assert "scanner-ux3-guide" not in panel
     assert 'className="scanner-ux-decision-facts scanner-ux2-facts"' not in summary
 
 
-def test_action_footer_has_full_width_buttons_without_dropping_callbacks() -> None:
+def test_header_analysis_and_footer_keep_explicit_actions() -> None:
     panel = (ROOT / "ScannerPanel.tsx").read_text(encoding="utf-8")
     css = (ROOT / "scannerUX.css").read_text(encoding="utf-8")
     assert 'className="scanner-selected-action scanner-ux5-action"' in panel
-    assert 'className="scanner-ux5-primary-action" onClick={onAnalyze}' in panel
+    assert 'className="scanner-ux5-primary-action flow-primary" onClick={onAnalyze}' in panel
     assert 'className="scanner-ux5-secondary-action" onClick={onOpenHoldings}' in panel
     assert "min-height: 44px" in css
     assert ".scanner-workspace .scanner-ux5-action .scanner-selected-action-buttons.simplified" in css

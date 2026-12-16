@@ -358,7 +358,7 @@ test("matching target remains selected after a real browser Job",async({page})=>
 
 test("G2-04 analysis/history tabs preserve current Scanner selection and rerun only on click",async({page})=>{
   const {calls,violations,pageErrors}=await setup(page,{matched:true});
-  const analysis=page.getByRole("tab",{name:/이번 분석/});
+  const analysis=page.getByRole("tab",{name:/후보 목록/});
   const history=page.getByRole("tab",{name:"저장 기록"});
   await expect(analysis).toHaveAttribute("aria-selected","true");
   await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toHaveAttribute("aria-pressed","true");
@@ -721,11 +721,11 @@ test("P2 actual app: market date mismatch, explicit scope choice and no automati
   }));
   await page.route("**/api/market/history?**",route=>fulfill(route,{kospi:[],kosdaq:[]}));
   await page.route("**/api/macro/reference-diagnostic**",route=>fulfill(route,{reference_diagnostic:{horizons:[],source:{current_observation_date:null}}}));
-  await page.getByRole("button",{name:"시장 현황",exact:true}).click();
+  await page.getByRole("button",{name:"오늘",exact:true}).click();
   await expect(page.getByText("통합 시장 비교 보류",{exact:true})).toBeVisible();
   await expect(page.locator(".market-overview-head .date-box")).toContainText("KOSPI 2026.10.21 · KOSDAQ 2026.10.20");
   const actions=page.getByRole("region",{name:"다음 작업"});
-  await expect(actions.getByRole("button",{name:"종목 후보 찾기 전체",exact:true})).toBeVisible();
+  await expect(actions.getByRole("button",{name:"전체 후보 찾기",exact:true})).toBeVisible();
   expect(await actions.evaluate(el=>Boolean(el.compareDocumentPosition(document.querySelector(".dashboard-grid")) & Node.DOCUMENT_POSITION_FOLLOWING))).toBe(true);
   await expect(page.getByRole("heading",{name:"거래대금 상위 종목"})).toHaveCount(0);
   await page.screenshot({path:test.info().outputPath("ux07-market-mismatched-dates.png"),animations:"disabled"});
@@ -799,7 +799,8 @@ test("P5 research list distinguishes loading, unavailable, and confirmed empty w
   await page.route("**/api/simulation/validation-periods/preview?**",route=>fulfill(route,{detail:"격리 테스트에서 기간 조회 생략"},503));
   await page.route("**/api/simulation/horizon-policy",route=>fulfill(route,{options:[]}));
   await page.goto("/simulation");
-  await page.getByRole("tab",{name:"전략 성과 검증",exact:true}).click();
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"성과·검증"}).click();
+  await page.getByRole("button",{name:"전략 검증",exact:true}).click();
   const ops=page.getByRole("region",{name:"전략 운영",exact:true});
   await expect(ops.getByRole("alert")).toContainText("전략 운영 상태 조회 실패");
   overviewFails=false;
@@ -841,9 +842,9 @@ test("UX-01 narrow navigation preserves the visible current page and keyboard fo
   await page.route("**/api/tracking/items",route=>fulfill(route,[]));
   const nav=page.getByRole("navigation",{name:"주요 기능"});
   const active=nav.locator('[aria-current="page"]');
-  await expect(active).toHaveText("종목 후보 찾기");
-  await nav.getByRole("button",{name:"종목 성과 추적",exact:true}).click();
-  await expect(active).toHaveText("종목 성과 추적");
+  await expect(active).toHaveText("종목 찾기");
+  await nav.getByRole("button",{name:"성과·검증",exact:true}).click();
+  await expect(active).toHaveText("성과·검증");
   await expect.poll(()=>nav.evaluate(n=>{
     const a=n.querySelector('[aria-current="page"]');
     if(!a)return false;
@@ -856,7 +857,7 @@ test("UX-01 narrow navigation preserves the visible current page and keyboard fo
   await expect(active).toBeFocused();
   expect(await active.evaluate(el=>getComputedStyle(el).outlineStyle)).toBe("solid");
   await page.goBack();
-  await expect(active).toHaveText("종목 후보 찾기");
+  await expect(active).toHaveText("종목 찾기");
   expect(violations).toEqual([]);
 });
 
@@ -901,7 +902,7 @@ test("UX-02 scanner separates featured and additional returned candidates",async
   const summary=page.getByRole("region",{name:"종목 찾기 결과 요약"});
   await expect(summary).toContainText("반환 후보 2개");
   await expect(summary).toContainText("상단 1개 · 추가 1개");
-  await expect(page.getByRole("tab",{name:"이번 분석 · 2개",exact:true})).toBeVisible();
+  await expect(page.getByRole("tab",{name:"후보 목록 · 2개",exact:true})).toBeVisible();
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
 });
@@ -911,7 +912,7 @@ test("UX-03 holdings workspace distinguishes failed list lookup from confirmed z
   const {calls,violations}=await setup(page);
   let fail=true;
   await page.route("**/api/holdings/stocks",route=>fulfill(route,fail?{detail:"합성 목록 조회 실패"}:[],fail?503:200));
-  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목 관리",exact:true}).click();
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
   const list=page.locator(".holdings-list-pane");
   await expect(list.getByRole("alert")).toContainText("내 종목 목록 조회 실패");
   await expect(list.getByText("아직 등록한 종목이 없습니다.",{exact:true})).toHaveCount(0);
@@ -948,7 +949,8 @@ test("UX-06 provider lookup failure is not missing configuration or live connect
   await dialog.getByRole("button",{name:"설정 상태 다시 확인"}).click();
   await expect(dialog).toContainText("기본 데이터 설정됨");
   await expect(next).toContainText("필요한 기능의 설정과 시장 자료 기준일을 확인하세요.");
-  await expect(dialog.getByText("설정됨 · 연결 확인 전",{exact:true})).toHaveCount(3);
+  await expect(dialog.getByText("설정됨 · 연결 확인 전",{exact:true})).toHaveCount(2);
+  await expect(dialog.locator(".data-status-capabilities")).toContainText("사용 안 함");
   await dialog.getByText("연결 오류 및 DB 복구 안내",{exact:true}).click();
   await expect(dialog.getByText("tools/data/restore_recovery.py --check",{exact:false})).toBeVisible();
   await page.keyboard.press("Escape");
@@ -971,7 +973,7 @@ test("UX-07 theme persistence, viewport and keyboard acceptance on actual app",a
       await page.getByRole("button",{name:theme==="light"?"라이트 모드로 전환":"다크 모드로 전환",exact:true}).click();
     }
     await expect(root).toHaveAttribute("data-theme",theme);
-    await expect(active).toHaveText("종목 후보 찾기");
+    await expect(active).toHaveText("종목 찾기");
     await expect(page.getByRole("region",{name:"종목 찾기 결과 요약"})).toBeVisible();
     await page.screenshot({path:test.info().outputPath("ux07-scanner-"+theme+"-1440.png"),animations:"disabled"});
     for(const width of [1440,1280,390]){
@@ -1005,7 +1007,7 @@ test("UX-07 theme persistence, viewport and keyboard acceptance on actual app",a
     }
     await page.reload();
     await expect(root).toHaveAttribute("data-theme",theme);
-    await expect(active).toHaveText("종목 후보 찾기");
+    await expect(active).toHaveText("종목 찾기");
   }
   expect(colors.light).not.toBe(colors.dark);
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
@@ -1067,7 +1069,7 @@ test("UX-R02 aligned fallback market uses one concise date, progressive detail a
   }));
   await page.route("**/api/market/history?**",route=>fulfill(route,{kospi:[{close:5500},{close:5241.55}],kosdaq:[{close:756},{close:711.39}]}));
   await page.route("**/api/macro/reference-diagnostic**",route=>fulfill(route,{reference_diagnostic:{horizons:[],source:{current_observation_date:null}}}));
-  await page.getByRole("button",{name:"시장 현황",exact:true}).click();
+  await page.getByRole("button",{name:"오늘",exact:true}).click();
   const market=page.getByRole("region",{name:"시장 현황",exact:true});
   const board=market.getByRole("region",{name:"핵심 시장 지표"});
   await expect(board).toContainText("5,241.55");
@@ -1096,8 +1098,10 @@ test("UX-R02 aligned fallback market uses one concise date, progressive detail a
   await expect(market.getByText("합성 재조회 설명",{exact:true})).toBeVisible();
   await market.locator(".market-r02-details > summary").click();
   await expect(market.getByRole("heading",{name:"거래대금 상위 종목"})).toBeVisible();
-  await market.getByRole("button",{name:"종목 후보 찾기 전체",exact:true}).click();
-  await expect(page.getByRole("region",{name:"시장 현황에서 선택한 탐색 범위"})).toContainText("ALL 후보 탐색");
+  await market.getByRole("button",{name:"전체 후보 찾기",exact:true}).click();
+  await expect(page.getByRole("region",{name:"시장 현황에서 선택한 탐색 범위"})).toHaveCount(0);
+  await expect(page.getByRole("group",{name:"검색 시장 선택"}).getByRole("button",{name:"전체",exact:true})).toHaveAttribute("aria-pressed","true");
+  await expect(page.getByText(/시장 기준일 2026.12.04/)).toBeVisible();
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
 });
@@ -1114,7 +1118,7 @@ test("UX-R03 rich Scanner keeps risk and action visible, details progressive",as
   await expect(detail.getByRole("tab",{name:"뉴스",exact:true})).toHaveCount(0);
   await expect(detail.getByRole("region",{name:"최근 뉴스",exact:true})).toHaveCount(0);
   await expect(decision.getByRole("region",{name:"해외 금리 참고자료"})).not.toBeVisible();
-  await expect(detail.getByRole("button",{name:"전문 분석 보기 →",exact:true})).toBeVisible();
+  await expect(detail.getByRole("button",{name:"종목 분석 →",exact:true})).toBeVisible();
   await expect(detail.getByRole("button",{name:"이 후보 최신 확정 일봉으로 다시 판단"})).toBeVisible();
   const more=page.getByRole("button",{name:/그 외 후보 10개 보기/});
   await more.click();
@@ -1179,6 +1183,13 @@ test("UX-R04 historical result is separate from current judgment and old inputs"
     sessionStorage.setItem("stockscope-multi-strategy-result:"+signature,JSON.stringify({version:1,signature,config,result,completedAt:Date.now()}));
     sessionStorage.setItem("stockscope-multi-strategy-latest:"+config.market+":"+config.code,signature);
   },{config,result,signature});
+  await page.route("**/api/**", route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.startsWith("/api/stocks/") || path.includes("/data-contract") || path.includes("/market-session") || path.includes("/quotes"))
+      return fulfill(route,{detail:"격리 테스트 · 종목 부가 자료 없음"},503);
+    return route.fallback();
+  });
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"종목 분석"}).click();
   await page.getByRole("button",{name:"종목 과거 성과",exact:true}).click();
   const history=page.getByRole("region",{name:"과거 비교 핵심 성과"});
   const decision=page.locator(".strategy-selector-hero");
@@ -1425,11 +1436,17 @@ test("UX-R05 Holdings saved rows are keyboard selectable without writes",async({
   const stock=(id,ticker,name,held)=>({stock_id:id,ticker,name,market:"KOSPI",watch_enabled:true,is_held:held,positions:held?[{position_id:"synthetic-position",quantity:"10",average_price:"12000",account_kind:"MANUAL",provider:"MANUAL",status:"OPEN"}]:[],current_analysis:null,decision_context:null});
   await page.route("**/api/holdings/stocks",route=>fulfill(route,[stock("r05-watch","000001","가상 관심 종목",false),stock("r05-held","000002","가상 실제 보유 종목",true)]));
   await page.route("**/api/holdings/stocks/**",route=>route.request().method()==="GET"?fulfill(route,{detail:"합성 상세 조회 미확인"},503):route.fallback());
-  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목 관리",exact:true}).click();
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
   const list=page.getByRole("region",{name:"내 종목 목록 표"});
   const watch=list.getByRole("button",{name:/가상 관심 종목/});
   const held=list.getByRole("button",{name:/가상 실제 보유 종목/});
   await expect(watch).toBeVisible();
+  await page.evaluate(()=>sessionStorage.setItem("stockscope-holdings-target",
+    JSON.stringify({market:"KOSPI",ticker:"000099",name:"가상 삭제 종목"})));
+  await page.reload();
+  await expect(page.getByText(/가상 삭제 종목.*목록에서 찾을 수 없습니다/)).toBeVisible();
+  await expect(watch).toHaveAttribute("aria-pressed","false");
+  await expect(held).toHaveAttribute("aria-pressed","false");
   await held.focus();
   await expect(held).toBeFocused();
   await page.keyboard.press("Enter");
@@ -1444,7 +1461,7 @@ test("UX-R05 Holdings saved rows are keyboard selectable without writes",async({
   await expect(page.locator(".holdings-timeline-pane")).toContainText("변화 기록을 확인할 수 없습니다.");
   await detail.getByRole("button",{name:"상세 다시 조회"}).click();
   await expect(detail.getByRole("alert")).toContainText("선택 종목 상세 조회 실패");
-  await page.getByRole("tablist",{name:"종목 구분",exact:true}).getByRole("button",{name:"보유 1",exact:true}).click();
+  await page.getByRole("group",{name:"종목 구분",exact:true}).getByRole("button",{name:"보유 1",exact:true}).click();
   await expect(held).toBeVisible();
   await expect(watch).toHaveCount(0);
   await expect(list).toContainText("10주");
@@ -1485,7 +1502,7 @@ test("UX-R05 Holdings separates actual recorded quantities, valuation and applie
     if(path.startsWith("/api/holdings/") || path.startsWith("/api/stocks/") || path.includes("/data-contract") || path.includes("/market-session") || path.includes("/quote") || path.startsWith("/api/watch/"))return fulfill(route,{detail:"합성 보조 데이터 미확인"},503);
     return route.fallback();
   });
-  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목 관리",exact:true}).click();
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
   const detail=page.locator(".holdings-detail-pane");
   const pnlBlock=detail.locator(".holdings-pnl-block");
   const managementBlock=detail.locator(".holdings-management-block");
@@ -1579,7 +1596,8 @@ test("UX-R06 saved research and calendar plans precede creation and never imply 
   await page.route("**/api/simulation/validation-periods/preview?**",route=>fulfill(route,{detail:"테스트에서 기간 조회 생략"},503));
   await page.route("**/api/simulation/horizon-policy",route=>fulfill(route,{options:[]}));
   await page.goto("/simulation");
-  await page.getByRole("tab",{name:"전략 성과 검증",exact:true}).click();
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"성과·검증"}).click();
+  await page.getByRole("button",{name:"전략 검증",exact:true}).click();
   const ops=page.getByRole("region",{name:"전략 운영",exact:true});
   await expect(ops.getByText("운영 변경 잠금",{exact:true})).toBeVisible();
   await expect(ops).toContainText("실제 사용 정책 전략 3개");
@@ -1681,7 +1699,7 @@ test("UX-R06 status distinguishes unavailable backend, missing configuration and
   await expect(next).toContainText("서버 실행 상태를 확인한 뒤 다시 조회하세요.");
   await expect(dialog).toContainText("기업·공시 정보의 설정을 확인하지 못했습니다.");
   await expect(dialog).not.toContainText("기업·공시 정보만 제한됩니다.");
-  await expect(dialog.getByRole("region",{name:"기능별 데이터 설정"}).getByText("확인되지 않음",{exact:true})).toHaveCount(4);
+  await expect(dialog.getByRole("region",{name:"기능별 데이터 설정"}).getByText("확인되지 않음",{exact:true})).toHaveCount(3);
   health=true;
   await next.getByRole("button",{name:"설정 상태 다시 확인"}).click();
   await expect(next).toContainText("신규 수집에는 KRX 설정이 필요합니다.");
@@ -1695,7 +1713,7 @@ test("UX-R06 status distinguishes unavailable backend, missing configuration and
   configured=true;
   await next.getByRole("button",{name:"설정 상태 다시 확인"}).click();
   await expect(next).toContainText("시장별 기준일이 일치하는지 시장 현황에서 확인하세요.");
-  await expect(dialog.getByText("설정됨 · 연결 확인 전",{exact:true})).toHaveCount(3);
+  await expect(dialog.getByText("설정됨 · 연결 확인 전",{exact:true})).toHaveCount(2);
   await dialog.getByText("연결 오류 및 DB 복구 안내",{exact:true}).click();
   await expect(dialog.getByText("tools/data/restore_recovery.py --check",{exact:false})).toBeVisible();
   await expect(dialog).toContainText("운영 DB에 자동 덮어쓰거나 중단 표시를 임의로 삭제하지 않습니다.");
@@ -1733,7 +1751,7 @@ test("UX-R06 saved data task separates running progress and unavailable status w
   await page.route("**/api/market/dashboard",route=>fulfill(route,{detail:"검증용 시장 조회 불가"},503));
   await page.route("**/api/market/history?**",route=>fulfill(route,{detail:"검증용 시장 이력 조회 불가"},503));
   await page.route("**/api/macro/reference-diagnostic**",route=>fulfill(route,{detail:"검증용 거시 자료 조회 불가"},503));
-  await page.getByRole("button",{name:"시장 현황",exact:true}).click();
+  await page.getByRole("button",{name:"오늘",exact:true}).click();
   await expect(page.getByRole("region",{name:"시장 현황",exact:true})).toBeVisible();
   await page.evaluate(id=>{
     sessionStorage.setItem("stockscope-active-data-task",JSON.stringify({kind:"scanner",jobId:id,scope:"ALL",allowLargeSync:true,status:"running",stage:"collecting",message:"작업 조회 중",current:null,total:null,percent:null,updatedAt:null,startedAt:Date.now()}));
@@ -1759,7 +1777,7 @@ test("UX-R06 saved data task separates running progress and unavailable status w
   await page.screenshot({path:test.info().outputPath("ux-r06-task-unknown-390.png"),animations:"disabled"});
   await task.getByRole("button",{name:"상태 확인",exact:true}).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"종목 후보 찾기",exact:true})).toHaveAttribute("aria-current","page");
+  await expect(page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"종목 찾기",exact:true})).toHaveAttribute("aria-current","page");
   await expect.poll(()=>reads).toBeGreaterThanOrEqual(4);
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
   expect(violations).toEqual([]);
@@ -1863,8 +1881,8 @@ test("recommendation performance evaluates the whole saved capture with KRW amou
       ]});
   });
   await page.goto("/simulation");
-  await page.getByRole("tab",{name:"추천 성과 검증",exact:true}).click();
-  await page.getByRole("button",{name:"추천 회차 상세",exact:true}).click();
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"성과·검증"}).click();
+  await page.getByRole("button",{name:"추천 기록",exact:true}).click();
   const review=page.getByRole("region",{name:"추천 성과 검증",exact:true});
   await expect(review.getByRole("combobox",{name:"성과 검증 추천 기록"})).toHaveValue(historyCaptureId);
   await review.getByRole("button",{name:"5일",exact:true}).click();
@@ -1907,8 +1925,8 @@ test("saved portfolio shows daily equity and benchmark with read-only refresh",a
       states:{CLOSED:2},trades:[]});
   });
   await page.goto("/simulation");
-  await page.getByRole("tab",{name:"추천 성과 검증",exact:true}).click();
-  await page.getByRole("button",{name:"가상 포트폴리오",exact:true}).click();
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"성과·검증"}).click();
+  await page.getByRole("button",{name:"가상 계좌",exact:true}).click();
   const panel=page.getByRole("region",{name:"공유자본 가상 포트폴리오",exact:true});
   expect(requests).toBe(0);
   await panel.getByRole("button",{name:"가상 포트폴리오 계산",exact:true}).click();
@@ -1923,8 +1941,8 @@ test("saved portfolio shows daily equity and benchmark with read-only refresh",a
   expect(requests).toBe(1);
   // Reload the application; last successful snapshot must restore without another replay.
   await page.reload();
-  await page.getByRole("tab",{name:"추천 성과 검증",exact:true}).click();
-  await page.getByRole("button",{name:"가상 포트폴리오",exact:true}).click();
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"성과·검증"}).click();
+  await page.getByRole("button",{name:"가상 계좌",exact:true}).click();
   const restored=page.getByRole("region",{name:"공유자본 가상 포트폴리오"});
   await expect(restored).toContainText("10,100,000원");
   await expect(restored).toContainText("이전 저장 결과 · 재평가 필요");
@@ -1969,12 +1987,13 @@ for(const serverArchive of [false,true])test("today investment overview opens sa
   }));
   await page.route("**/api/market/history?**",route=>fulfill(route,{kospi:[],kosdaq:[]}));
   await page.route("**/api/macro/reference-diagnostic**",route=>fulfill(route,{reference_diagnostic:{horizons:[],source:{current_observation_date:null}}}));
-  await page.getByRole("button",{name:"시장 현황",exact:true}).click();
+  await page.getByRole("button",{name:"오늘",exact:true}).click();
   const today=page.getByRole("region",{name:"오늘의 투자 현황"});
   await expect(today).toBeVisible();
   await expect(today).toContainText("실제 보유 0종목");
   expect(listReads).toBeGreaterThan(0);
   expect(replays).toBe(0);
+  await today.getByText("가상 계좌 계산·저장",{exact:true}).click();
   await today.getByRole("button",{name:"저장 시세로 성과 재계산",exact:true}).click();
   await expect(today).toContainText("확정 거래일 자료 부족");
   expect(replays).toBe(1);
@@ -1989,6 +2008,7 @@ for(const serverArchive of [false,true])test("today investment overview opens sa
   expect(replays).toBe(serverArchive?1:2);
   expect(archives).toBe(serverArchive?1:0);
   await page.reload();
+  await today.locator("summary").filter({hasText:"가상 계좌 계산·저장"}).click();
   await expect(today.getByRole("checkbox",{name:"새 확정 거래일에 자동 평가"})).toBeChecked();
   if(serverArchive)await expect(archiveOption).toBeChecked();
   else await expect(archiveOption).not.toBeChecked();
@@ -1997,20 +2017,23 @@ for(const serverArchive of [false,true])test("today investment overview opens sa
   expect(archives).toBe(serverArchive?1:0);
   await today.getByRole("checkbox",{name:"새 확정 거래일에 자동 평가"}).uncheck();
   if(serverArchive)await archiveOption.uncheck();
-  await today.getByRole("button",{name:"실패 분석 바로가기",exact:true}).click();
-  await expect(page.getByRole("tab",{name:"추천 성과 검증",exact:true})).toHaveAttribute("aria-selected","true");
-  await expect(page.getByRole("button",{name:"실패 분석",exact:true})).toHaveAttribute("aria-pressed","true");
+  await today.getByText("추천 성과",{exact:true}).click();
+  await today.getByRole("button",{name:"손실 분석",exact:true}).click();
+  await expect(page.getByRole("button",{name:"성과·검증",exact:true})).toHaveAttribute("aria-current","page");
+  await expect(page.getByRole("button",{name:"손실 분석",exact:true})).toHaveAttribute("aria-pressed","true");
   await page.reload();
-  await expect(page.getByRole("button",{name:"실패 분석",exact:true})).toHaveAttribute("aria-pressed","true");
-  await page.getByRole("button",{name:"시장 현황",exact:true}).click();
-  await today.getByRole("button",{name:"전략 개선 바로가기",exact:true}).click();
-  await expect(page.getByRole("button",{name:"전략 개선",exact:true})).toHaveAttribute("aria-pressed","true");
-  await page.getByRole("button",{name:"시장 현황",exact:true}).click();
-  await today.getByRole("button",{name:"가상 계좌 및 이력 상세",exact:true}).click();
+  await expect(page.getByRole("button",{name:"손실 분석",exact:true})).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("button",{name:"오늘",exact:true}).click();
+  await today.getByText("추천 성과",{exact:true}).click();
+  await today.getByRole("button",{name:"전략 비교",exact:true}).click();
+  await expect(page.getByRole("button",{name:"전략 비교",exact:true})).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("button",{name:"오늘",exact:true}).click();
+  await today.getByRole("button",{name:"가상 계좌 →",exact:true}).click();
   await expect(page.getByRole("region",{name:"공유자본 가상 포트폴리오"})).toBeVisible();
-  await page.getByRole("button",{name:"시장 현황",exact:true}).click();
-  await today.getByRole("button",{name:"추천 성과 상세",exact:true}).click();
-  await expect(page.getByRole("button",{name:"지속 추적",exact:true})).toHaveAttribute("aria-pressed","true");
+  await page.getByRole("button",{name:"오늘",exact:true}).click();
+  await today.getByText("추천 성과",{exact:true}).click();
+  await today.getByRole("button",{name:"추천별 성과",exact:true}).click();
+  await expect(page.getByRole("button",{name:"추천별 성과",exact:true})).toHaveAttribute("aria-pressed","true");
   expect(calls.filter(x=>x.method==="POST"&&x.path==="/api/backtest/scanner/jobs")).toHaveLength(0);
   expect(violations).toEqual([]);
   expect(pageErrors).toEqual([]);
@@ -2034,12 +2057,29 @@ test("loss review shows observed losses and research-only cooldown counterexampl
       comparisons:[{cooldown_sessions:5,status:"DESCRIPTIVE_ONLY",blocked_count:2,avoided_loss_won:30000,missed_gain_won:40000,net_difference_won:-10000,baseline_closed_pnl_won:-1000,restricted_closed_pnl_won:-11000,unknown_blocked_count:0,blocked:[]} ]});
   });
   await page.goto("/simulation");
-  await page.getByRole("tab",{name:"추천 성과 검증",exact:true}).click();
-  await page.getByRole("button",{name:"실패 분석",exact:true}).click();
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"성과·검증"}).click();
+  await page.getByRole("button",{name:"손실 분석",exact:true}).click();
   const panel=page.getByRole("region",{name:"추천 실패 분석"});
   expect(requests).toBe(0);
   await panel.getByRole("button",{name:"저장 추천 실패 분석",exact:true}).click();
   await expect(panel.getByRole("row").filter({hasText:"가상 손실 사례"})).toContainText("갭 손절");
+  let date="2026-10-21";
+  await page.route("**/api/simulation/prospective/captures/a/observation-journal",route=>
+    fulfill(route,{status:"READY",capture:{id:"a",actual_data_date:date,sample_count:2},
+      candidates:[{market:"KOSPI",ticker:"145720",name:"일치한 후보",sample_index:0,windows:{}},
+        {market:"KOSPI",ticker:"000001",name:"다른 후보",sample_index:1,windows:{}}]}));
+  const open=panel.getByRole("button",{name:"당시 추천 보기"});
+  await open.click();
+  const source=panel.getByRole("region",{name:"손실 종목의 당시 추천"});
+  await expect(source).toBeFocused();
+  await expect(source).toContainText("일치한 후보");
+  await expect(source).not.toContainText("다른 후보");
+  await source.getByRole("button",{name:"기록 닫기",exact:true}).click();
+  await expect(open).toBeFocused();
+  date="2026-10-20";
+  await open.click();
+  await expect(source.getByRole("alert")).toContainText("날짜 또는 종목이 다릅니다");
+  await expect(source).not.toContainText("일치한 후보");
   await expect(panel).toContainText("40,000원");
   await expect(panel).toContainText("실제 추천 정책 변경 없음");
   expect(requests).toBe(1);
@@ -2069,8 +2109,8 @@ test("strategy improvement compares same-capital saved signals without activatin
         independent_validation_completed:false,decision:"RESEARCH_ONLY_NOT_VALIDATED"}});
   });
   await page.goto("/simulation");
-  await page.getByRole("tab",{name:"추천 성과 검증",exact:true}).click();
-  await page.getByRole("button",{name:"전략 개선",exact:true}).click();
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"성과·검증"}).click();
+  await page.getByRole("button",{name:"전략 비교",exact:true}).click();
   const panel=page.getByRole("region",{name:"저장 추천 기반 전략 개선"});
   expect(requests).toBe(0);
   await panel.getByRole("button",{name:"기준 전략 확인",exact:true}).click();
@@ -2100,8 +2140,8 @@ test("paper history explicitly archives and restores a prior calculation without
     reads++;return fulfill(route,{contract:"STOCKSCOPE_PAPER_HISTORY_V1",status:"READY",items:writes?[item]:[],next_before:null,read_only:true});
   });
   await page.goto("/simulation");
-  await page.getByRole("tab",{name:"추천 성과 검증",exact:true}).click();
-  await page.getByRole("button",{name:"가상 포트폴리오",exact:true}).click();
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"성과·검증"}).click();
+  await page.getByRole("button",{name:"가상 계좌",exact:true}).click();
   const panel=page.getByRole("region",{name:"공유자본 가상 포트폴리오"});
   expect(writes).toBe(0);expect(reads).toBe(0);
   await panel.getByRole("button",{name:"계산 후 서버 이력 저장",exact:true}).click();
@@ -2113,4 +2153,77 @@ test("paper history explicitly archives and restores a prior calculation without
   await expect(panel).toContainText("이전 저장 결과 · 재평가 필요");
   expect(writes).toBe(1);expect(reads).toBe(1);expect(details).toBe(1);
   expect(violations).toEqual([]);expect(pageErrors).toEqual([]);
+});
+
+test("선택한 회차만 읽고 이전 페이지와 늦은 응답을 구별한다", async({page})=>{
+  const {calls, violations}=await setup(page);
+  const record=(id,day)=>({id,actual_data_date:day,status:"COMPLETE",market_scope:"ALL",returned_candidate_count:0});
+  const first=record("first","2026-10-20"), second=record("second","2026-10-19"), older=record("older","2026-10-18");
+  let release;
+  const held=new Promise(resolve=>{release=resolve;});
+  let reads=0;
+  await page.route("**/api/simulation/prospective/capture-journal?**",route=>{
+    reads++;
+    const next=new URL(route.request().url()).searchParams.get("offset")==="20";
+    return fulfill(route,{status:"READY",captures:next?[older]:[first,second],next_offset:next?null:20});
+  });
+  await page.route("**/api/simulation/prospective/captures/*/observation-journal",async route=>{
+    const id=new URL(route.request().url()).pathname.split("/").at(-2);
+    if(id==="second")await held;
+    const capture=[first,second,older].find(r=>r.id===id);
+    return fulfill(route,{status:"READY",capture:{...capture,sample_count:0},candidates:[]});
+  });
+  await page.goto("/simulation?view=single");
+  const selected=page.getByLabel("성과 검증 추천 기록"),meta=page.locator(".paper-history .scanner-capture-journal-meta").first();
+  await expect(meta).toContainText("2026-10-20");
+  await expect(page.getByLabel("저장된 추천 기록 선택")).toHaveCount(0);
+  await selected.selectOption("second");
+  await expect(meta).toHaveCount(0);
+  await page.getByRole("button",{name:"이전 기록 더 보기",exact:true}).click();
+  await selected.selectOption("older");
+  await expect(meta).toContainText("2026-10-18");
+  const released=page.waitForResponse(r=>r.url().includes("/second/observation-journal"));
+  release();
+  await released;
+  await expect(meta).toContainText("2026-10-18");
+  await page.screenshot({path:test.info().outputPath("flow-records.png")});
+  await expect(selected).toHaveValue("older");
+  const before=reads;
+  await page.getByRole("button",{name:"손실 분석",exact:true}).click();
+  await page.getByRole("button",{name:"가상 계좌",exact:true}).click();
+  await page.goBack();
+  await expect(page.getByRole("button",{name:"손실 분석",exact:true})).toHaveAttribute("aria-pressed","true");
+  expect(reads).toBe(before);
+  expect(calls.filter(x=>x.method!=="GET"||x.path.includes("paper-review"))).toEqual([]);
+  expect(violations).toEqual([]);
+});
+
+test("후보에서 직접 추적으로 연결하고 명시적 시작 전에는 저장하지 않는다",async({page})=>{
+  const {calls,violations}=await setup(page,{richList:true,legacyPolicy:true});
+  const saved=[];
+  await page.route("**/api/tracking/items",route=>fulfill(route,saved));
+  await page.route("**/api/tracking/items/from-scanner",route=>{
+    const item={...route.request().postDataJSON(),source:"SCANNER",status:"ACTIVE",id:"tracked",performance:null};
+    saved.push(item);
+    return fulfill(route,{item,created:true},201);
+  });
+  await page.setViewportSize({width:1280,height:720});
+  await expect(page.locator(".scanner-ux-row-select").first()).toBeInViewport({ratio:1});
+  await expect(page.locator(".scanner-selected-head .flow-primary")).toBeInViewport({ratio:1});
+  await page.screenshot({path:test.info().outputPath("flow-scanner.png")});
+  const detail=page.locator(".scanner-selected-detail");
+  await detail.getByRole("button",{name:"직접 추적하기"}).click();
+  const target=page.getByRole("region",{name:"선택한 후보 추적"});
+  await expect(target).toContainText("145720");
+  const start=target.getByRole("button",{name:"추적 시작"});
+  await expect(start).toBeEnabled();
+  expect(saved).toEqual([]);
+  await start.click();
+  await expect(target.getByRole("button",{name:"추적 중"})).toBeDisabled();
+  expect(saved).toHaveLength(1);
+  expect(saved[0]).toMatchObject({ticker:"145720",market:"KOSPI",recommendation_date:previousDate});
+  await page.getByRole("button",{name:"후보 목록으로 돌아가기"}).click();
+  await expect(detail).toContainText("145720");
+  expect(calls.filter(x=>x.method!=="GET")).toEqual([]);
+  expect(violations).toEqual([]);
 });

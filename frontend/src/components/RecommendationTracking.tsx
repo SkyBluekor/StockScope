@@ -112,7 +112,10 @@ function PerformanceCells({ performance }: { performance: RecommendationPerforma
   </>;
 }
 
-export default function RecommendationTracking() {
+export default function RecommendationTracking({target}: {
+  target?: {market:string; code:string; date:string} | null;
+}) {
+  const [adding, setAdding] = useState(false);
   const scannerSession = useScannerSession();
   const result = asRecord(scannerSession?.result);
   const scannerDate = text(result.requested_as_of);
@@ -121,6 +124,8 @@ export default function RecommendationTracking() {
     ...(Array.isArray(result.more_candidates) ? result.more_candidates : []),
   ].map(asRecord);
 
+  const matches = target ? candidates.filter(c => c.market === target.market && c.code === target.code && c.data_date === target.date) : [];
+  const focused = matches.length === 1 ? matches[0] : null;
   const [rows, setRows] = useState<TrackedRecommendation[]>([]);
   const [listLoaded, setListLoaded] = useState(false);
   const [listLoading, setListLoading] = useState(true);
@@ -342,6 +347,23 @@ export default function RecommendationTracking() {
     } finally { setBulkBusy(false); }
   }
 
+  function candidateAction(candidate: UnknownRecord, index: number) {
+    const ticker = text(candidate.code) ?? "-";
+    const name = text(candidate.name) ?? "종목";
+    const market = text(candidate.market) ?? "KRX";
+    const day = text(candidate.data_date) ?? scannerDate ?? "";
+    const key = [market,ticker,day].join(":");
+    const status = scannerTrackingStatus.get(key);
+    const label = status === "ACTIVE" ? "추적 중" : status === "CLOSED" ? "추적 종료됨" : busyKey === key ? "추가 중…" : "추적 시작";
+    return <div className="tracking-candidate" key={key+":"+index}>
+      <div><strong>{name} <small>{market} · {ticker}</small></strong>
+        <span>{dateText(day)} · {text(candidate.action_label) ?? text(candidate.strategy_easy_name) ?? "추천 후보"}</span>
+      </div>
+      <button disabled={!listLoaded || listLoading || !!listError || !!status || !!busyKey}
+        onClick={() => void addScanner(candidate)}>{label}</button>
+    </div>;
+  }
+
   function renderRowActions(row: TrackedRecommendation) {
     return (row.status === "ACTIVE" ? <><button className="tracking-text-button" disabled={busyKey === row.id || listLoading || Boolean(listError)} onClick={() => void refreshOne(row.id)}>최신 반영</button><button className="tracking-text-button tracking-stop" disabled={busyKey === row.id || listLoading || Boolean(listError)} onClick={() => void close(row.id)}>추적 종료</button></> : <button className="tracking-text-button tracking-delete" disabled={busyKey === row.id || listLoading || Boolean(listError)} onClick={() => void remove(row)}>기록 삭제</button>);
   }
@@ -349,18 +371,24 @@ export default function RecommendationTracking() {
   return (
     <section className="tracking-workspace tracking-unified">
       <header className="tracking-head">
-        <div><span>종목 성과 기록</span><h1>종목 성과 추적</h1><p>확정 종가 기준 관측 성과 · 실제 계좌 손익과 별개</p></div>
+        <div><h1>직접 추적</h1><p>확정 종가 기준 관측 성과 · 실제 계좌 손익과 별개</p></div>
         <div className="tracking-summary"><div><strong>{listLoaded ? activeCount : "—"}</strong><span>{listError && listLoaded ? "추적 중 · 이전 조회" : "추적 중"}</span></div><button disabled={bulkBusy || listLoading || Boolean(listError) || activeCount === 0} onClick={() => void refreshAll()}>{bulkBusy ? "반영 중…" : "최신 데이터 반영"}</button></div>
       </header>
 
+      {target && <section className="tracking-source flow-target" aria-label="선택한 후보 추적">
+        {focused ? candidateAction(focused, -1) : <p role="alert">선택한 후보와 현재 결과가 다릅니다. 후보 목록에서 다시 선택하세요.</p>}
+      </section>}
       <div className="tracking-meta-line"><span>최근 반영 {dateText(lastMarketDate)}{listLoading && listLoaded ? " · 재조회 중" : listError && listLoaded ? " · 이전 조회" : ""}</span><span>시작일 다음 거래일부터 성과 계산</span></div>
       {message && <div className="tracking-notice" role="status">{message}</div>}
 
       <section className="tracking-list tracking-list-always" aria-labelledby="tracking-list-heading">
-        <div className="tracking-section-head"><div><span>성과 확인</span><h2 id="tracking-list-heading">추적 중인 종목</h2><small>추적 중인 종목과 기록 · 현재 성과와 상태를 확인</small></div><button type="button" className="tracking-add-shortcut" onClick={() => document.getElementById("tracking-add-heading")?.focus()}>+ 추적 종목 추가</button></div>
+        <div className="tracking-section-head"><div><h2 id="tracking-list-heading">추적 중인 종목</h2></div><button type="button" className="tracking-add-shortcut" aria-expanded={adding} aria-controls="tracking-add" onClick={() => {
+          setAdding(true);
+          requestAnimationFrame(()=>document.getElementById("tracking-add-heading")?.focus());
+        }}>+ 추적 종목 추가</button></div>
         <div className="tracking-list-filters"><div className="tracking-filter-group"><span className="tracking-filter-label">출처</span>{(["ALL", "SCANNER", "MANUAL"] as SourceFilter[]).map((value) => <button key={value} title={value === "SCANNER" ? "Scanner가 찾은 종목" : value === "MANUAL" ? "직접 추가한 종목" : "모든 추적 종목"} className={sourceFilter === value ? "active" : ""} onClick={() => setSourceFilter(value)}>{value === "ALL" ? "전체" : value === "SCANNER" ? "추천" : "직접"} <small>{listLoaded ? sourceCounts[value] : "—"}</small></button>)}</div><div className="tracking-filter-group"><span className="tracking-filter-label">상태</span>{(["ALL", "ACTIVE", "CLOSED"] as StatusFilter[]).map((value) => <button key={value} className={statusFilter === value ? "active" : ""} onClick={() => setStatusFilter(value)}>{value === "ALL" ? "전체 상태" : value === "ACTIVE" ? "추적 중" : "종료"} <small>{listLoaded ? statusCounts[value] : "—"}</small></button>)}</div></div>
         {listError && <div className="tracking-list-error" role="alert"><div><strong>{listLoaded ? "목록 재조회 실패 · 이전 조회 결과" : "추적 목록 조회 실패"}</strong><p>{listError}</p></div><button type="button" disabled={listLoading} onClick={() => void loadRows()}>목록 다시 조회</button></div>}
-        {listLoading && !listLoaded ? <p className="tracking-empty" role="status">추적 목록 조회 중</p> : !listLoaded ? <p className="tracking-empty">등록된 추적 종목 수를 확인할 수 없습니다.</p> : visibleRows.length === 0 ? <div className="tracking-empty tracking-empty-action"><strong>{rows.length === 0 ? "아직 추적 중인 종목이 없습니다." : "현재 필터에 맞는 추적 기록이 없습니다."}</strong><span>{rows.length === 0 ? "아래 종목 찾기에서 추천 후보를 선택하거나 원하는 종목을 직접 추가해 추적을 시작할 수 있습니다." : "다른 출처 또는 상태 필터를 선택해보세요."}</span></div> : (
+        {listLoading && !listLoaded ? <p className="tracking-empty" role="status">추적 목록 조회 중</p> : !listLoaded ? <p className="tracking-empty">등록된 추적 종목 수를 확인할 수 없습니다.</p> : visibleRows.length === 0 ? <div className="tracking-empty tracking-empty-action"><strong>{rows.length === 0 ? "아직 추적 중인 종목이 없습니다." : "현재 필터에 맞는 추적 기록이 없습니다."}</strong><span>{rows.length === 0 ? "추적 종목 추가에서 후보를 선택하거나 검색하세요." : "다른 출처 또는 상태 필터를 선택해보세요."}</span></div> : (
           <div className="tracking-table-wrap" tabIndex={0} role="region" aria-label="추적 성과 표 · 가로 스크롤 가능"><table className="tracking-table" role="table"><thead role="rowgroup"><tr role="row"><th>종목</th><th>출처</th><th>시작일</th><th title="추적을 시작한 거래일의 확정 종가">기준가</th><th title="가장 최근 반영된 확정 종가">최근 종가</th><th scope="col" aria-label="현재 성과" title="기준가 대비 최신 성과">현재 성과</th><th title="추적 시작 이후 가장 많이 상승했던 폭">최대 상승</th><th title="추적 시작 이후 가장 많이 하락했던 폭">최대 하락</th><th>경과</th><th>상태</th><th>관리</th></tr></thead><tbody role="rowgroup">
             {visibleRows.map((row) => <Fragment key={row.id}>
               <tr role="row" className={expandedId === row.id ? "selected" : undefined}>
@@ -374,10 +402,10 @@ export default function RecommendationTracking() {
         )}
       </section>
 
-      <section className="tracking-add-workflow" aria-labelledby="tracking-add-heading">
+      <section hidden={!adding} id="tracking-add" className="tracking-add-workflow" aria-labelledby="tracking-add-heading">
         <div className="tracking-flow-head">
-          <div><span>추적할 종목 추가</span><h2 id="tracking-add-heading" tabIndex={-1}>후보를 찾거나 직접 검색</h2></div>
-          <p>후보를 찾거나 종목을 직접 검색하세요.</p>
+          <h2 id="tracking-add-heading" tabIndex={-1}>후보를 찾거나 직접 검색</h2>
+          <button className="tracking-text-button" onClick={()=>setAdding(false)}>접기</button>
         </div>
 
         <EmbeddedScanner />
@@ -386,20 +414,7 @@ export default function RecommendationTracking() {
         <div className="tracking-section-head"><div><span>Scanner 결과 · 최근 추천 후보</span><h2>찾은 후보</h2></div><small>{scannerSession ? `기준일 ${dateText(scannerDate)} · ${candidates.length}종목` : "최근 Scanner 결과 없음"}</small></div>
         {!scannerSession ? <p className="tracking-empty tracking-empty-compact">후보 찾기를 실행하면 결과가 여기에 표시됩니다.</p> : candidates.length === 0 ? <p className="tracking-empty">이번 Scanner 실행에는 추천 후보가 없습니다.</p> : (
           <div className="tracking-candidates tracking-candidates-all">
-            {candidates.map((candidate, index) => {
-              const ticker = text(candidate.code) ?? "-";
-              const name = text(candidate.name) ?? "종목";
-              const market = text(candidate.market) ?? "KRX";
-              const day = text(candidate.data_date) ?? scannerDate ?? "";
-              const key = `${market}:${ticker}:${day}`;
-              const trackedStatus = scannerTrackingStatus.get(key);
-              const rank = numberValue(candidate.rank) ?? (index + 1);
-              const buttonLabel = trackedStatus === "ACTIVE" ? "추적 중" : trackedStatus === "CLOSED" ? "추적 종료됨" : busyKey === key ? "추가 중…" : "추적 시작";
-              return <div className="tracking-candidate" key={`${key}:${index}`}>
-                <div><strong>{name} <small>{ticker}</small></strong><span>{rank ? `Rank ${rank} · ` : ""}{text(candidate.action_label) ?? text(candidate.strategy_easy_name) ?? "추천 후보"}</span></div>
-                <button disabled={!listLoaded || listLoading || Boolean(listError) || Boolean(trackedStatus) || busyKey === key} onClick={() => void addScanner(candidate)}>{buttonLabel}</button>
-              </div>;
-            })}
+            {candidates.map(candidateAction)}
           </div>
         )}
       </section>

@@ -23,9 +23,9 @@ const REVIEW_KEY = "stockscope-recommendation-review-mode-v1";
 export function readRecommendationReviewMode():RecommendationReviewMode {
   try {
     const value=window.sessionStorage.getItem(REVIEW_KEY);
-    if(value==="single"||value==="portfolio"||value==="loss"||value==="improvement")return value;
+    if(value==="series"||value==="single"||value==="portfolio"||value==="loss"||value==="improvement")return value;
   } catch { /* storage unavailable */ }
-  return "series";
+  return "single";
 }
 export function writeRecommendationReviewMode(value:RecommendationReviewMode) {
   try { window.sessionStorage.setItem(REVIEW_KEY,value); } catch { /* storage unavailable */ }
@@ -117,5 +117,20 @@ export function writeTrackingMode(value: TrackingMode) {
     window.sessionStorage.setItem(TRACKING_KEY, value);
   } catch {
     // Optional UI persistence only.
+  }
+}
+
+// Only view names enter history. Stock, account and capture data stay local.
+export type PerformanceView = RecommendationReviewMode | "tracking" | "historical";
+
+export function performanceView(): PerformanceView {
+  const view = new URLSearchParams(window.location.search).get("view");
+  switch (view) {
+    case "tracking": case "historical": case "series": case "single":
+    case "portfolio": case "loss": case "improvement": return view;
+    default: {
+      const mode = readTrackingMode();
+      return mode === "recommendations" ? readRecommendationReviewMode() : mode;
+    }
   }
 }

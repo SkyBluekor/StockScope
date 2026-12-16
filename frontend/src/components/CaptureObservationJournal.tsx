@@ -40,13 +40,20 @@ function timeLabel(value: string | null | undefined) {
 
 export default function CaptureObservationJournal({
   currentCaptureId,
+  fixed = false,
+  choices,
+  sample,
   active,
 }: {
   currentCaptureId: string | null;
+  fixed?: boolean;
+  choices?: SavedCaptureJournalItem[];
+  sample?: {sample_index:number;market:string;ticker:string;signal_date:string};
   active: boolean;
 }) {
   const [captures, setCaptures] = useState<SavedCaptureJournalItem[]>([]);
-  const [selected, setSelected] = useState<string | null>(null);
+  const [choice, setSelected] = useState<string | null>(null);
+  const selected = fixed ? currentCaptureId : choice;
   const [detail, setDetail] = useState<SavedCaptureJournalDetail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -56,7 +63,7 @@ export default function CaptureObservationJournal({
   const [selectedStock, setSelectedStock] = useState<SelectedScannerStock | null>(null);
 
   useEffect(() => {
-    if (!active) return;
+    if (!active || fixed) return;
     let alive = true;
     setBusy(true);
     setError(null);
@@ -82,10 +89,11 @@ export default function CaptureObservationJournal({
       if (alive) setBusy(false);
     });
     return () => { alive = false; };
-  }, [active, revision, currentCaptureId]);
+  }, [active, revision, currentCaptureId, fixed]);
 
   useEffect(() => {
     if (!active) return;
+    setSelectedStock(null);
     if (!selected) {
       setDetail(null);
       return;
@@ -100,14 +108,26 @@ export default function CaptureObservationJournal({
         setError("선택한 캡처의 관찰 정보를 확인할 수 없어요. (" + reply.status + ")");
         return;
       }
-      setDetail(reply);
+      if (reply.capture?.id !== selected) {
+        setError("선택한 회차와 받은 기록이 다릅니다. 다시 조회하세요.");
+        return;
+      }
+      if (sample) {
+        const matches = reply.candidates.filter(c => c.sample_index === sample.sample_index);
+        if (dateLabel(reply.capture.actual_data_date) !== sample.signal_date
+          || matches.length !== 1 || matches[0].market !== sample.market || matches[0].ticker !== sample.ticker) {
+          setError("손실 기록과 추천 날짜 또는 종목이 다릅니다.");
+          return;
+        }
+        setDetail({...reply, candidates: matches});
+      } else setDetail(reply);
     }).catch(() => {
       if (alive) setError("저장 후보의 관찰 정보를 불러오지 못했어요.");
     }).finally(() => {
       if (alive) setBusy(false);
     });
     return () => { alive = false; };
-  }, [active, selected, revision]);
+  }, [active, selected, revision, sample]);
 
   async function loadMoreCaptures() {
     if (nextOffset === null || loadingMore) return;
@@ -133,15 +153,15 @@ export default function CaptureObservationJournal({
 
   return (
     <section className="scanner-capture-journal" aria-label="추천 이력과 전략 기준 추적">
-      <div className="scanner-capture-journal-head">
+      {!fixed && <div className="scanner-capture-journal-head">
         <div>
           <strong>추천 이력 · 전략 기준 추적</strong>
-          <p>추천 당시 전략 가격과 이후 확정 일봉을 대조하고 5·10·20거래일 변화를 확인합니다. 종목 행을 펼치면 저장된 청산 정책을 적용한 가상 매수·매도 재생도 볼 수 있습니다.</p>
+          <p>추천 후 5·10·20거래일 변화입니다. 종목을 펼치면 가상 매매를 확인할 수 있습니다.</p>
         </div>
-      </div>
+      </div>}
       <div className="scanner-capture-journal-content">
           <div className="scanner-capture-journal-toolbar">
-            <label>
+            {!fixed && <label>
               추천 기록
               <select
                 aria-label="저장된 추천 기록 선택"
@@ -156,7 +176,7 @@ export default function CaptureObservationJournal({
                   </option>
                 ))}
               </select>
-            </label>
+            </label>}
             <div className="scanner-capture-journal-actions">
               <button type="button" disabled={busy} onClick={() => setRevision(v => v + 1)}>
                 {busy ? "확인 중..." : "최신 관찰 갱신"}
@@ -169,14 +189,15 @@ export default function CaptureObservationJournal({
             </div>
           </div>
           {error && <p className="scanner-capture-journal-error" role="alert">{error}</p>}
-          {!busy && captures.length === 0 && !error && <p>저장된 COMPLETE 후보 기록이 없습니다.</p>}
-          {detail?.capture && (
+          {!fixed && !busy && captures.length === 0 && !error && <p>저장된 COMPLETE 후보 기록이 없습니다.</p>}
+          {detail?.capture && detail.capture.id === selected && (
             <>
               <p className="scanner-capture-journal-meta">
                 {dateLabel(detail.capture.actual_data_date)} 확정 일봉 기준 · 저장 {detail.capture.sample_count}건
                 · 관찰 자료 확인 상한 {detail.market_eod_cutoff_date || "미확인"}
                 · 실제 진입·체결 수익률 아님
               </p>
+              {!detail.candidates.length ? <p>이 회차에 저장된 후보가 없습니다.</p> :
               <div className="scanner-capture-journal-table-wrap">
                 <table>
                   <thead>
@@ -226,15 +247,15 @@ export default function CaptureObservationJournal({
                     ))}
                   </tbody>
                 </table>
-              </div>
-              {selected && <ComparisonObservationPanel captureId={selected} revision={revision} />}
-              <CaptureHistoryComparison
+              </div>}
+              {!sample && selected && <ComparisonObservationPanel captureId={selected} revision={revision} />}
+              {!sample && <CaptureHistoryComparison
                 currentId={selected}
-                captures={captures}
+                captures={choices ?? captures}
                 detail={detail}
                 revision={revision}
                 onSelectStock={setSelectedStock}
-              />
+              />}
               <SavedStockTimelinePanel stock={selectedStock} onClose={() => setSelectedStock(null)} />
               <p className="scanner-capture-journal-note">
                 관찰 수치는 추천 당일 종가 대비 이후 확정 종가의 변화입니다.

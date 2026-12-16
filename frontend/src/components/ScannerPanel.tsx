@@ -89,6 +89,7 @@ function horizonChoiceLabel(value: string | null | undefined): string {
 }
 
 type Props = {
+  onTrackCandidate?: (target:{market:string; code:string; date:string}) => void;
   marketScanRequest?: MarketScanRequest | null;
   onMarketScanRequestHandled?: () => void;
   aiReviewEnabled: boolean;
@@ -414,6 +415,7 @@ function CandidateDetail({
   storedReviewError,
   onRefreshReviews,
   onAnalyze,
+  onTrack,
   onRecheck,
   onAddWatch,
   actionBusy,
@@ -437,6 +439,7 @@ function CandidateDetail({
   storedReviewError: string | null;
   onRefreshReviews: () => void;
   onAnalyze: () => void;
+  onTrack?: () => void;
   onRecheck: () => void;
   onAddWatch: () => void;
   actionBusy: boolean;
@@ -486,9 +489,9 @@ function CandidateDetail({
           <div className="scanner-selected-tags">
             <span className="scanner-s30-current-unchecked">현재 진입 판단 별도</span>
             <span>{candidate.strategy_easy_name}</span>
-
           </div>
         </div>
+        <button type="button" className="scanner-ux5-primary-action flow-primary" onClick={onAnalyze}>종목 분석 →</button>
         <div className="scanner-ux2-detail-date">
           <small>분석일</small>
           <span>{formatDate(candidate.data_date)} 확정 일봉</span>
@@ -774,9 +777,7 @@ function CandidateDetail({
           </strong>
         </div>
         <div className="scanner-selected-action-buttons simplified">
-          <button type="button" className="scanner-ux5-primary-action" onClick={onAnalyze}>
-            전문 분석 보기 →
-          </button>
+          {onTrack && <button type="button" className="scanner-ux5-secondary-action" onClick={onTrack}>직접 추적하기</button>}
           {holdingsReady && !isWatched && !isHeld && <button type="button" className="scanner-ux5-secondary-action" disabled={actionBusy} onClick={onAddWatch}>관심 등록</button>}
           {holdingsReady && (isWatched || isHeld) && onOpenHoldings && (
             <button type="button" className="scanner-ux5-secondary-action" onClick={onOpenHoldings}>
@@ -798,11 +799,16 @@ export default function ScannerPanel({
   aiReviewAvailable,
   aiReviewFeatureStatus,
   onAnalyzeStock,
+  onTrackCandidate,
   onOpenHoldings,
 }: Props) {
   const initialSession = useMemo(() => readScannerSession(), []);
   const sharedSession = useScannerSession();
-  const [scope, setScope] = useState<MarketScope>(initialSession?.scope ?? "ALL");
+  const [scope, setScope] = useState<MarketScope>(() => {
+    if (initialSession) return initialSession.scope;
+    if (marketScanRequest && !dataTaskIsRunning(readActiveDataTask())) return marketScanRequest.scope;
+    return "ALL";
+  });
   const [horizonChoice, setHorizonChoice] = useState<HorizonChoice>(initialHorizonChoice);
   const [job, setJob] = useState<BacktestJob<ScannerResponse> | null>(null);
   const [result, setResult] = useState<ScannerResponse | null>(initialSession?.result ?? null);
@@ -1238,6 +1244,7 @@ export default function ScannerPanel({
     recheckCandidate: ScannerRecheckCandidate | null = null,
   ) {
     if (busy || dataPlanInFlightRef.current) return;
+    if (marketScanRequest) onMarketScanRequestHandled?.();
     setWorkspaceTab("analysis");
     // Large transfer is explicit consent. Small requests proceed automatically.
     if (!allowLargeSync && (!forceRefresh || recheckCandidate !== null)) {
@@ -1718,15 +1725,15 @@ export default function ScannerPanel({
     <div className="scanner-workspace">
       <section className="scanner-hero ux13-scanner-header">
         <div>
-          <h1>살펴볼 종목 찾기</h1>
+          <h1>종목 찾기</h1>
           
         </div>
       </section>
 
-      {marketScanRequest && <section className="scanner-control-card" aria-label="시장 현황에서 선택한 탐색 범위">
+      {marketScanRequest && scope !== marketScanRequest.scope && <section className="scanner-control-card" aria-label="시장 현황에서 선택한 탐색 범위">
         <div><strong>{marketScanRequest.scope} 후보 탐색</strong>
-          <p>시장 현황 참고일 {formatDate(marketScanRequest.referenceDate)} · 실제 실행 시 최신 확정 일봉을 다시 확인합니다.</p>
-          <small>범위 변경 시 현재 화면의 후보 목록은 초기화되지만 저장된 탐색 기록은 유지됩니다. 자동 탐색을 실행하지 않습니다.</small>
+          <p>시장 기준일 {formatDate(marketScanRequest.referenceDate)} · 실행 시 최신 확정 일봉 확인</p>
+          <small>범위를 바꾸면 현재 목록이 비워집니다. 탐색은 직접 실행하세요.</small>
         </div>
         <div className="scanner-control-actions">
           <button type="button" disabled={!marketScopeSwitchAllowed(busy,dataTaskIsRunning(readActiveDataTask()))}
@@ -1742,10 +1749,16 @@ export default function ScannerPanel({
       <section className="scanner-control-card">
         <div>
           <strong>시장 선택</strong>
+          {marketScanRequest?.scope === scope && <small role="status"> · 시장 기준일 {formatDate(marketScanRequest.referenceDate)} · 실행 시 최신 확정 일봉 확인</small>}
         </div>
         <div className="scanner-market-tabs" role="group" aria-label="검색 시장 선택">
           {(["ALL", "KOSPI", "KOSDAQ"] as MarketScope[]).map((value) => (
-            <button key={value} type="button" className={scope === value ? "active" : ""} onClick={() => changeScope(value)} disabled={busy}>
+            <button key={value} type="button" className={scope === value ? "active" : ""} aria-pressed={scope === value}
+              onClick={() => {
+                if (!marketScopeSwitchAllowed(busy, dataTaskIsRunning(readActiveDataTask()))) return;
+                changeScope(value);
+                if (marketScanRequest) onMarketScanRequestHandled?.();
+              }} disabled={busy}>
               {value === "ALL" ? "전체" : value}
             </button>
           ))}
@@ -2018,6 +2031,33 @@ export default function ScannerPanel({
         </section>
       )}
 
+      {error && (
+        <section className="scanner-error-card">
+          <strong>{result ? "새 분석을 완료하지 못했습니다. 기존 결과를 유지합니다." : "종목 찾기를 완료하지 못했습니다."}</strong>
+          <p>{error}</p>
+          <button type="button" onClick={() => void runScanner(false)}>다시 시도</button>
+        </section>
+      )}
+
+      <div className="scanner-workspace-tools">
+      <nav className="scanner-workspace-tabs" role="tablist" aria-label="Scanner 화면 메뉴">
+        <button type="button" id="scanner-tab-analysis" role="tab"
+          aria-controls="scanner-panel-analysis"
+          aria-selected={workspaceTab === "analysis"}
+          tabIndex={workspaceTab === "analysis" ? 0 : -1}
+          onClick={() => setWorkspaceTab("analysis")}
+          onKeyDown={onWorkspaceTabKeyDown}>
+          후보 목록{result ? ` · ${allCandidates.length}개` : ""}
+        </button>
+        <button type="button" id="scanner-tab-history" role="tab"
+          aria-controls="scanner-panel-history"
+          aria-selected={workspaceTab === "history"}
+          tabIndex={workspaceTab === "history" ? 0 : -1}
+          onClick={() => setWorkspaceTab("history")}
+          onKeyDown={onWorkspaceTabKeyDown}>
+          저장 기록
+        </button>
+      </nav>
       <details className="scanner-ux-aux" onToggle={(event) => setShowAuxProgress(event.currentTarget.open)}>
         <summary>추가 검토 과정 자세히 보기</summary>
         {showAuxProgress && (
@@ -2035,39 +2075,14 @@ export default function ScannerPanel({
         )}
       </details>
 
-      {error && (
-        <section className="scanner-error-card">
-          <strong>{result ? "새 분석을 완료하지 못했습니다. 기존 결과를 유지합니다." : "종목 찾기를 완료하지 못했습니다."}</strong>
-          <p>{error}</p>
-          <button type="button" onClick={() => void runScanner(false)}>다시 시도</button>
-        </section>
-      )}
-
-      <nav className="scanner-workspace-tabs" role="tablist" aria-label="Scanner 화면 메뉴">
-        <button type="button" id="scanner-tab-analysis" role="tab"
-          aria-controls="scanner-panel-analysis"
-          aria-selected={workspaceTab === "analysis"}
-          tabIndex={workspaceTab === "analysis" ? 0 : -1}
-          onClick={() => setWorkspaceTab("analysis")}
-          onKeyDown={onWorkspaceTabKeyDown}>
-          이번 분석{result ? ` · ${allCandidates.length}개` : ""}
-        </button>
-        <button type="button" id="scanner-tab-history" role="tab"
-          aria-controls="scanner-panel-history"
-          aria-selected={workspaceTab === "history"}
-          tabIndex={workspaceTab === "history" ? 0 : -1}
-          onClick={() => setWorkspaceTab("history")}
-          onKeyDown={onWorkspaceTabKeyDown}>
-          저장 기록
-        </button>
-      </nav>
+      </div>
       <div id="scanner-panel-analysis" role="tabpanel" aria-labelledby="scanner-tab-analysis"
         hidden={workspaceTab !== "analysis"}>
 
       {!result && !busy && !error && !freshnessFailure && (
         <section className="scanner-empty-start ux13-scanner-empty">
           <strong>후보 결과</strong>
-          <p>아직 분석을 실행하지 않았습니다. 위에서 시장을 선택하고 후보 찾기를 실행하세요.</p>
+          <p>시장을 선택하고 후보 찾기를 실행하세요.</p>
         </section>
       )}
 
@@ -2081,7 +2096,7 @@ export default function ScannerPanel({
               <small className="scanner-ux3-global-ai-state">{jobBusy ? "이전 결과 · 새 분석 중" : "기본 분석 완료"}</small>
               <span>{analysisDataDate ? formatDate(analysisDataDate) + " 확정 일봉" : "분석 기준일 확인 필요"}</span>
               {analysisDateMismatch && <small className="scanner-ux2-result-alert">시장별 기준일이 달라요.</small>}
-              {restoredFromSession && <small>이전 분석을 불러왔어요.</small>}
+              {restoredFromSession && <small>이전 결과</small>}
             </div>
             <div className="scanner-ux2-result-market">
               <small>분석 당시 시장</small>
@@ -2093,6 +2108,15 @@ export default function ScannerPanel({
                   최신 확정 시세 확인
                 </button>
               )}
+              <details className="scanner-run-options">
+                <summary>분석 실행 옵션</summary>
+                <div>
+                  <strong>강제 재계산</strong>
+                  <p>저장된 결과를 건너뛰고 다시 계산합니다.</p>
+                  <button type="button" onClick={() => void runScanner(true)} disabled={busy}>강제 재계산</button>
+                </div>
+              </details>
+
               <details className="scanner-ux2-analysis-details">
                 <summary>분석 정보</summary>
                 <div className="scanner-ux2-analysis-body">
@@ -2127,7 +2151,7 @@ export default function ScannerPanel({
             );
           })()}
 
-           {result.candidate_recheck && (
+          {result.candidate_recheck && (
             <section className="scanner-preparation-card" role="status" aria-live="polite">
               <div>
                 <span>선택 후보 · 최신 일봉 재판단 결과</span>
@@ -2208,15 +2232,6 @@ export default function ScannerPanel({
             </section>
           )}
 
-          <details className="scanner-run-options">
-            <summary>분석 실행 옵션</summary>
-            <div>
-              <strong>강제 재계산</strong>
-              <p>현재 저장된 Scanner 계산 결과를 사용하지 않고 같은 조건을 다시 계산합니다.</p>
-              <button type="button" onClick={() => void runScanner(true)} disabled={busy}>강제 재계산</button>
-            </div>
-          </details>
-
           {result.candidate_recheck && !selectedCandidate && result.candidates.length > 0 && (
             <p className="scanner-s29-list-note" role="status">
               재판단 대상 종목이 새 후보 목록에 없습니다. 아래 후보는 다른 종목이므로
@@ -2294,7 +2309,6 @@ export default function ScannerPanel({
                           <Fragment key={candidateKey(candidate)}>
                             {member.fromOriginalMore && <span className="scanner-s30-included-from-extra">기본 우선 후보 밖의 동률 종목도 함께 표시</span>}
                             <CandidateCompareRow
-                        
                         candidate={candidate}
                         rank={member.originalIndex + 1}
                         selected={selectedCandidate ? candidateKey(selectedCandidate) === candidateKey(candidate) : false}
@@ -2365,7 +2379,7 @@ export default function ScannerPanel({
                             {group.members.map((member) => {
                               const candidate = member.candidate;
                               return (<CandidateCompareRow
-                        
+                        key={candidateKey(candidate)}
                         candidate={candidate}
                         rank={member.originalIndex + 1}
                         selected={selectedCandidate ? candidateKey(selectedCandidate) === candidateKey(candidate) : false}
@@ -2408,6 +2422,10 @@ export default function ScannerPanel({
                   storedReviewError={storedReviewError}
                   onRefreshReviews={() => setReviewRefresh(value => value + 1)}
                   onAnalyze={() => analyzeCandidate(selectedCandidate)}
+                  onTrack={onTrackCandidate ? () => {
+                    persistBeforeNavigation();
+                    onTrackCandidate({market:selectedCandidate.market,code:selectedCandidate.code,date:selectedCandidate.data_date});
+                  } : undefined}
                   onAddWatch={() => void addCandidateToWatch(selectedCandidate)}
                   actionBusy={Boolean(holdingActionBusyKey)}
                   onRecheck={() => void runScanner(true, false, null, {

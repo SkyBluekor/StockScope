@@ -6,16 +6,16 @@ ROOT = Path("frontend/src/components")
 
 def test_scanner_tabs_keep_default_summary_small() -> None:
     scanner = (ROOT / "ScannerPanel.tsx").read_text(encoding="utf-8")
-    assert 'useState<"summary" | "strategy" | "ai" | "history" | "news">("summary")' in scanner
+    assert 'useState<"summary" | "strategy" | "ai" | "history">("summary")' in scanner
     assert 'role="tablist"' in scanner
     assert 'role="tabpanel"' in scanner
-    for tab in ('"summary"', '"strategy"', '"ai"', '"history"', '"news"'):
+    for tab in ('"summary"', '"strategy"', '"ai"', '"history"'):
         assert 'activeTab === ' + tab in scanner
     assert 'variant="summary"' not in scanner
     summary_start = scanner.index('{activeTab === "summary"')
     strategy_start = scanner.index('{activeTab === "strategy"', summary_start)
     assert "<StockNewsPanel" not in scanner[summary_start:strategy_start]
-    assert 'variant="compact"' in scanner
+    assert "<ScannerDecisionSummary" in scanner[summary_start:strategy_start]
     assert 'className="scanner-ux3-summary"' in scanner
     assert 'className="scanner-r03-reference-links"' in scanner
     assert 'historicalReviewStatus(candidate)' in scanner
@@ -59,11 +59,12 @@ def test_scanner_ai_uses_local_evidence_distinct_from_model() -> None:
     assert '이 종목의 AI 검토 제한 확인' in panel
 
 
-def test_scanner_summary_news_has_two_article_limit() -> None:
-    news = (ROOT / "StockNewsPanel.tsx").read_text(encoding="utf-8")
-    assert 'variant?: "full" | "compact" | "summary"' in news
-    assert 'variant === "summary" ? 2' in news
-    assert 'variant !== "summary" && (news?.count ?? 0) > collapsedLimit' in news
+def test_scanner_keeps_explicit_disclosures_without_retired_news() -> None:
+    scanner = (ROOT / "ScannerPanel.tsx").read_text(encoding="utf-8")
+    review = (ROOT / "ScannerAiReview.tsx").read_text(encoding="utf-8")
+    assert 'activeTab === "news"' not in scanner
+    assert not (ROOT / "StockNewsPanel.tsx").exists()
+    assert "<ScannerDartDisclosure" in review
 
 
 def test_scanner_backtest_keeps_provider_disabled_by_default() -> None:
