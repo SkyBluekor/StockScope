@@ -5,6 +5,8 @@ No live blacklist, recommendation change, causal attribution, or approval.
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+from functools import lru_cache
+import json
 from contextlib import closing
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal, InvalidOperation
@@ -15,7 +17,7 @@ from app.prospective.capture_observation_journal import KST, _base, _conn
 from app.prospective.capture_paper_review import _date, _number, _release_timing, review_capture_series
 from app.simulation.research_walk_forward import _calendar
 from app.prospective.saved_capture_portfolio import MAX_CAPTURES, MAX_CANDIDATES
-from app.jev.prospective_incremental_s22 import IncrementalObservationError
+from app.jev.prospective_incremental_s22 import IncrementalObservationError, _market_days, _market_row, _close
 from app.jev.decision_reviewer_offline import DecisionReviewContractError
 
 VERSION="STOCKSCOPE_SAVED_LOSS_REVIEW_V1"
@@ -52,7 +54,44 @@ def _stamp(raw):
     return value.astimezone(KST)
 
 
-def diagnose(rows,captures,sessions):
+def _pct_change(before,after):
+    a,b=_number(before),_number(after)
+    return float(round((b/a-1)*100,4)) if a is not None and b is not None and a>0 and b>0 else None
+
+
+def loss_context(row, signal, exit_day, index_closes=None, close_reader=None):
+    """Measured price context, not attribution or a retrospective entry verdict."""
+    market=row["market"]
+    ticker=row["ticker"]
+    indexes=index_closes or {}
+    index_return=_pct_change(indexes.get((market,signal)),indexes.get((market,exit_day)))
+    stock_return=None
+    if close_reader is not None:
+        stock_return=_pct_change(close_reader(market,ticker,signal),close_reader(market,ticker,exit_day))
+    gap=_pct_change(row.get("signal_close"),row.get("entry_price"))
+    stop_distance=_pct_change(row.get("entry_price"),row.get("stop_price"))
+    stop_overrun=_pct_change(row.get("stop_price"),row.get("exit_price"))
+    target_distance=_pct_change(row.get("entry_price"),row.get("target1_price"))
+    gross,net=_number(row.get("gross_return_pct")),_number(row.get("net_return_pct"))
+    return {
+        "recommendation_verdict":"NOT_ESTABLISHED",
+        "entry_gap_pct":gap,
+        "entry_to_stop_pct":stop_distance,
+        "entry_to_target1_pct":target_distance,
+        "stop_to_exit_pct":stop_overrun if row.get("exit_reason")=="STOP_GAP" else None,
+        "gross_return_pct":float(gross) if gross is not None else None,
+        "net_return_pct":float(net) if net is not None else None,
+        "cost_drag_pp":float(round(gross-net,4)) if gross is not None and net is not None else None,
+        "modeled_cost_won":float(v) if (v:=_number(row.get("modeled_cost_won"))) is not None else None,
+        "stock_close_return_pct":stock_return,
+        "market_close_return_pct":index_return,
+        "relative_close_return_pp":round(stock_return-index_return,4) if stock_return is not None and index_return is not None else None,
+        "comparison_basis":"SIGNAL_CLOSE_TO_EXIT_CLOSE_NOT_TRADE_FILL",
+        "signal_date":signal.isoformat(),"exit_date":exit_day.isoformat(),
+    }
+
+
+def diagnose(rows,captures,sessions,*,index_closes=None,close_reader=None):
     """Classify eligible closed outcomes; simulate independent-signal cooldowns."""
     index={d:i for i,d in enumerate(sessions)}
     if not sessions or sessions!=sorted(set(sessions)):
@@ -112,7 +151,8 @@ def diagnose(rows,captures,sessions):
                     "net_pnl_won","net_return_pct","gross_return_pct","exit_reason","snapshot_hash","policy_id",
                     "source_scanner_version","source_input_fingerprint","integrity_category","signal_close",
                     "signal_reference_stop","signal_reference_target1","signal_reference_target2")
-                losses.append({**{k:row.get(k) for k in fields},"classification":_classify(row)})
+                losses.append({**{k:row.get(k) for k in fields},"classification":_classify(row),
+                    "diagnosis":loss_context(row,signal,exit_day,index_closes,close_reader)})
         signals.append({"row":row,"stamp":stamp,"signal":signal,"entry":entry,"exit":exit_day if eligible else None,
                         "pnl":pnl if eligible else None,"key":(row["market"],row["ticker"]),"id":key})
     signals.sort(key=lambda s:(s["stamp"],s["signal"],s["id"]))
@@ -158,8 +198,14 @@ def diagnose(rows,captures,sessions):
     strategies=[]
     for strategy,items in sorted(groups.items()):
         bad=[(r,p) for r,p in items if p<0]
+        wins=[p for _,p in items if p>0]
+        loss_total=-sum((p for _,p in bad),Decimal(0))
         strategies.append({"strategy":strategy,"closed_count":len(items),"loss_count":len(bad),
-            "loss_won":float(-sum((p for _,p in bad),Decimal(0))),
+            "distinct_signal_days":len({r["signal_date"] for r,_ in items}),
+            "loss_rate_pct":round(100*len(bad)/len(items),2),
+            "average_loss_won":float(loss_total/len(bad)) if bad else None,
+            "average_win_won":float(sum(wins,Decimal(0))/len(wins)) if wins else None,
+            "loss_won":float(loss_total),
             "net_pnl_won":float(sum((p for _,p in items),Decimal(0))),
             "types":dict(Counter(_classify(r) for r,p in bad))})
     return _out(losses=sorted(losses,key=lambda r:(r["net_pnl_won"],r["signal_date"],r["capture_id"],r["sample_index"])),
@@ -213,7 +259,21 @@ def review_saved_losses(simulation_db:Path,market_db:Path,*,purchase_budget_won=
             if ({c["id"] for c in selected}!={c["id"] for c in captures} or len(captures)!=len(selected)
                 or len(rows)!=total or versions!=[conn.execute("PRAGMA data_version").fetchone()[0] for conn in (sim,market)]):
                 return _out("SOURCE_CHANGED")
-            result=diagnose(rows,captures,cal["days"])
+            # Use already confirmed local closes; no external collection.
+            # Missing comparison inputs remain unavailable, never zero.
+            index_closes={}
+            for code in ("KOSPI","KOSDAQ"):
+                try:
+                    for day,raw in _market_days(market,code,cal["days"][0]-timedelta(days=1),cal["days"][-1]):
+                        index_closes[(code,day)]=_number(json.loads(raw)["close"])
+                except (IncrementalObservationError,ValueError,TypeError,KeyError):
+                    continue
+            @lru_cache(maxsize=4096)
+            def read_close(m,t,d):
+                return _close(_market_row(market,m,t,d),d,t)
+            result=diagnose(rows,captures,cal["days"],index_closes=index_closes,close_reader=read_close)
+            if versions!=[conn.execute("PRAGMA data_version").fetchone()[0] for conn in (sim,market)]:
+                return _out("SOURCE_CHANGED")
             if result["status"]!="READY":return result
             return {**result,"assumptions":{"purchase_budget_won":purchase_budget_won,"holding_days":holding_days,
                 "round_trip_cost_pct":float(cost),"window_days":window_days,"reference_date":reference.isoformat(),

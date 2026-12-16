@@ -800,6 +800,7 @@ test("P5 research list distinguishes loading, unavailable, and confirmed empty w
   await page.route("**/api/simulation/horizon-policy",route=>fulfill(route,{options:[]}));
   await page.goto("/simulation");
   await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"성과·검증"}).click();
+  if(!await page.getByRole("navigation",{name:"성과 상세 도구"}).isVisible())await page.getByRole("button",{name:"상세 도구",exact:true}).click();
   await page.getByRole("button",{name:"전략 검증",exact:true}).click();
   const ops=page.getByRole("region",{name:"전략 운영",exact:true});
   await expect(ops.getByRole("alert")).toContainText("전략 운영 상태 조회 실패");
@@ -1597,6 +1598,7 @@ test("UX-R06 saved research and calendar plans precede creation and never imply 
   await page.route("**/api/simulation/horizon-policy",route=>fulfill(route,{options:[]}));
   await page.goto("/simulation");
   await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"성과·검증"}).click();
+  if(!await page.getByRole("navigation",{name:"성과 상세 도구"}).isVisible())await page.getByRole("button",{name:"상세 도구",exact:true}).click();
   await page.getByRole("button",{name:"전략 검증",exact:true}).click();
   const ops=page.getByRole("region",{name:"전략 운영",exact:true});
   await expect(ops.getByText("운영 변경 잠금",{exact:true})).toBeVisible();
@@ -1882,6 +1884,7 @@ test("recommendation performance evaluates the whole saved capture with KRW amou
   });
   await page.goto("/simulation");
   await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"성과·검증"}).click();
+  if(!await page.getByRole("navigation",{name:"성과 상세 도구"}).isVisible())await page.getByRole("button",{name:"상세 도구",exact:true}).click();
   await page.getByRole("button",{name:"추천 기록",exact:true}).click();
   const review=page.getByRole("region",{name:"추천 성과 검증",exact:true});
   await expect(review.getByRole("combobox",{name:"성과 검증 추천 기록"})).toHaveValue(historyCaptureId);
@@ -2052,7 +2055,8 @@ test("loss review shows observed losses and research-only cooldown counterexampl
       losses:[{capture_id:"a",sample_index:0,market:"KOSPI",ticker:"145720",name:"가상 손실 사례",strategy:"BREAKOUT",
         signal_date:"2026-10-21",entry_date:"2026-10-22",exit_date:"2026-10-23",entry_price:10000,exit_price:9000,
         stop_price:9500,net_pnl_won:-103000,net_return_pct:-10.3,exit_reason:"STOP_GAP",classification:"GAP_STOP",
-        snapshot_hash:"fixturehash",policy_id:"TARGET1_FULL_EXIT",signal_close:10000}],
+        snapshot_hash:"fixturehash",policy_id:"TARGET1_FULL_EXIT",signal_close:10000,
+        diagnosis:{recommendation_verdict:"NOT_ESTABLISHED",entry_gap_pct:0,market_close_return_pct:-2,stock_close_return_pct:-8,relative_close_return_pp:-6,signal_date:"2026-10-21",exit_date:"2026-10-23"}}],
       strategies:[{strategy:"BREAKOUT",closed_count:3,loss_count:1,loss_won:103000,net_pnl_won:-1000,types:{GAP_STOP:1}}],
       comparisons:[{cooldown_sessions:5,status:"DESCRIPTIVE_ONLY",blocked_count:2,avoided_loss_won:30000,missed_gain_won:40000,net_difference_won:-10000,baseline_closed_pnl_won:-1000,restricted_closed_pnl_won:-11000,unknown_blocked_count:0,blocked:[]} ]});
   });
@@ -2062,7 +2066,12 @@ test("loss review shows observed losses and research-only cooldown counterexampl
   const panel=page.getByRole("region",{name:"추천 실패 분석"});
   expect(requests).toBe(0);
   await panel.getByRole("button",{name:"저장 추천 실패 분석",exact:true}).click();
-  await expect(panel.getByRole("row").filter({hasText:"가상 손실 사례"})).toContainText("갭 손절");
+  const lossRow=panel.getByRole("row").filter({hasText:"가상 손실 사례"});
+  await expect(lossRow).toContainText("갭 손절");
+  await expect(lossRow).toContainText("돌파 매매");
+  await lossRow.getByText("손실 원인 근거 보기",{exact:true}).click();
+  await expect(lossRow).toContainText("추천 타당성: 추가 검토 필요");
+  await expect(lossRow).toContainText("-6.00%p");
   let date="2026-10-21";
   await page.route("**/api/simulation/prospective/captures/a/observation-journal",route=>
     fulfill(route,{status:"READY",capture:{id:"a",actual_data_date:date,sample_count:2},
@@ -2080,6 +2089,7 @@ test("loss review shows observed losses and research-only cooldown counterexampl
   await open.click();
   await expect(source.getByRole("alert")).toContainText("날짜 또는 종목이 다릅니다");
   await expect(source).not.toContainText("일치한 후보");
+  await panel.getByText("같은 종목을 다시 추천하지 않았다면? (연구용)",{exact:true}).click();
   await expect(panel).toContainText("40,000원");
   await expect(panel).toContainText("실제 추천 정책 변경 없음");
   expect(requests).toBe(1);
@@ -2110,6 +2120,7 @@ test("strategy improvement compares same-capital saved signals without activatin
   });
   await page.goto("/simulation");
   await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"성과·검증"}).click();
+  if(!await page.getByRole("navigation",{name:"성과 상세 도구"}).isVisible())await page.getByRole("button",{name:"상세 도구",exact:true}).click();
   await page.getByRole("button",{name:"전략 비교",exact:true}).click();
   const panel=page.getByRole("region",{name:"저장 추천 기반 전략 개선"});
   expect(requests).toBe(0);

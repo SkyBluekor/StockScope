@@ -57,3 +57,28 @@ def test_cost_loss_and_no_snapshot_excluded():
     result=run((a,cap),(b,cap2))
     assert result["losses"][0]["classification"]=="COST_ERODED_GAIN"
     assert result["coverage"]["closed_eligible_count"]==1
+
+
+def test_loss_diagnosis_distinguishes_gap_cost_and_relative_market_context():
+    row,cap=pair(1,0,2,-120,reason="STOP_GAP")
+    row.update(signal_close=100,entry_price=105,stop_price=98,exit_price=94,
+               target1_price=115,gross_return_pct=-10,net_return_pct=-10.3,modeled_cost_won=3)
+    result=diagnose([row],[cap],D,index_closes={("KOSPI",D[0]):300,("KOSPI",D[2]):294},
+        close_reader=lambda market,ticker,day:{D[0]:100,D[2]:94}.get(day))
+    d=result["losses"][0]["diagnosis"]
+    assert d["entry_gap_pct"]==5
+    assert d["stop_to_exit_pct"]<0
+    assert d["cost_drag_pp"]==.3
+    assert d["market_close_return_pct"]==-2
+    assert d["stock_close_return_pct"]==-6
+    assert d["relative_close_return_pp"]==-4
+    assert d["recommendation_verdict"]=="NOT_ESTABLISHED"
+    assert result["strategies"][0]["distinct_signal_days"]==1
+    assert result["strategies"][0]["average_loss_won"]==120
+
+
+def test_missing_context_does_not_invent_zero_or_blame():
+    d=run(pair(1,0,2,-100))["losses"][0]["diagnosis"]
+    assert d["entry_gap_pct"] is None
+    assert d["relative_close_return_pp"] is None
+    assert d["recommendation_verdict"]=="NOT_ESTABLISHED"

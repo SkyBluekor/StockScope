@@ -56,3 +56,13 @@
 .paper-readiness .paper-kpis {grid-template-columns:repeat(auto-fit,minmax(min(100%,140px),1fr));}
 .paper-readiness .paper-kpis > div {min-width:0;overflow-wrap:anywhere;}
 .paper-readiness ul {padding-left:20px;}
+
+.paper-pagination {display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin:12px 0;font-size:.85rem;}
+.paper-pagination span {margin-right:auto;}
+.paper-secondary {margin:16px 0;padding:12px;border:1px solid var(--border-subtle,#52606b55);border-radius:8px;min-width:0;}
+.paper-secondary>summary,.loss-diagnostic>summary {cursor:pointer;font-weight:600;}
+.loss-diagnostic {margin:8px 0;max-width:480px;white-space:normal;}
+.loss-diagnostic dl {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:8px 0;}
+.loss-diagnostic dl div {padding:6px;border:1px solid var(--border-subtle,#52606b55);border-radius:5px;}
+.loss-diagnostic dt {font-size:.75rem;color:var(--text-secondary);}
+.loss-diagnostic dd {margin:4px 0 0;font-weight:600;}

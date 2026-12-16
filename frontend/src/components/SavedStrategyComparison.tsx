@@ -1,4 +1,5 @@
 import {useState} from "react";
+import {strategyLabel} from "../services/strategyLabels";
 import "./recommendationPerformanceReview.css";
 
 type Arm={net_pnl_won:number;net_return_pct:number;max_drawdown_pct:number|null;closed_win_rate_pct:number|null;profit_factor:number|null;average_win_won:number|null;average_loss_won:number|null;average_closed_net_pnl_won:number|null;closed_count:number;open_count:number;entered_count:number;entry_signal_day_count:number;observed_signal_day_count:number;no_entry_signal_day_count:number};
@@ -63,7 +64,7 @@ export default function SavedStrategyComparison(){
       <label>보유기간<select disabled={busy} value={days} onChange={e=>setDays(Number(e.target.value))}>{[5,10,20].map(n=><option key={n} value={n}>{n}거래일</option>)}</select></label>
       <label>왕복 비용 (%)<input type="number" min="0" max="5" step=".05" disabled={busy} value={cost} onChange={e=>setCost(e.target.value)}/></label>
       <button type="button" className="paper-run" disabled={busy||!valid} onClick={()=>void run("")}>기준 전략 확인</button>
-      {comp&&<><label>제외 전략<select value={excluded} disabled={busy||dirty} onChange={e=>setExcluded(e.target.value)}><option value="">전략 선택</option>{comp.strategy_options.map(s=><option key={s} value={s}>{s}</option>)}</select></label><button type="button" className="paper-run" disabled={busy||dirty||!valid||!excluded} onClick={()=>void run(excluded)}>동일 자본 비교</button></>}
+      {comp&&<><label>제외 전략<select value={excluded} disabled={busy||dirty} onChange={e=>setExcluded(e.target.value)}><option value="">전략 선택</option>{comp.strategy_options.map(s=><option key={s} value={s} title={s}>{strategyLabel(s)}</option>)}</select></label><button type="button" className="paper-run" disabled={busy||dirty||!valid||!excluded} onClick={()=>void run(excluded)}>동일 자본 비교</button></>}
     </div>
     {busy&&<p role="status">저장 추천 원본과 확정 시세를 비교합니다.</p>}{error&&<p role="alert">{error}</p>}
     {report&&!["READY","SELECT_STRATEGY"].includes(report.status)&&<p role="status">비교 보류 · {reasons[report.reason??""]??report.reason??report.status} {report.detail}</p>}
@@ -71,13 +72,13 @@ export default function SavedStrategyComparison(){
       {b&&<p>기준선 순손익 {won(b.net_pnl_won)} · 청산 {b.closed_count}건 · 진입 {b.entered_count}건</p>}
       {report?.status==="SELECT_STRATEGY"&&<p>확인된 저장 전략에서 비교 대상을 선택하세요. 성과가 낮다는 이유만으로 자동 제외하지 않습니다.</p>}
       {report?.status==="READY"&&k&&comp.delta&&<>
-        {excluded!==comp.excluded_strategy&&<p role="status">현재 결과는 {comp.excluded_strategy} 제외 기준입니다. 다시 비교하세요.</p>}
-        <p><strong>{comp.excluded_strategy} 제외</strong> · {comp.excluded_signal_count}개 진입 신호 · 변경 거래 {comp.changed_trades.length}건</p>
+        {excluded!==comp.excluded_strategy&&<p role="status">현재 결과는 {strategyLabel(comp.excluded_strategy)} 제외 기준입니다. 다시 비교하세요.</p>}
+        <p><strong>{strategyLabel(comp.excluded_strategy)} 제외</strong> · {comp.excluded_signal_count}개 진입 신호 · 변경 거래 {comp.changed_trades.length}건</p>
         {comp.cash_only_candidate&&<p role="status">제외 후보는 가상 진입이 없는 현금 보유 모형입니다. 전략 개선으로 판정하지 않습니다.</p>}
         <div className="paper-kpis"><div><small>순손익 차이</small><strong>{won(comp.delta.net_pnl_won)}</strong></div><div><small>수익률 차이</small><strong>{pp(comp.delta.net_return_pp)}</strong></div><div><small>최대 낙폭 크기 차이</small><strong>{pp(comp.delta.max_drawdown_pp)}</strong><small>음수면 감소</small></div></div>
         <PairedCurve points={comp.paired_daily}/>
         <div className="scanner-capture-journal-table-wrap"><table className="paper-table"><thead><tr><th>성과 지표</th><th>기준선</th><th>선택 전략 제외</th></tr></thead><tbody>{metrics.map(([n,bv,cv])=><tr key={n}><th>{n}</th><td>{bv}</td><td>{cv}</td></tr>)}</tbody></table></div>
-        <details><summary>진입·수량·손익 변경 거래 ({comp.changed_trades.length}건)</summary><div className="scanner-capture-journal-table-wrap"><table className="paper-table"><thead><tr><th>추천일 / 종목</th><th>기준선</th><th>제외 후보</th></tr></thead><tbody>{comp.changed_trades.map(t=><tr key={t.capture_id+":"+t.sample_index}><th>{t.name||t.ticker}<small>{t.signal_date} · {t.strategy}</small></th><td>{states[t.baseline_state]??t.baseline_state}<small>{t.baseline_shares??"—"}주 · {won(t.baseline_net_pnl_won)}</small></td><td>{states[t.candidate_reason??""]??states[t.candidate_state]??t.candidate_state}<small>{t.candidate_shares??"—"}주 · {won(t.candidate_net_pnl_won)}</small></td></tr>)}</tbody></table></div></details>
+        <details><summary>진입·수량·손익 변경 거래 ({comp.changed_trades.length}건)</summary><div className="scanner-capture-journal-table-wrap"><table className="paper-table"><thead><tr><th>추천일 / 종목</th><th>기준선</th><th>제외 후보</th></tr></thead><tbody>{comp.changed_trades.map(t=><tr key={t.capture_id+":"+t.sample_index}><th>{t.name||t.ticker}<small>{t.signal_date} · {strategyLabel(t.strategy)}</small></th><td>{states[t.baseline_state]??t.baseline_state}<small>{t.baseline_shares??"—"}주 · {won(t.baseline_net_pnl_won)}</small></td><td>{states[t.candidate_reason??""]??states[t.candidate_state]??t.candidate_state}<small>{t.candidate_shares??"—"}주 · {won(t.candidate_net_pnl_won)}</small></td></tr>)}</tbody></table></div></details>
       </>}
     </>}
     <p className="scanner-capture-journal-note">최대 30회차·1,000후보, 고정 슬롯과 T+2 결제 가정. 같은 과거 자료에서 비교한 탐색 결과이며 시장 국면별 독립 표본, 사전 등록된 미래 검증 및 shadow 결과가 없습니다. 정식 전략 집합 개선 연구 등록·순차 검증·승인·롤백은 기존 전략 운영 메뉴에서 별도로 확인합니다.</p>

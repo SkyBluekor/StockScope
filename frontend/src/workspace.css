@@ -158,3 +158,6 @@ html[data-theme="light"] .app-shell .topbar,
   .app-shell .scanner-workspace .scanner-selected-head .flow-primary {grid-area:2/2;width:100%;}
   .app-shell :is(.flow-actions,.flow-switch,.holdings-tabs,.market-r02-actions) button {min-height:44px;}
 }
+
+.performance-secondary {padding:8px;border:1px solid var(--border-subtle);border-radius:8px;}
+@media(max-width:520px){.app-shell .flow-switch[aria-label="성과·검증 메뉴"]{grid-template-columns:repeat(2,minmax(0,1fr));}}

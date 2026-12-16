@@ -1,3 +1,4 @@
+import {useState} from "react";
 import RecommendationTracking from "./RecommendationTracking";
 import RecommendationPerformanceReview from "./RecommendationPerformanceReview";
 import SimulationWorkspace from "./SimulationWorkspace";
@@ -5,8 +6,10 @@ import "../tracking.css";
 import type { PerformanceView } from "../services/uiSession";
 
 const sections = [
-  ["single", "추천 기록"], ["series", "추천별 성과"], ["portfolio", "가상 계좌"],
-  ["loss", "손실 분석"], ["improvement", "전략 비교"], ["historical", "전략 검증"],
+  ["series", "추천별 성과"], ["portfolio", "가상 계좌"], ["loss", "손실 분석"],
+] as const;
+const advanced = [
+  ["single", "추천 기록"], ["improvement", "전략 비교"], ["historical", "전략 검증"],
 ] as const;
 
 type Props = {
@@ -18,6 +21,8 @@ type Props = {
 };
 
 export default function TrackingWorkspace({view,onView,target,onHoldings,onScanner}:Props) {
+  const [more,setMore]=useState(false);
+  const advancedActive=advanced.some(([key])=>key===view);
   if (view === "tracking") return (
     <div className="tracking-shell">
       <nav className="flow-switch" aria-label="내 종목 메뉴">
@@ -35,7 +40,11 @@ export default function TrackingWorkspace({view,onView,target,onHoldings,onScann
         {sections.map(([key,label]) => (
           <button key={key} aria-pressed={view===key} onClick={()=>onView(key)}>{label}</button>
         ))}
+        <button className="performance-more" aria-expanded={more||advancedActive} onClick={()=>setMore(v=>!v)} disabled={advancedActive}>상세 도구</button>
       </nav>
+      {(more||advancedActive)&&<nav className="flow-switch performance-secondary" aria-label="성과 상세 도구">
+        {advanced.map(([key,label])=><button key={key} aria-pressed={view===key} onClick={()=>onView(key)}>{label}</button>)}
+      </nav>}
       {view === "historical" ? <SimulationWorkspace/> : <RecommendationPerformanceReview mode={view}/>}
     </div>
   );
