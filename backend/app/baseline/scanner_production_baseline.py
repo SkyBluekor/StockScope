@@ -13,7 +13,7 @@ from typing import Any, Iterable
 
 BASELINE_SCHEMA_VERSION = "stockscope.sim0.v1"
 EXPECTED_SCANNER_VERSION = "0.21.3.9"
-BASELINE_FILENAME = f"scanner-production-baseline_{EXPECTED_SCANNER_VERSION}.json"
+BASELINE_FILENAME = f"scanner-production-baseline_{EXPECTED_SCANNER_VERSION}-news-retired.json"
 
 # These are the smallest stable production entry points we already know drive the
 # Scanner path. Their local app.* imports are followed recursively, so Strategy,

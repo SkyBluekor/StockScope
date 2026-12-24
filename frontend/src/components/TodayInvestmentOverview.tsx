@@ -1,3 +1,5 @@
+import { PredictionReview } from "./OutlookReview";
+import {performanceSeed} from "../services/seedPlan";
 import { useEffect, useRef, useState } from "react";
 import { listSavedCaptureJournal, prepareScannerLatestData, type SavedCaptureJournalItem } from "../services/api";
 import { listHoldingStocks, type HoldingStock } from "../services/holdingsApi";
@@ -55,13 +57,20 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
   useEffect(()=>{
     if(!auto||marketLoading||busy||running.current||!confirmedDay)return;
     if(last?.report.status==="READY"&&!last.stale&&!historical&&normalizeConfirmedDate(last.report.assumptions?.cutoff)===confirmedDay)return;
-    if(claimDailyPortfolioRefresh(confirmedDay))void recalculate(autoArchive,autoArchive?confirmedDay:undefined);
+    if(claimDailyPortfolioRefresh(confirmedDay))void recalculate(autoArchive,autoArchive?confirmedDay:undefined,true);
   },[auto,autoArchive,marketLoading,busy,confirmedDay,last,historical]);
-  async function recalculate(saveToServer=false,expectedCutoff?:string){
+  async function recalculate(saveToServer=false,expectedCutoff?:string,autoRun=false){
     if(running.current)return;
     running.current=true;setBusy("performance");setMessage("");setError("");
     const controller=new AbortController();calculation.current=controller;
     const inputs={...(last?.inputs??defaultPortfolioInputs)};
+    const seed=performanceSeed();
+    // Never replace an archived/fixed account or alter an existing scheduled replay.
+    if(seed && !inputs.fixed_start && !autoRun) {
+      inputs.initial_capital_won=seed.initial_capital_won;
+      inputs.position_limit=seed.position_limit;
+      inputs.round_trip_cost_pct=seed.round_trip_cost_pct;
+    }
     // Dashboard always follows the latest day, not a historical replay.
     delete inputs.reference_date;
     try{
@@ -88,7 +97,12 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
     }catch(e){if(alive.current)setError(e instanceof Error?e.message:"확정 시세 준비 실패");}
     finally{running.current=false;if(alive.current){setRefresh(n=>n+1);setBusy(null);}}
   }
+  const seed=performanceSeed();
   return <section className="today-investment" aria-label="오늘의 투자 현황">
+    {seed && <div className="seed-plan"><strong>탐색 투자금 {won(seed.initial_capital_won)}</strong>
+      <span>{seed.position_limit}종목 · 종목당 {won(seed.purchase_budget_won)} · 왕복 비용 {seed.round_trip_cost_pct}%</span>
+      <button className="flow-jump" onClick={()=>onOpenPerformance("portfolio")}>가상 성과 확인 →</button>
+    </div>}
     <div className="today-investment-grid">
       <article>
         <button className="flow-jump" onClick={onOpenHoldings}>보유 관리 →</button>
@@ -106,6 +120,8 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
       </article>
       <article>
         <button className="flow-jump" onClick={()=>onOpenPerformance("portfolio")}>가상 계좌 →</button>
+        {seed && a && (a.initial_capital_won!==seed.initial_capital_won || a.position_limit!==seed.position_limit || a.round_trip_cost_pct!==seed.round_trip_cost_pct)
+          && <small>이전 설정의 결과 · 투자금 {won(a.initial_capital_won)}</small>}
         {s&&a ? <>
           <strong className={tone(s.net_pnl_won)}>{won(s.net_pnl_won,true)} · {pct(s.net_return_pct)}</strong>
           <small>{a.cutoff} 평가{(mismatch||historical||last?.stale) && " · 이전 결과, 재평가 필요"}</small>
@@ -113,6 +129,7 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
         {last?.serverArchive&&<small role="status">{["SAVED","EXISTS"].includes(last.serverArchive.status)?"서버 이력 저장 확인":"서버 이력 저장 보류 · "+portfolioLabel(last.serverArchive.reason??last.serverArchive.status)}</small>}
       </article>
     </div>
+    <PredictionReview date={confirmedDay}/>
     <div className="flow-utilities">
       <details>
         <summary>데이터 갱신</summary>

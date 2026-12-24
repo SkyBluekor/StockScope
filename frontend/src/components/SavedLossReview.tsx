@@ -1,3 +1,4 @@
+import {performanceSeed} from "../services/seedPlan";
 import CaptureObservationJournal from "./CaptureObservationJournal";
 import {strategyLabel,strategySearch} from "../services/strategyLabels";
 import {useEffect, useRef, useState} from "react";
@@ -16,6 +17,30 @@ const money=(v?:number|null,signed=false)=>v==null?"—":(signed&&v>0?"+":"")+v.
 const hypothesis=(k:string)=>({GAP_STOP:"갭 위험 또는 종목 변동성 조건이 부족했는지 조사",STOP:"진입 조건·손절 거리와 시장 환경 조사",SAME_DAY_STOP_PRIORITY:"일봉 내 체결 순서 불확실성 검토",COST_ERODED_GAIN:"비용 대비 목표 이익 폭 검토",TRAILING_LOSS:"보호선 갱신 및 이익 반납 범위 조사",TIME_EXIT_LOSS:"보유기간·추세 지속성 검토"} as Record<string,string>)[k]??"당시 청산 정책과 가격 근거 검토";
 const percent=(v?:number|null)=>typeof v==="number"&&Number.isFinite(v)?(v>0?"+":"")+v.toFixed(2)+"%":"미확인";
 const points=(v?:number|null)=>typeof v==="number"&&Number.isFinite(v)?(v>0?"+":"")+v.toFixed(2)+"%p":"미확인";
+function LossPatterns({losses}:{losses:Loss[]}) {
+  const groups = new Map<string,{amount:number; count:number; days:Set<string>}>();
+  let total = 0;
+  for (const row of losses) {
+    if (!Number.isFinite(row.net_pnl_won) || row.net_pnl_won >= 0) continue;
+    const group = groups.get(row.classification) ?? {amount:0, count:0, days:new Set<string>()};
+    group.amount -= row.net_pnl_won;
+    group.count++;
+    group.days.add(row.signal_date);
+    total -= row.net_pnl_won;
+    groups.set(row.classification,group);
+  }
+  if (!total) return null;
+  const ranked = [...groups].sort((a,b)=>b[1].amount-a[1].amount);
+  const [key,top] = ranked[0];
+  return <details className="loss-diagnostic">
+    <summary>손실액이 가장 큰 유형 · {classes[key]??key} {money(-top.amount)} ({(top.amount*100/total).toFixed(1)}%)</summary>
+    {ranked.map(([kind,group])=><p key={kind}>
+      <strong>{classes[kind]??kind} · {money(-group.amount)}</strong> · {group.count}건 / 추천일 {group.days.size}일 · {hypothesis(kind)}
+    </p>)}
+    <p>개별 가상 손실을 유형별로 더한 금액입니다. 같은 날의 중복 신호도 포함하며 개선 가설은 실제 추천에 적용되지 않습니다.</p>
+  </details>;
+}
+
 function LossEvidence({row}:{row:Loss}){
   const d=row.diagnosis;
   return <details className="loss-diagnostic"><summary>손실 원인 근거 보기</summary>
@@ -44,7 +69,7 @@ export default function SavedLossReview(){
       sourcePanel.current?.scrollIntoView({block:"start"});
     }
   }, [source]);
-  const [windowDays,setWindowDays]=useState(30),[days,setDays]=useState(20),[budget,setBudget]=useState("1000000"),[cost,setCost]=useState(".3");
+  const [windowDays,setWindowDays]=useState(30),[days,setDays]=useState(20),[budget,setBudget]=useState(()=>String(performanceSeed()?.purchase_budget_won??1000000)),[cost,setCost]=useState(()=>String(performanceSeed()?.round_trip_cost_pct??.3));
   const [busy,setBusy]=useState(false),[error,setError]=useState(""),[report,setReport]=useState<Report|null>(null);
   const [filter,setFilter]=useState("ALL"),[search,setSearch]=useState(""),[cooldown,setCooldown]=useState(5),[page,setPage]=useState(0);
   const amount=Number(budget),fee=Number(cost);
@@ -81,6 +106,7 @@ export default function SavedLossReview(){
       {dirty&&<p className="scanner-capture-journal-warning">이전 조회 조건의 결과입니다. 다시 계산하세요.</p>}
       <p>평가일 {a.cutoff} · {a.window_days}일 · {c.capture_count}회차 / {c.candidate_count}후보 · 청산 적격 {c.closed_eligible_count}건 · 비진입/미확인 등 제외 {c.excluded_count}건</p>
       <div className="paper-kpis"><div><small>청산 손실 신호</small><strong>{c.loss_count}건</strong></div><div><small>독립 신호 손실 합계</small><strong className="paper-negative">{money(c.loss_count?-(report.losses??[]).reduce((sum,r)=>sum-r.net_pnl_won,0):null,true)}</strong></div><div><small>청산 손실 비율</small><strong>{c.closed_eligible_count?(100*c.loss_count/c.closed_eligible_count).toFixed(1)+"%":"—"}</strong></div></div>
+      <LossPatterns losses={report.losses??[]}/>
       <h3>어떤 추천 전략에서 손실이 반복됐나요?</h3>
       <p className="scanner-capture-journal-note">청산 표본과 서로 다른 추천일을 함께 확인하세요. 반복 종목·신호는 독립 검증 표본이 아닙니다.</p>
       <div className="scanner-capture-journal-table-wrap"><table className="paper-table"><thead><tr><th>전략</th><th>청산 / 손실</th><th>손실 합계</th><th>청산 순손익</th><th>관측 유형</th></tr></thead><tbody>{[...(report.strategies??[])].sort((a,b)=>b.loss_won-a.loss_won).map(r=><tr key={r.strategy}><th title={r.strategy}>{strategyLabel(r.strategy)}</th><td>{r.closed_count} / {r.loss_count}<small>{r.loss_rate_pct==null?"":r.loss_rate_pct.toFixed(1)+"% 손실"}{r.distinct_signal_days==null?"":" · "+r.distinct_signal_days+"추천일"}</small><small>평균 손실 {money(r.average_loss_won==null?null:-r.average_loss_won,true)} / 평균 이익 {money(r.average_win_won,true)}</small></td><td>{money(-r.loss_won,true)}</td><td>{money(r.net_pnl_won,true)}</td><td>{Object.entries(r.types).map(([k,v])=>(classes[k]??k)+" "+v+"건").join(" · ")||"손실 없음"}</td></tr>)}</tbody></table></div>

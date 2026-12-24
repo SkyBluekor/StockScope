@@ -1,0 +1,74 @@
+from datetime import date
+
+import pytest
+from fastapi import HTTPException
+
+from app.api import data_sources
+from app.market import outlook
+
+
+@pytest.fixture(autouse=True)
+def reset_models():
+    outlook.compare.cache_clear()
+    yield
+    outlook.compare.cache_clear()
+
+
+def test_session_breaks_skip_confirmed_closures_only():
+    dates = ["2026-10-02", "2026-10-06", "2026-10-08", "2026-10-12"]
+    assert outlook.breaks([{"date": d} for d in dates]) == ["2026-10-08"]
+    assert outlook.breaks([{"date": "2026-10-09"}, {"date": "2026-10-12"}]) == [
+        "2026-10-09", "2026-10-12"
+    ]
+
+
+def test_insufficient_history_and_invalid_values():
+    assert outlook.compare((20.,)*220, 20) == {"status": "INSUFFICIENT", "required": 221}
+    for prices, horizon in [((20.,), 11), ((20., 0.), 5), ((float("nan"),), 5)]:
+        with pytest.raises(ValueError):
+            outlook.compare(prices, horizon)
+
+
+def test_walk_forward_targets_end_at_origin(monkeypatch):
+    prices = tuple(float(n) for n in range(100, 190))
+    sizes = []
+
+    def check(features, labels, current):
+        assert len(features) == len(labels)
+        origin = len(labels) + 19 + 5
+        assert labels[-1] == pytest.approx(prices[origin]/prices[origin-5]-1)
+        assert current[0] == pytest.approx(prices[origin]/prices[origin-1]-1)
+        sizes.append(origin)
+        return 0.
+
+    monkeypatch.setattr(outlook, "_tree", check)
+    result = outlook.compare(prices, 5)
+    assert sizes == [74, 79, 84, 89]
+    assert result["trials"] == 3
+    assert result["models"][0]["error"] == pytest.approx(sum(500/p for p in [179,184,189])/3)
+    assert result["models"][-1]["estimate"] == 189
+    assert outlook.compare(prices, 5) == result and len(sizes) == 4
+
+
+def test_models_work_without_optional_dependency(monkeypatch):
+    def missing(*args):
+        raise ImportError()
+
+    monkeypatch.setattr(outlook, "_tree", missing)
+    result = outlook.compare((12000.,)*252, 10)
+    assert result["trials"] == 12
+    assert [m["model"] for m in result["models"]] == ["flat", "median", "similar"]
+    assert all(m["error"] == 0 and m["estimate"] == 12000 for m in result["models"])
+
+
+def test_model_endpoint_cuts_off_after_gap_and_before_future(monkeypatch):
+    bars = [{"date": f"2026-12-0{n}", "close": n*100} for n in range(1, 5)]
+    monkeypatch.setattr(data_sources, "stock_chart", lambda *args: {
+        "bars": bars, "session_breaks": ["2026-12-02", "2026-12-04"]})
+    monkeypatch.setattr(data_sources, "compare", lambda p, d: {"series": p})
+    run = data_sources.outlook_models
+    assert run("000001", "KOSPI", date(2026,12,3), 5)["series"] == (200.,300.)
+    for day, horizon, status in [(5,5,409), (3,9,422)]:
+        with pytest.raises(HTTPException) as exc:
+            run("000001", "KOSPI", date(2026,12,day), horizon)
+        assert exc.value.status_code == status

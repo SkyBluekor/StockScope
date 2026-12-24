@@ -1,3 +1,4 @@
+import {performanceSeed} from "../services/seedPlan";
 import { useEffect, useState } from "react";
 import {strategyLabel,strategySearch} from "../services/strategyLabels";
 import { readPortfolioSnapshot, writePortfolioSnapshot, markPortfolioSnapshotStale, type PortfolioSnapshot } from "../services/portfolioSnapshot";
@@ -81,9 +82,9 @@ const label = (s?: string) => s ? labels[s] || s.replace(/_/g, " ") : "—";
 
 function RecommendationSeriesReview() {
   const [windowDays,setWindowDays]=useState(30);
-  const [budget,setBudget]=useState("1000000");
+  const [budget,setBudget]=useState(()=>String(performanceSeed()?.purchase_budget_won??1000000));
   const [days,setDays]=useState(20);
-  const [cost,setCost]=useState("0.3");
+  const [cost,setCost]=useState(()=>String(performanceSeed()?.round_trip_cost_pct??.3));
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [pages,setPages]=useState<Series[]>([]);
@@ -292,12 +293,14 @@ function PortfolioDailyPerformance({report}:{report:PortfolioReport}){
 }
 
 function SavedPortfolioReview(){
+  const [seed]=useState(performanceSeed);
   const [initial]=useState(()=>readLastPortfolio());
-  const [capital,setCapital]=useState(String(initial?.inputs.initial_capital_won??10000000));
-  const [slots,setSlots]=useState(initial?.inputs.position_limit??5);
+  const defaults=initial?.inputs.fixed_start || initial?.inputs.reference_date ? initial.inputs : seed??initial?.inputs;
+  const [capital,setCapital]=useState(String(defaults?.initial_capital_won??10000000));
+  const [slots,setSlots]=useState(defaults?.position_limit??5);
   const [windowDays,setWindowDays]=useState(initial?.inputs.window_days??30);
   const [days,setDays]=useState(initial?.inputs.holding_days??20);
-  const [cost,setCost]=useState(String(initial?.inputs.round_trip_cost_pct??.3));
+  const [cost,setCost]=useState(String(defaults?.round_trip_cost_pct??.3));
   const [reference,setReference]=useState(initial?.inputs.reference_date??"");
   const [fixed,setFixed]=useState(Boolean(initial?.inputs.fixed_start));
   const [fixedStart,setFixedStart]=useState(initial?.inputs.fixed_start??"");
@@ -322,10 +325,11 @@ function SavedPortfolioReview(){
   const dirty=!!a&&(a.initial_capital_won!==amount||a.position_limit!==slots||a.window_days!==windowDays||a.holding_days!==days||a.round_trip_cost_pct!==fee||(reference!==""&&reference!==a.reference_date)||a.fixed_start!==(fixed?fixedStart:undefined));
   const rows=(report?.trades||[]).filter(r=>filter==="ALL"||filter==="OPEN"&&r.state==="OPEN"||filter==="CLOSED"&&r.state==="CLOSED"||filter==="SKIPPED"&&!["OPEN","CLOSED"].includes(r.state));
   return <section className="scanner-capture-journal paper-review" aria-label="공유자본 가상 포트폴리오">
+    {seed && <p className="scanner-capture-journal-note">탐색 설정 · 현금 유보 후 {money(seed.initial_capital_won)} / {seed.position_limit}종목 · 저장 추천 전체를 재계산합니다. 오늘의 배분표와 종목이 다를 수 있어요.</p>}
     <header className="scanner-capture-journal-head"><div><strong>공유자본 가상 포트폴리오</strong><p>한 계좌에서 추천 순서대로 매수·청산·재투자한 가상 결과입니다.</p></div></header>
     <div className="paper-controls">
       <label>시작 투자금<input type="number" min="1" max="100000000" value={capital} disabled={busy} onChange={e=>setCapital(e.target.value)}/></label>
-      <label>최대 보유 종목<select value={slots} disabled={busy} onChange={e=>setSlots(Number(e.target.value))}>{[1,3,5,10,20].map(n=><option key={n} value={n}>{n}개</option>)}</select></label>
+      <label>최대 보유 종목<select value={slots} disabled={busy} onChange={e=>setSlots(Number(e.target.value))}>{[1,2,3,5,10,20].map(n=><option key={n} value={n}>{n}개</option>)}</select></label>
       <label>계좌 평가 방식<select value={fixed?"FIXED":"ROLLING"} disabled={busy} onChange={e=>{setFixed(e.target.value==="FIXED");setReport(null);}}><option value="ROLLING">기간별 재생</option><option value="FIXED">시작일 고정 누적</option></select></label>
       {fixed?<label>계좌 시작일<input type="date" value={fixedStart} disabled={busy} onChange={e=>{setFixedStart(e.target.value);setReport(null);}}/></label>:<label>추천 기간<select value={windowDays} disabled={busy} onChange={e=>setWindowDays(Number(e.target.value))}>{[[7,"1주"],[30,"1개월"],[90,"3개월"]].map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>}
       <label>기준일 (비우면 오늘)<input type="date" value={reference} disabled={busy} onChange={e=>{setReference(e.target.value);setReport(null);}}/></label>
@@ -385,9 +389,9 @@ function SingleRecommendationPerformanceReview() {
   const [captures, setCaptures] = useState<SavedCaptureJournalItem[]>([]);
   const [selected, setSelected] = useState("");
   const [offset, setOffset] = useState<number | null>(null);
-  const [budget, setBudget] = useState("1000000");
+  const [budget, setBudget] = useState(()=>String(performanceSeed()?.purchase_budget_won??1000000));
   const [days, setDays] = useState(20);
-  const [cost, setCost] = useState("0.3");
+  const [cost, setCost] = useState(()=>String(performanceSeed()?.round_trip_cost_pct??.3));
   const [busy, setBusy] = useState(false);
   const [listBusy, setListBusy] = useState(false);
   const [report, setReport] = useState<Review | null>(null);

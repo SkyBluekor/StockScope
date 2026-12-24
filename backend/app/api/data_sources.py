@@ -17,6 +17,7 @@ from app.market.providers.dart_disclosure_p6e import fetch_bounded_disclosures
 from app.event_evidence.dart_ingest_p6f import prepare_disclosure, live_storage_decision
 from app.market.providers.base import ProviderError, ProviderNotConfigured
 from app.market.service import MarketDataService
+from app.market.outlook import breaks, compare
 from app.market.company_reference import VerifiedCompanyDart, parse_day
 from app.market.financial_reference import ReferenceFundamentalAnalyzer
 from app.core.stock_code import normalize_stock_code
@@ -217,6 +218,22 @@ async def market_history(
         _raise_provider_error(exc)
 
 
+@router.get("/stocks/{code}/outlook-models")
+def outlook_models(code: str, market: Literal["KOSPI", "KOSDAQ"], as_of: date,
+                   days: int = Query(ge=5, le=20)) -> dict[str, Any]:
+    if days not in (5, 10, 20):
+        raise HTTPException(422, "5·10·20거래일만 지원합니다.")
+    chart = stock_chart(code, market, "1y")
+    cutoff = as_of.isoformat()
+    start = max((d for d in chart["session_breaks"] if d <= cutoff), default="")
+    rows = [b for b in chart["bars"] if start <= b["date"] <= cutoff]
+    if not rows or rows[-1]["date"] != cutoff:
+        raise HTTPException(409, "해당 기준일 일봉이 없습니다.")
+    prices = tuple(float(b["close"]) for b in rows)
+    return {**compare(prices, days), "market": market, "code": code,
+            "as_of": cutoff, "price": prices[-1], "days": days}
+
+
 @router.get("/stocks/{code}/chart")
 def stock_chart(
     code: str,
@@ -225,11 +242,14 @@ def stock_chart(
 ) -> dict[str, Any]:
     """Read confirmed-EOD OHLCV for any stock already present in Market Store."""
     try:
-        return _stock_chart_service().load(
+        chart = _stock_chart_service().load(
             market=market,
             ticker=code,
             chart_range=chart_range,
         ).to_dict()
+        if chart_range == "1y":
+            chart["session_breaks"] = breaks(chart["bars"])
+        return chart
     except HoldingsChartError as exc:
         status = 404 if exc.code in {"HOLD_CHART_STOCK_NOT_FOUND", "HOLD_CHART_CONFIRMED_DATE_NOT_FOUND"} else 400
         raise HTTPException(status_code=status, detail={"code": exc.code, "message": exc.message}) from exc

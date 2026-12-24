@@ -718,6 +718,7 @@ export type StockChartBar = {
 };
 
 export type StockChartResponse = {
+  session_breaks?: string[];
   market: string;
   ticker: string;
   range: StockChartRange;

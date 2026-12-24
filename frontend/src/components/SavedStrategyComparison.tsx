@@ -1,3 +1,4 @@
+import {performanceSeed} from "../services/seedPlan";
 import {useState} from "react";
 import {strategyLabel} from "../services/strategyLabels";
 import "./recommendationPerformanceReview.css";
@@ -23,7 +24,7 @@ function PairedCurve({points}:{points:Point[]}){
     <text x="65" y="199" fontSize="10" fill="currentColor">{points[0].date}</text><text x="685" y="199" textAnchor="end" fontSize="10" fill="currentColor">{points[points.length-1].date}</text></svg><div className="paper-chart-legend"><span><i style={{background:"#478cbd"}}/>기준선</span><span><i style={{background:"#55a795"}}/>전략 제외 후보</span></div></div>;
 }
 export default function SavedStrategyComparison(){
-  const [capital,setCapital]=useState("10000000"),[slots,setSlots]=useState(5),[windowDays,setWindowDays]=useState(30),[days,setDays]=useState(20),[cost,setCost]=useState("0.3");
+  const [capital,setCapital]=useState(()=>String(performanceSeed()?.initial_capital_won??10000000)),[slots,setSlots]=useState(()=>performanceSeed()?.position_limit??5),[windowDays,setWindowDays]=useState(30),[days,setDays]=useState(20),[cost,setCost]=useState(()=>String(performanceSeed()?.round_trip_cost_pct??.3));
   const [excluded,setExcluded]=useState(""),[busy,setBusy]=useState(false),[error,setError]=useState(""),[report,setReport]=useState<Report|null>(null);
   const amount=Number(capital),fee=Number(cost),a=report?.assumptions,comp=report?.comparison;
   const valid=capital.trim()!==""&&cost.trim()!==""&&Number.isInteger(amount)&&amount>=1&&amount<=100000000&&Number.isFinite(fee)&&fee>=0&&fee<=5;
@@ -59,7 +60,7 @@ export default function SavedStrategyComparison(){
     <p className="scanner-capture-journal-note">독립 검증 미완료 · 연구 전용. 원본 추천의 재순위나 새로운 후보 생성은 하지 않으며 운영 전략을 변경하지 않습니다.</p>
     <div className="paper-controls">
       <label>시작 투자금<input type="number" min="1" max="100000000" disabled={busy} value={capital} onChange={e=>setCapital(e.target.value)}/></label>
-      <label>최대 보유<select disabled={busy} value={slots} onChange={e=>setSlots(Number(e.target.value))}>{[1,3,5,10,20].map(n=><option key={n} value={n}>{n}개</option>)}</select></label>
+      <label>최대 보유<select disabled={busy} value={slots} onChange={e=>setSlots(Number(e.target.value))}>{[1,2,3,5,10,20].map(n=><option key={n} value={n}>{n}개</option>)}</select></label>
       <label>추천 기간<select disabled={busy} value={windowDays} onChange={e=>setWindowDays(Number(e.target.value))}>{[[7,"1주"],[30,"1개월"],[90,"3개월"]].map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
       <label>보유기간<select disabled={busy} value={days} onChange={e=>setDays(Number(e.target.value))}>{[5,10,20].map(n=><option key={n} value={n}>{n}거래일</option>)}</select></label>
       <label>왕복 비용 (%)<input type="number" min="0" max="5" step=".05" disabled={busy} value={cost} onChange={e=>setCost(e.target.value)}/></label>

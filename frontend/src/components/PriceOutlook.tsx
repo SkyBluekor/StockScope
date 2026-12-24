@@ -1,3 +1,5 @@
+import { ModelReview } from "./OutlookReview";
+import { record } from "../services/outlookLedger";
 import { useEffect, useState } from "react";
 import { fetchStockChart } from "../services/api";
 import { confirmedCloses, forecast, horizons, minSamples, type Horizon, type PriceBasis } from "../services/priceOutlook";
@@ -10,15 +12,28 @@ export default function PriceOutlook({ basis }: { basis: PriceBasis }) {
   const [days, setDays] = useState<Horizon>(5);
   const [retry, setRetry] = useState(0);
   const [closes, setCloses] = useState<number[] | null>();
+  const [saved, setSaved] = useState("");
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
     setFailed(false);
+    setSaved("");
     setCloses(undefined);
     const timer = window.setTimeout(() => {
       fetchStockChart(code, market, "1y").then(chart => {
-        if (!cancelled) setCloses(confirmedCloses(chart, { code, market, data_date, current_price }));
+        if (cancelled) return;
+        const source = { code, market, data_date, current_price };
+        const history = confirmedCloses(chart, source);
+        setCloses(history);
+        if (history) {
+          try {
+            const rows = record(chart, source, history);
+            if (rows.some(p=>p.market===market && p.code===code && p.date===data_date))
+              setSaved("이 브라우저에 최초 예측 보관 · 오늘 화면에서 자동 채점");
+            else if (data_date!==chart.to_date) setSaved("과거 기준일 조회 · 새 채점 대상에서 제외");
+          } catch { setSaved("브라우저에 예측을 저장하지 못했어요."); }
+        }
       }).catch(() => { if (!cancelled) setFailed(true); });
     }, 0);
     return () => { cancelled = true; window.clearTimeout(timer); };
@@ -48,6 +63,10 @@ export default function PriceOutlook({ basis }: { basis: PriceBasis }) {
             <div><small>과거 변동 기준 범위</small><strong>{won(view.low)} ~ {won(view.high)}</strong></div>
           </div>
           <small>과거 {view.count}개 구간의 통계 추정치예요. 실제 가격은 이 범위를 벗어날 수 있어요.</small>
+          {saved && <p>{saved}</p>}
+          {view.trials < 10 && <p>과거 검증 {view.trials}회 · 오차를 판단할 표본이 적어요.</p>}
+          {view.error!==null && view.flatError!==null && view.error>=view.flatError && <p>과거에는 종가 유지 가정보다 오차가 작지 않았어요.</p>}
+          <ModelReview key={days} basis={basis} days={days}/>
           <details>
             <summary>계산 근거와 과거 오차</summary>
             <p>최대 1년의 저장 일봉을 기준일부터 {days}거래일씩 겹치지 않게 나눴어요. 구간 수익률의 중앙값과 하위 20%, 80% 지점을 기준 종가에 적용했어요.</p>

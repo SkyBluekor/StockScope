@@ -6,10 +6,10 @@ ROOT = Path("frontend/src/components")
 
 def test_scanner_tabs_keep_default_summary_small() -> None:
     scanner = (ROOT / "ScannerPanel.tsx").read_text(encoding="utf-8")
-    assert 'useState<"summary" | "strategy" | "ai" | "history">("summary")' in scanner
+    assert '("summary")' in scanner.split("const [activeTab, setActiveTab] = useState", 1)[1].split(";", 1)[0]
     assert 'role="tablist"' in scanner
     assert 'role="tabpanel"' in scanner
-    for tab in ('"summary"', '"strategy"', '"ai"', '"history"'):
+    for tab in ('"summary"', '"forecast"', '"strategy"', '"ai"', '"history"'):
         assert 'activeTab === ' + tab in scanner
     assert 'variant="summary"' not in scanner
     summary_start = scanner.index('{activeTab === "summary"')

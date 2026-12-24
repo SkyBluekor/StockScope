@@ -7,11 +7,17 @@ export type PriceBasis = {
   current_price: number | null;
 };
 
-export function purchase(cap: number, price: number | null) {
+export function purchase(cap: number, price: number | null, fee = 0) {
   if (!Number.isSafeInteger(cap) || cap <= 0 || price === null
     || !Number.isSafeInteger(price) || price <= 0 || price > cap) return null;
-  const shares = Math.floor(cap / price);
-  return { shares, cost: shares * price, remaining: cap - shares * price };
+  if (!Number.isFinite(fee) || fee < 0 || fee > 5) return null;
+  // Use integral basis points, reserving the full round trip rounded up to a won.
+  const bp = Math.round(fee * 100);
+  const shares = Number(BigInt(cap) * 10000n / (BigInt(price) * BigInt(10000 + bp)));
+  if (!shares) return null;
+  const cost = shares * price;
+  const fees = Number((BigInt(cost) * BigInt(bp) + 9999n) / 10000n);
+  return { shares, cost, remaining: cap - cost - fees };
 }
 
 export const horizons = [5, 10, 20] as const;
@@ -32,6 +38,7 @@ export function confirmedCloses(chart: StockChartResponse, basis: PriceBasis): n
     if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== bar.date
       || bar.date <= last || !Number.isFinite(close) || close <= 0
       || (last && time - Date.parse(last) > 10 * 86400000)) return null;
+    if (chart.session_breaks?.includes(bar.date)) closes.length = 0;
     closes.push(close);
     last = bar.date;
   }

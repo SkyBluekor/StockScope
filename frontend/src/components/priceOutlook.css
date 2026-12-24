@@ -78,3 +78,15 @@
   .app-shell .scanner-workspace .scanner-workspace-tools {gap:4px;}
   .app-shell .scanner-workspace .scanner-workspace-tabs button {flex-basis:auto; padding:5px 8px;}
 }
+.seed-options summary {font-size:12px;color:var(--accent-primary);cursor:pointer;}
+.seed-options[open] {display:flex;flex-wrap:wrap;gap:8px;}
+.seed-extra.seed-portfolio {background:var(--accent-primary-soft);overflow-wrap:anywhere;}
+.seed-table {overflow:auto;max-width:100%;background:var(--surface);border-radius:8px;}
+.seed-table table {border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;}
+.seed-table :is(th,td) {white-space:nowrap;padding:10px;text-align:right;font-size:13px;border-bottom:1px solid var(--border-soft);}
+.seed-table th:first-child {text-align:left;position:sticky;left:0;background:var(--surface);}
+.seed-table small {display:block;}
+.outlook-line {display:grid;grid-template-columns:1fr auto auto;gap:10px;font-size:13px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line-soft);}
+.outlook-history {max-width:100%;}
+.outlook-history .outlook-head {margin:12px 0;}
+.outlook-history select {background:var(--bg-input);color:var(--text-primary);border-radius:6px;padding:6px;}

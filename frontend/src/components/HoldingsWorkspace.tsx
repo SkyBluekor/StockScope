@@ -388,6 +388,10 @@ export function HoldingsActionOverview({ stocks, refreshKey, onSelect }: {
     && sum("cost") > 0;
   const total = complete ? { cost: sum("cost"), value: sum("value"), pnl: sum("pnl") } : null;
   const fmt = (n: number | null) => n == null ? null : String(n);
+  const alerts = rows.flatMap(row => row.actions
+    .filter(a => a.priority === 0 || a.priority === 2)
+    .map(action => ({stock:row.stock, date:row.date, action})))
+    .sort((a,b)=>a.action.priority-b.action.priority);
   const actionColor = (priority: number) => priority === 0 ? "var(--status-negative)" : "var(--text-primary)";
   return <section className="holdings-list-pane" aria-label="보유종목 통합 대응" style={{padding: 16, minWidth: 0}}>
     <div className="holdings-section-head">
@@ -406,6 +410,14 @@ export function HoldingsActionOverview({ stocks, refreshKey, onSelect }: {
           : total ? `확정 평가일 ${[...dates][0]} · ${evaluated.length}/${held.length}종목 · 원장상 평가손익 (실현손익 제외)`
           : `평가 확인 ${evaluated.length}/${held.length}종목 · 복수 계좌, 누락, 중복 가능성 또는 평가일 불일치가 있어 전체 합계를 표시하지 않습니다.`}
       </p>
+      {ready && alerts.length > 0 && <details className="seed-extra" open>
+        <summary>보유 알림 · 손절 확인 {alerts.filter(x=>x.action.priority===0).length}건 · 익절 검토 {alerts.filter(x=>x.action.priority===2).length}건</summary>
+        {alerts.map(({stock,date,action})=><button type="button" className="seed-stock" key={stock.stock_id+action.id}
+          onClick={()=>onSelect(stock.stock_id)}>
+          <strong>{stock.name} · {action.account}</strong><span style={{color:actionColor(action.priority)}}>{action.title}</span>
+          <small>{date} 종가 기준 · {action.plan}</small><span>상세 보기 →</span>
+        </button>)}
+      </details>}
       {ready && <div className="holdings-stock-table-wrap" role="region" aria-label="보유 대응 우선순위 표" tabIndex={0}>
         <table className="holdings-stock-table" style={{minWidth: 680}}>
           <thead><tr><th>종목</th><th>계좌별 우선 대응 및 근거</th><th>확정 평가손익</th><th>확정 시세 기준일</th></tr></thead>
