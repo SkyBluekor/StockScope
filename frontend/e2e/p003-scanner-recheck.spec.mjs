@@ -63,7 +63,7 @@ function fulfill(route,data,status=200) {
   return route.fulfill({status,contentType:"application/json",
     headers:{"cache-control":"no-store"},body:JSON.stringify(data)});
 }
-async function setup(page,{matched=false,additional=false,verifiedHistory=false,richList=false,legacyPolicy=false,featureResponse=null}={}) {
+async function setup(page,{matched=false,additional=false,verifiedHistory=false,richList=false,seed=false,legacyPolicy=false,featureResponse=null}={}) {
   const calls=[],violations=[],pageErrors=[];
   page.on("pageerror",error=>pageErrors.push(String(error)));
   page.on("console",msg=>{if(msg.type()==="error")pageErrors.push("console: "+msg.text());});
@@ -76,6 +76,10 @@ async function setup(page,{matched=false,additional=false,verifiedHistory=false,
     exit_counts:{stop:10,target1:15,time_exit:10,other:0},market_regime_summary:[],warnings:[],guardrail:"과거 결과는 미래 성과를 보장하지 않습니다."
   }} : priorStock]);
   if(additional){oldResult.more_candidates=[candidate("KOSDAQ","012345",previousDate,"가상 추가 후보")];oldResult.summary.shown_count=2;}
+  if(seed){
+    oldResult.more_candidates=[{...candidate("KOSDAQ","012345",previousDate,"가상 소액 후보"),current_price:4500}];
+    oldResult.exploration_rows=[{...candidate("KOSPI","233333",previousDate,"1차 분석 종목"),current_price:3500}];
+  }
   if(richList){
     oldResult.candidates.push(...Array.from({length:4},(_,i)=>candidate("KOSPI",String(200000+i),previousDate,"가상 상단 후보 "+(i+2))));
     oldResult.more_candidates=Array.from({length:10},(_,i)=>candidate("KOSDAQ",String(300000+i),previousDate,"가상 추가 후보 "+(i+1)));
@@ -2237,4 +2241,59 @@ test("후보에서 직접 추적으로 연결하고 명시적 시작 전에는 �
   await expect(detail).toContainText("145720");
   expect(calls.filter(x=>x.method!=="GET")).toEqual([]);
   expect(violations).toEqual([]);
+});
+
+test("seed budget filters original and extended rows and preserves sample order",async({page})=>{
+  const {calls,pageErrors,violations}=await setup(page,{seed:true});
+  const input=page.getByLabel("시드머니 (원)");
+  await input.pressSequentially("20000");
+  await page.getByLabel("분산 종목 수").selectOption("2");
+  await expect(input).toHaveValue("20,000");
+  await expect(page.locator(".scanner-compare-row")).toHaveCount(1);
+  await expect(page.locator(".scanner-compare-rank")).toHaveText("2");
+  await expect(page.locator(".scanner-selected-head")).toContainText("가상 소액 후보");
+  await expect(page.locator(".seed-plan")).toContainText("최대 2주 · 9,000원");
+  await expect(page.locator(".seed-plan")).toContainText("잔액 1,000원");
+  await page.locator(".seed-extra summary").click();
+  await expect(page.locator(".seed-stock")).toContainText("1차 분석 종목");
+  await page.reload();
+  await expect(input).toHaveValue("20,000");
+  await expect(page.getByLabel("분산 종목 수")).toHaveValue("2");
+  await input.fill("100");
+  await expect(page.locator(".scanner-no-candidate")).toBeVisible();
+  await expect(page.locator(".seed-extra")).toHaveCount(0);
+  await input.fill("-1");
+  await expect(page.locator(".scanner-run-button")).toBeDisabled();
+  await page.getByRole("button",{name:"해제",exact:true}).click();
+  await expect(page.locator(".scanner-selected-head")).toContainText("가상 이전 후보");
+  await input.fill("123456");
+  await page.locator(".scanner-run-button").click();
+  await expect.poll(()=>calls.find(c=>c.path==="/api/backtest/scanner/jobs")?.body.force_refresh).toBe(true);
+  expect(JSON.stringify(calls)).not.toContain("123456");
+  expect([...pageErrors,...violations]).toEqual([]);
+});
+
+test("price forecast uses local EOD on demand and handles short coverage",async({page})=>{
+  const {pageErrors,violations}=await setup(page);
+  let requests=0;
+  await page.route("**/api/stocks/145720/chart?*",route=>{
+    requests++;
+    const bars=Array.from({length:101},(_,i)=>({
+      date:new Date(Date.parse(previousDate)-(100-i)*86400000).toISOString().slice(0,10),close:String(11000+10*i),
+    }));
+    return fulfill(route,{ticker:"145720",market:"KOSPI",source:"MARKET_STORE_CONFIRMED_EOD",bars});
+  });
+  expect(requests).toBe(0);
+  await page.getByRole("tab",{name:"주가 예측"}).click();
+  const view=page.getByRole("region",{name:"주가 예측"});
+  await expect(view).toContainText("예상 종가");
+  await view.getByRole("button",{name:"10거래일",exact:true}).click();
+  await expect(view).toContainText("과거 10개 구간");
+  await view.locator("summary").click();
+  await expect(view).toContainText("2회 평균 절대 백분율 오차");
+  await view.getByRole("button",{name:"20거래일",exact:true}).click();
+  await expect(view).toContainText("161개 중 101개");
+  await expect(view).not.toContainText("예상 종가");
+  expect(requests).toBe(1);
+  expect([...pageErrors,...violations]).toEqual([]);
 });

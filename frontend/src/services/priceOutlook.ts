@@ -1,0 +1,75 @@
+import type { StockChartResponse } from "./api";
+
+export type PriceBasis = {
+  code: string;
+  market: "KOSPI" | "KOSDAQ";
+  data_date: string;
+  current_price: number | null;
+};
+
+export function purchase(cap: number, price: number | null) {
+  if (!Number.isSafeInteger(cap) || cap <= 0 || price === null
+    || !Number.isSafeInteger(price) || price <= 0 || price > cap) return null;
+  const shares = Math.floor(cap / price);
+  return { shares, cost: shares * price, remaining: cap - shares * price };
+}
+
+export const horizons = [5, 10, 20] as const;
+export type Horizon = typeof horizons[number];
+export const minSamples = 8;
+
+// Cut off later rows before reading prices, including when viewing a restored scan.
+export function confirmedCloses(chart: StockChartResponse, basis: PriceBasis): number[] | null {
+  if (chart.source !== "MARKET_STORE_CONFIRMED_EOD" || chart.market !== basis.market
+    || chart.ticker !== basis.code || !Array.isArray(chart.bars)) return null;
+  const closes: number[] = [];
+  let last = "";
+  for (const bar of chart.bars) {
+    if (!bar || typeof bar.date !== "string") return null;
+    if (bar.date > basis.data_date) continue;
+    const time = Date.parse(bar.date);
+    const close = Number(bar.close);
+    if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== bar.date
+      || bar.date <= last || !Number.isFinite(close) || close <= 0
+      || (last && time - Date.parse(last) > 10 * 86400000)) return null;
+    closes.push(close);
+    last = bar.date;
+  }
+  return last === basis.data_date && closes[closes.length - 1] === basis.current_price ? closes : null;
+}
+
+function quantile(values: number[], fraction: number) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const index = fraction * (sorted.length - 1);
+  const lo = Math.floor(index);
+  return sorted[lo] + (sorted[Math.ceil(index)] - sorted[lo]) * (index - lo);
+}
+
+export function forecast(closes: number[], days: Horizon) {
+  if (!horizons.includes(days) || closes.length < days * minSamples + 1
+    || closes.some(value => !Number.isFinite(value) || value <= 0)) return null;
+  const price = closes[closes.length - 1];
+  const returns: number[] = [];
+  let error = 0, flatError = 0;
+  // Non-overlapping blocks ending exactly on the basis date, oldest first.
+  for (let end = (closes.length - 1) % days + days; end < closes.length; end += days) {
+    const ratio = closes[end] / closes[end - days];
+    if (!Number.isFinite(ratio) || ratio <= 0) return null;
+    // Walk forward. Predict each held-out block using only earlier, completed blocks.
+    if (returns.length >= minSamples) {
+      error += Math.abs(quantile(returns, .5) - ratio) / ratio;
+      flatError += Math.abs(1 - ratio) / ratio;
+    }
+    returns.push(ratio);
+  }
+  const trials = returns.length - minSamples;
+  const median = quantile(returns, .5);
+  return {
+    count: returns.length, trials,
+    error: trials ? error * 100 / trials : null,
+    flatError: trials ? flatError * 100 / trials : null,
+    change: (median - 1) * 100,
+    estimate: price * median,
+    low: price * quantile(returns, .2), high: price * quantile(returns, .8),
+  };
+}

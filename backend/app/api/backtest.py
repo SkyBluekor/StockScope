@@ -784,6 +784,10 @@ async def _run_scanner_job(
         )
         backtest_jobs.fail(job_id, f"종목 찾기 처리 중 예상하지 못한 오류가 발생했습니다: {exc}")
     else:
+        # Only the UI receives these rows. Keep captures and cached results unchanged.
+        exploration = getattr(service, "exploration_rows", None)
+        if isinstance(result, dict) and isinstance(exploration, list):
+            result = {**result, "exploration_rows": exploration}
         backtest_jobs.complete(job_id, result)
 
 

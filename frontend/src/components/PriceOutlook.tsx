@@ -1,0 +1,71 @@
+import { useEffect, useState } from "react";
+import { fetchStockChart } from "../services/api";
+import { confirmedCloses, forecast, horizons, minSamples, type Horizon, type PriceBasis } from "../services/priceOutlook";
+import "./priceOutlook.css";
+
+export const won = (n: number) => Math.round(n).toLocaleString("ko-KR") + "원";
+
+export default function PriceOutlook({ basis }: { basis: PriceBasis }) {
+  const { code, market, data_date, current_price } = basis;
+  const [days, setDays] = useState<Horizon>(5);
+  const [retry, setRetry] = useState(0);
+  const [closes, setCloses] = useState<number[] | null>();
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    setFailed(false);
+    setCloses(undefined);
+    const timer = window.setTimeout(() => {
+      fetchStockChart(code, market, "1y").then(chart => {
+        if (!cancelled) setCloses(confirmedCloses(chart, { code, market, data_date, current_price }));
+      }).catch(() => { if (!cancelled) setFailed(true); });
+    }, 0);
+    return () => { cancelled = true; window.clearTimeout(timer); };
+  }, [code, market, data_date, current_price, retry]);
+
+  const view = closes && forecast(closes, days);
+  return (
+    <section className="price-outlook" aria-label="주가 예측">
+      <div className="outlook-head">
+        <strong>주가 예측</strong>
+        <div role="group" aria-label="예측 기간">
+          {horizons.map(n => <button type="button" key={n} aria-pressed={days === n}
+            onClick={() => setDays(n)}>{n}거래일</button>)}
+        </div>
+      </div>
+      <div role="status">
+        {failed || closes === null ? <p>
+          {failed ? "저장된 일봉을 불러오지 못했어요." : "종목, 기준일 종가 또는 일봉 연속성을 확인할 수 없어요."}
+          {" "}종목 분석에서 일봉을 확인하세요. <button type="button" onClick={() => setRetry(n => n + 1)}>다시 조회</button>
+        </p> : !closes ? <p>저장된 일봉 확인 중…</p> : !view ? <p>
+          {days}거래일 예측에 필요한 일봉 {days * minSamples + 1}개 중 {closes.length}개가 있어요.
+          종목 분석에서 1년 차트 데이터를 준비하세요.
+        </p> : <>
+          <small>{data_date} 종가 {won(current_price!)} 기준 · {days}거래일 뒤</small>
+          <div className="outlook-numbers">
+            <div><small>예상 종가</small><strong>{won(view.estimate)} <em>{view.change > 0 ? "+" : ""}{view.change.toFixed(2)}%</em></strong></div>
+            <div><small>과거 변동 기준 범위</small><strong>{won(view.low)} ~ {won(view.high)}</strong></div>
+          </div>
+          <small>과거 {view.count}개 구간의 통계 추정치예요. 실제 가격은 이 범위를 벗어날 수 있어요.</small>
+          <details>
+            <summary>계산 근거와 과거 오차</summary>
+            <p>최대 1년의 저장 일봉을 기준일부터 {days}거래일씩 겹치지 않게 나눴어요. 구간 수익률의 중앙값과 하위 20%, 80% 지점을 기준 종가에 적용했어요.</p>
+            {view.error !== null && view.flatError !== null
+              ? <p>처음 {minSamples}개 구간부터 그때까지의 자료로 다음 구간을 예측했어요. {view.trials}회 평균 절대 백분율 오차는 {view.error.toFixed(2)}%, 종가가 그대로라고 가정하면 {view.flatError.toFixed(2)}%예요. 낮을수록 실제 종가에 가까워요.</p>
+              : <p>과거 오차를 비교할 구간이 더 필요해요.</p>}
+            <p>거래 정지, 주식 분할, 공시 등은 별도로 보정하지 않아요. 탐색 순위와 목표가 계산에는 쓰지 않아요.</p>
+          </details>
+        </>}
+      </div>
+    </section>
+  );
+}
+
+export function StockOutlook({ basis }: { basis: PriceBasis }) {
+  const [open, setOpen] = useState(false);
+  return <details className="stock-outlook" onToggle={e => setOpen(e.currentTarget.open)}>
+    <summary>주가 예측 · 5 / 10 / 20거래일</summary>
+    {open && <PriceOutlook key={[basis.market, basis.code, basis.data_date, basis.current_price].join("/")} basis={basis} />}
+  </details>;
+}

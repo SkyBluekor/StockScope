@@ -7,6 +7,7 @@ actual rows passed through the filtering/evaluation calls are recorded.
 from __future__ import annotations
 
 import logging
+import math
 from typing import Any
 
 from app.backtest.scanner import StockScannerService
@@ -33,11 +34,40 @@ class _ObservedStore:
         return rows
 
 
+def _exploration_rows(scanner: StockScannerService, quick_results: list[dict], result: dict) -> list[dict]:
+    """Small display-only projection outside the returned sample, in quick-score order."""
+    returned = {(row["market"], row["code"])
+                for row in result["candidates"] + result["more_candidates"]}
+    rows = []
+    ordered = sorted(
+        quick_results,
+        key=lambda q: (float(q.get("quick_score") or 0), float(q.get("trade_value") or 0)),
+        reverse=True,
+    )
+    for item in ordered:
+        price = item.get("current_price")
+        if ((item["market"], item["code"]) in returned
+                or type(price) not in (float, int) or not math.isfinite(price) or price <= 0):
+            continue
+        # Use the same classification and risk checks on fresh dictionaries.
+        # Do not feed these rows into the baseline ranking or observation ledger.
+        candidate = StockScannerService._current_candidate(scanner, item)
+        if (not candidate or candidate["candidate_state"] not in {"READY", "WATCH", "VALIDATION"}
+                or candidate["data_date"] != result["requested_as_of"]):
+            continue
+        rows.append({key: candidate[key] for key in (
+            "market", "code", "name", "data_date", "current_price", "action_label",
+            "strategy_easy_name",
+        )})
+    return rows
+
+
 class ObservedStockScannerService(StockScannerService):
     """A new instance per job; do not run two jobs on the same instance."""
 
     async def run(self, **kwargs: Any) -> dict[str, Any]:
         self.decision_ledger = None
+        self.exploration_rows = None
         self._population = []
         self._quick_inputs = []
         self._quick_results = []
@@ -65,6 +95,11 @@ class ObservedStockScannerService(StockScannerService):
                 )
             except (ValueError, TypeError, KeyError, OverflowError):
                 _log.warning("Scanner comparison evidence unavailable", exc_info=False)
+            if self.decision_ledger is not None:
+                try:
+                    self.exploration_rows = _exploration_rows(self, self._quick_results, result)
+                except (ValueError, TypeError, KeyError, OverflowError):
+                    _log.warning("Price exploration unavailable", exc_info=False)
             return result
         finally:
             self.market_store = original

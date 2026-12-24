@@ -1,3 +1,4 @@
+import { StockOutlook } from "./PriceOutlook";
 import type { ReactNode } from "react";
 import type { ScannerOriginEvidence } from "../services/scannerOrigin";
 import type { HoldingReviewReference } from "../services/investmentNavigation";
@@ -606,6 +607,8 @@ export default function StockAnalysisWorkspace({
           <section className="stock-analysis-chart-stage">
             <StockAnalysisPriceChart code={stock.code} market={stock.market} analysis={strategyAnalysis} />
           </section>
+
+          <StockOutlook basis={{ code: stock.code, market: stock.market, data_date: stock.data_date.replace(/^(\d{4})(\d{2})(\d{2})$/, "$1-$2-$3"), current_price: stock.stock.close }} />
 
           <StockEventEvidencePanel code={stock.code} market={stock.market} />
 

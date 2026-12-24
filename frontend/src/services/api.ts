@@ -3096,7 +3096,11 @@ export type ScannerRecheckCandidate = {
   source_capture_id?: string | null;
 };
 
+export type ExplorationRow = Pick<ScannerCandidate,
+  "market" | "code" | "name" | "data_date" | "current_price" | "action_label" | "strategy_easy_name">;
+
 export type ScannerResponse = {
+  exploration_rows?: ExplorationRow[];
   candidate_recheck?: ScannerCandidateRecheck;
   input_fingerprint?: {
     id?: string | null;
