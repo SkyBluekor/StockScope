@@ -1,3 +1,4 @@
+import {MoreInfo} from "./ReadingMode";
 import {performanceSeed} from "../services/seedPlan";
 import CaptureObservationJournal from "./CaptureObservationJournal";
 import {strategyLabel,strategySearch} from "../services/strategyLabels";
@@ -93,13 +94,13 @@ export default function SavedLossReview(){
     }catch(e){setError(e instanceof Error?e.message:"실패 분석 조회 실패");}finally{setBusy(false);}
   }
   return <section className="scanner-capture-journal paper-review" aria-label="추천 실패 분석">
-    <header className="scanner-capture-journal-head"><div><strong>추천 실패 분석</strong><p>가상 청산 손실과 재추천 제한의 영향을 비교합니다.</p></div></header>
+    <header className="scanner-capture-journal-head"><div><strong>추천 실패 분석</strong></div></header>
     <div className="paper-controls"><label>조회 기간<select value={windowDays} disabled={busy} onChange={e=>setWindowDays(Number(e.target.value))}>{[[7,"1주"],[30,"1개월"],[90,"3개월"]].map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
       <label>종목당 가상 원금<input type="number" min="1" max="100000000" value={budget} disabled={busy} onChange={e=>setBudget(e.target.value)}/></label>
       <label>보유기간<select value={days} disabled={busy} onChange={e=>setDays(Number(e.target.value))}>{[5,10,20].map(v=><option key={v} value={v}>{v}거래일</option>)}</select></label>
       <label>왕복 비용 (%)<input type="number" min="0" max="5" step=".05" value={cost} disabled={busy} onChange={e=>setCost(e.target.value)}/></label>
       <button type="button" className="paper-run" disabled={busy||!valid} onClick={()=>void run()}>{busy?"분석 중…":"저장 추천 실패 분석"}</button></div>
-    <p className="scanner-capture-journal-note">실제 추천 정책 변경 없음 · 최대 30회차, 1,000후보. 손절 유형은 관측 결과이며 원인은 가설입니다.</p>
+    <MoreInfo><summary>가상 손실 · 실제 추천 정책 변경 없음</summary><p>최대 30회차, 1,000후보를 비교합니다. 손실 원인은 가설입니다.</p></MoreInfo>
     {error&&<p role="alert">{error}</p>}{busy&&<p role="status">저장 추천과 확정 시세를 대조합니다.</p>}
     {report&&report.status!=="READY"&&<p role="status">분석 보류 · {reasons[report.reason??""]??report.reason??report.status} {report.detail}</p>}
     {report?.status==="READY"&&a&&c&&<>

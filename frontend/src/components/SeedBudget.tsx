@@ -1,3 +1,4 @@
+import { useFullExplanation } from "./ReadingMode";
 import { useState } from "react";
 import type { ExplorationRow } from "../services/api";
 import { purchase } from "../services/priceOutlook";
@@ -7,6 +8,7 @@ import {allocate, costRates, empty, readBudget, reserves, seedKey, seedPlan, spl
 import type {ScannerCandidate} from "../services/api";
 
 export function useSeedBudget() {
+  const full = useFullExplanation();
   const [budget, setBudget] = useState(readBudget);
   const [storageError, setStorageError] = useState(false);
   const { amount, slots } = budget;
@@ -52,7 +54,7 @@ export function useSeedBudget() {
       {amount !== "" && <button type="button" disabled={disabled} onClick={() => update(empty)}>해제</button>}
       {invalid ? <small role="alert">15자리 이내의 원 단위 금액을 입력하고 종목당 1원 이상 남겨 주세요.</small>
         : cap !== null ? <small role="status">종목당 <b>{won(cap)}</b> · 종가 기준, 왕복 비용 포함</small>
-        : <small>금액을 입력하면 한 주 이상 살 수 있는 종목만 보여요.</small>}
+        : full && <small>금액을 입력하면 한 주 이상 살 수 있는 종목만 보여요.</small>}
       {settings && settings.capital > 100000000 && <small role="status">투자금 1억 원 초과 시 성과 분석에 자동 적용되지 않아요.</small>}
       {storageError && <small role="alert">이 브라우저에 설정을 저장할 수 없어요.</small>}
     </div>;

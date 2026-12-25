@@ -1,3 +1,5 @@
+import { ReadingSwitch } from "./ReadingMode";
+import TabIcon from "./TabIcon";
 import {useState} from "react";
 import RecommendationTracking from "./RecommendationTracking";
 import RecommendationPerformanceReview from "./RecommendationPerformanceReview";
@@ -25,25 +27,30 @@ export default function TrackingWorkspace({view,onView,target,onHoldings,onScann
   const advancedActive=advanced.some(([key])=>key===view);
   if (view === "tracking") return (
     <div className="tracking-shell">
-      <nav className="flow-switch" aria-label="내 종목 메뉴">
-        <button onClick={onHoldings}>보유·관심</button>
-        <button aria-current="page" onClick={() => onView("tracking")}>직접 추적</button>
-        {target && <button onClick={onScanner}>후보 목록으로 돌아가기</button>}
-      </nav>
+      <div className="reading-toolbar">
+        <nav className="flow-switch" aria-label="내 종목 메뉴">
+          <button onClick={onHoldings}><TabIcon name="holdings"/><span>보유·관심</span></button>
+          <button aria-current="page" onClick={() => onView("tracking")}><TabIcon name="tracking"/><span>직접 추적</span></button>
+          {target && <button onClick={onScanner}>후보 목록으로 돌아가기</button>}
+        </nav>
+      </div>
       <RecommendationTracking target={target}/>
     </div>
   );
 
   return (
     <div className="tracking-shell">
-      <nav className="flow-switch" aria-label="성과·검증 메뉴">
-        {sections.map(([key,label]) => (
-          <button key={key} aria-pressed={view===key} onClick={()=>onView(key)}>{label}</button>
-        ))}
-        <button className="performance-more" aria-expanded={more||advancedActive} onClick={()=>setMore(v=>!v)} disabled={advancedActive}>상세 도구</button>
-      </nav>
+      <div className="reading-toolbar">
+        <nav className="flow-switch" aria-label="성과·검증 메뉴">
+          {sections.map(([key,label]) => (
+            <button key={key} aria-pressed={view===key} onClick={()=>onView(key)}><TabIcon name={key}/><span>{label}</span></button>
+          ))}
+          <button className="performance-more" aria-expanded={more||advancedActive} onClick={()=>setMore(v=>!v)} disabled={advancedActive}><TabIcon name="more"/><span>상세 도구</span></button>
+        </nav>
+        {view !== "historical" && <ReadingSwitch/>}
+      </div>
       {(more||advancedActive)&&<nav className="flow-switch performance-secondary" aria-label="성과 상세 도구">
-        {advanced.map(([key,label])=><button key={key} aria-pressed={view===key} onClick={()=>onView(key)}>{label}</button>)}
+        {advanced.map(([key,label])=><button key={key} aria-pressed={view===key} onClick={()=>onView(key)}><TabIcon name={key}/><span>{label}</span></button>)}
       </nav>}
       {view === "historical" ? <SimulationWorkspace/> : <RecommendationPerformanceReview mode={view}/>}
     </div>

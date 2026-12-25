@@ -1,3 +1,4 @@
+import { MoreInfo } from "./ReadingMode";
 import {performanceSeed} from "../services/seedPlan";
 import { useEffect, useState } from "react";
 import {strategyLabel,strategySearch} from "../services/strategyLabels";
@@ -127,7 +128,7 @@ function RecommendationSeriesReview() {
     finally{setBusy(false);}
   }
   return <section className="scanner-capture-journal paper-review" aria-label="추천 지속 추적">
-    <header className="scanner-capture-journal-head"><div><strong>추천별 가상 성과</strong><p>추천마다 별도 원금을 적용합니다. 최근 목록에서 빠진 종목도 포함합니다.</p></div></header>
+    <header className="scanner-capture-journal-head"><div><strong>추천별 가상 성과</strong></div></header>
     <div className="paper-controls">
       <label>조회 기간<select value={windowDays} disabled={busy} onChange={e=>setWindowDays(Number(e.target.value))}>{[[7,"1주"],[30,"1개월"],[90,"3개월"],[180,"6개월"],[365,"1년"],[0,"전체"]].map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
       <label>종목당 가상 원금<input type="number" min="1" max="100000000" value={budget} disabled={busy} onChange={e=>setBudget(e.target.value)}/></label>
@@ -136,7 +137,9 @@ function RecommendationSeriesReview() {
       <button className="paper-run" disabled={!valid||busy} onClick={()=>void run()}>{busy?"계산 중…":"추천별 성과 계산"}</button>
       {last&&last.coverage.next_offset!==null&&<button type="button" disabled={busy||dirty||!!error} onClick={()=>void run(true)}>이전 10회차 추가 계산</button>}
     </div>
-    <p className="scanner-capture-journal-note">다음 거래일 시가 전에 생성된 추천만 합산합니다. 가상 계산이며 자본 공유와 중복 매수 제한은 적용하지 않습니다.</p>
+    <MoreInfo><summary>추천별 독립 원금 · 계산 방법</summary>
+      <p>다음 거래일 시가 전에 생성된 추천을 개별 평가합니다. 수량은 매수 원금으로 계산하고 비용은 손익에서 차감합니다. 같은 종목의 반복 추천과 현재 목록에서 빠진 종목도 포함합니다.</p>
+    </MoreInfo>
     {busy&&<p role="status">저장 추천과 확정 시세를 대조하는 중입니다. 기존 시세를 읽기만 하며 새 수집을 실행하지 않습니다.</p>}
     {error&&<p role="alert" className="scanner-capture-journal-error">{error}</p>}
     {first&&<>
@@ -326,7 +329,7 @@ function SavedPortfolioReview(){
   const rows=(report?.trades||[]).filter(r=>filter==="ALL"||filter==="OPEN"&&r.state==="OPEN"||filter==="CLOSED"&&r.state==="CLOSED"||filter==="SKIPPED"&&!["OPEN","CLOSED"].includes(r.state));
   return <section className="scanner-capture-journal paper-review" aria-label="공유자본 가상 포트폴리오">
     {seed && <p className="scanner-capture-journal-note">탐색 설정 · 현금 유보 후 {money(seed.initial_capital_won)} / {seed.position_limit}종목 · 저장 추천 전체를 재계산합니다. 오늘의 배분표와 종목이 다를 수 있어요.</p>}
-    <header className="scanner-capture-journal-head"><div><strong>공유자본 가상 포트폴리오</strong><p>한 계좌에서 추천 순서대로 매수·청산·재투자한 가상 결과입니다.</p></div></header>
+    <header className="scanner-capture-journal-head"><div><strong>공유자본 가상 포트폴리오</strong></div></header>
     <div className="paper-controls">
       <label>시작 투자금<input type="number" min="1" max="100000000" value={capital} disabled={busy} onChange={e=>setCapital(e.target.value)}/></label>
       <label>최대 보유 종목<select value={slots} disabled={busy} onChange={e=>setSlots(Number(e.target.value))}>{[1,2,3,5,10,20].map(n=><option key={n} value={n}>{n}개</option>)}</select></label>
@@ -338,12 +341,12 @@ function SavedPortfolioReview(){
       <button className="paper-run" type="button" disabled={busy||!valid} onClick={()=>void run()}>{busy?"계산 중…":"가상 포트폴리오 계산"}</button>
       <button className="paper-run" type="button" disabled={busy||!valid} onClick={()=>void run(true)}>계산 후 서버 이력 저장</button>
     </div>
-    <p className="scanner-capture-journal-note">종목당 한도는 시작 투자금 ÷ 최대 보유 수입니다. 중복 보유 금지 · 매도대금 T+2 거래일 결제 가정</p>
-    <details className="paper-history">
+    <MoreInfo className="paper-history">
       <summary>계산 기준과 한도 · {fixed ? "최대 365일, 120회차, 3,000후보" : "최대 30회차, 1,000후보"}</summary>
+    <p className="scanner-capture-journal-note">종목당 한도는 시작 투자금 ÷ 최대 보유 수입니다. 중복 보유 금지 · 매도대금 T+2 거래일 결제 가정</p>
       <p>정수 수량만 매수하고 왕복 비용을 미리 확보합니다. 당일 매도대금과 중간 분할 청산액은 새 매수에 쓰지 않습니다.</p>
       {fixed && <p>고정 시작일부터 거래와 자산을 매번 다시 계산합니다. 서버에 저장한 확정 거래나 일별 자산이 달라지면 새 저장을 보류합니다.</p>}
-    </details>
+    </MoreInfo>
     <PaperPortfolioHistory disabled={busy} refreshKey={snapshot?.serverArchive?.id??""} onRestore={saved=>{
       setCapital(String(saved.inputs.initial_capital_won));setSlots(saved.inputs.position_limit);setWindowDays(saved.inputs.window_days);
       setDays(saved.inputs.holding_days);setCost(String(saved.inputs.round_trip_cost_pct));setReference(saved.inputs.reference_date??"");
@@ -442,7 +445,7 @@ function SingleRecommendationPerformanceReview() {
   const rows = (report?.rows || []).filter(r => !entriesOnly || r.action === "ENTRY_CANDIDATE");
   return <section className="scanner-capture-journal paper-review" aria-label="추천 성과 검증">
     <header className="scanner-capture-journal-head">
-      <div><strong>추천 기록</strong><p>추천 당시의 종목과 가격 조건을 확인하고 가상 손익을 비교합니다.</p></div>
+      <div><strong>추천 기록</strong></div>
     </header>
     <div className="paper-controls">
       <label className="paper-date">추천 기록<select aria-label="성과 검증 추천 기록" disabled={busy || !captures.length} value={selected} onChange={e => {setSelected(e.target.value); setReport(null);}}>
@@ -464,7 +467,7 @@ function SingleRecommendationPerformanceReview() {
       <label>왕복 비용 (%)<input aria-label="왕복 비용" type="number" min="0" max="5" step="0.05" disabled={busy} value={cost} onChange={e=>setCost(e.target.value)}/></label>
       <button className="paper-run" disabled={!selected || !valid || busy} onClick={()=>void evaluate()}>{busy ? "성과 계산 중…" : "추천 성과 계산"}</button>
     </div>
-    <p className="scanner-capture-journal-note">종목별 독립 원금 · 다음 거래일 시가 진입 가정 · 입력 비용 차감 · 관망 종목은 미진입으로 분류합니다.</p>
+    <MoreInfo><summary>종목별 독립 원금 · 가상 손익 계산 방법</summary><p>다음 거래일 시가 진입 가정 · 입력 비용 차감 · 관망 종목은 미진입으로 분류합니다.</p></MoreInfo>
     </>}
     {error && <p role="alert" className="scanner-capture-journal-error">{error}</p>}
     {busy && <p role="status">저장된 시세와 당시 전략을 대조해 선택한 추천 기록 전체를 계산 중입니다.</p>}

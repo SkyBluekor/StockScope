@@ -1,3 +1,4 @@
+import { ReadingSwitch, MoreInfo } from "./ReadingMode";
 import type { IndexPoint, MarketDashboard } from "../services/api";
 import TodayInvestmentOverview from "./TodayInvestmentOverview";
 import type {RecommendationReviewMode} from "../services/uiSession";
@@ -156,12 +157,12 @@ export default function MarketOverviewWorkspace({
   return (
     <section className="market-overview-workspace" aria-label="시장 현황">
       <header className="market-overview-head market-r02-head">
-        <h1>오늘의 투자 현황</h1>
+        <div className="reading-title"><h1>오늘의 투자 현황</h1><ReadingSwitch/></div>
         <div className="date-box market-r02-date">
           <strong>{commonDate ? formatDate(commonDate) + " 확정 일봉" : dashboard ? "시장별 기준일" : "기준일 미확인"}</strong>
           {dashboard && !aggregateAvailable && <small>KOSPI {formatDate(dashboard.data_freshness.kospi_data_date)} · KOSDAQ {formatDate(dashboard.data_freshness.kosdaq_data_date)}</small>}
           {fallback && <small>요청일 {formatDate(dashboard?.data_freshness.requested_date)} 자료 미확인</small>}
-          {dashboard && <details className="market-r02-source">
+          {dashboard && <MoreInfo className="market-r02-source">
             <summary>기준일·출처</summary>
             <p>{dashboard.data_freshness.message}</p>
             {dashboard.data_freshness.retry_note && <p>{dashboard.data_freshness.retry_note}</p>}
@@ -170,7 +171,7 @@ export default function MarketOverviewWorkspace({
               return <p key={market}>{market} · {session?.source ?? "KRX"} · 지수 {formatDate(session?.index_date ?? dashboard.indices[market === "KOSPI" ? "kospi" : "kosdaq"].date)} · 종목 {formatDate(session?.stock_date)}{session?.fallback_used ? " · 이전 확정일" : ""}</p>;
             })}
             <p>조회·분석·성과 검증 전용이며 증권사 주문을 전송하지 않습니다.</p>
-          </details>}
+          </MoreInfo>}
         </div>
       </header>
 
@@ -217,7 +218,7 @@ export default function MarketOverviewWorkspace({
               <div><small>변동성</small><strong>{aggregateAvailable ? dashboard.market.volatility_proxy : "확인 불가"}</strong><span>{aggregateAvailable ? `평균 절대 등락 ${dashboard.market.breadth.avg_abs_change_rate.toFixed(2)}%` : "자료 확인 전"}</span></div>
             </div>
           </section>
-          <details className="market-r02-details">
+          <MoreInfo className="market-r02-details">
             <summary>시장 상세 자료 <small>시장 폭 · 업종 · 거래대금 · 거시 참고</small></summary>
           <section className="dashboard-grid">
             {aggregateAvailable && <>
@@ -340,7 +341,7 @@ export default function MarketOverviewWorkspace({
             </article>
           </section>
           <div className="market-r02-secondary-actions"><button type="button" onClick={() => onNavigate("analysis")}>종목 분석</button><button type="button" onClick={() => onNavigate("holdings")}>내 종목 관리</button></div>
-          </details>
+          </MoreInfo>
         </>
       )}
     </section>

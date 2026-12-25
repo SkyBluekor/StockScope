@@ -16,8 +16,6 @@
 }
 html[data-theme="light"] .app-shell .topbar,
 .app-shell .topbar { background:var(--bg-surface); border-bottom:1px solid var(--border-subtle); }
-.app-shell .topnav { gap:clamp(8px,1vw,20px); }
-.app-shell .topnav .nav-item { padding-inline:6px; font-size:15px; letter-spacing:-.02em; }
 .app-shell .backtest-page-content { max-width:1680px; margin-inline:auto; }
 .app-shell :is(.scanner-workspace,.stock-analysis-workspace,.holdings-workspace,.market-overview-workspace,.tracking-shell) {
   gap:14px;
@@ -70,9 +68,6 @@ html[data-theme="light"] .app-shell .topbar,
 .app-shell .scanner-workspace {gap:10px}
 .app-shell .scanner-workspace .scanner-hero {padding:0; margin:0;}
 .app-shell .scanner-workspace .scanner-control-card {margin:0;gap:8px 12px;padding:12px 16px;border-radius:12px;}
-.app-shell .scanner-workspace .scanner-workspace-tabs {margin:0; padding:0; border:0;gap:6px;}
-.app-shell .scanner-workspace-tabs button {flex:0 1 auto;padding:6px 14px;min-height:36px;}
-.app-shell .scanner-workspace-tabs button[aria-selected=true] {background:var(--accent-primary-soft);color:var(--accent-primary);border-color:var(--accent-primary);}
 .app-shell .scanner-workspace .scanner-ux2-result-strip {margin:0;padding:5px 0 9px;}
 .app-shell .scanner-workspace .scanner-policy-notice {margin:6px 0;}
 .app-shell .scanner-workspace .scanner-policy-notice > summary {padding:5px 10px;}
@@ -136,13 +131,9 @@ html[data-theme="light"] .app-shell .topbar,
   .app-shell .today-investment-grid {grid-template-columns:1fr;gap:6px}
   .app-shell .today-investment-grid article {padding:6px 12px;}
   .app-shell .stock-analysis-data-state[aria-label] {grid-template-columns:1fr;}
-  .app-shell .flow-switch {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));}
-  .app-shell .flow-switch button {font-size:13px;padding:7px 4px;}
 }
 @media(max-width:620px){
   .app-shell .topbar {padding-inline:10px;}
-  .app-shell .topnav {justify-content:space-between;gap:2px}
-  .app-shell .topnav .nav-item {padding-inline:2px;font-size:clamp(12px,3.4vw,14px)}
   .app-shell .today-investment-grid article > strong {font-size:14px;}
   .app-shell .flow-utilities {gap:4px 12px}
   .app-shell .market-r02-actions nav {display:flex;flex-wrap:wrap;gap:6px;}
@@ -160,4 +151,3 @@ html[data-theme="light"] .app-shell .topbar,
 }
 
 .performance-secondary {padding:8px;border:1px solid var(--border-subtle);border-radius:8px;}
-@media(max-width:520px){.app-shell .flow-switch[aria-label="성과·검증 메뉴"]{grid-template-columns:repeat(2,minmax(0,1fr));}}

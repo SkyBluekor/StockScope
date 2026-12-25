@@ -1,3 +1,4 @@
+import { MoreInfo } from "./ReadingMode";
 import { useEffect, useState } from "react";
 import {
   fetchScannerMacroRateReference,
@@ -101,18 +102,18 @@ export default function ScannerDecisionSummary({ candidate, quoteSnapshot, onOpe
         <button type="button" className="scanner-r03-text-action" onClick={onOpenPriceTab}>전략·가격에서 시세 확인 →</button>
       </div>
       <div className="scanner-r03-key-reasons" aria-label="핵심 근거">
-        <strong>핵심 근거</strong>
-        {(candidate.priority?.strengths ?? []).slice(0,2).map((item,index)=><p key={index}>+ {item}</p>)}
-        {keepAsOfNextStep || view.asOfPrice.state !== "IN_RANGE" ? <p className="scanner-r03-risk"><b>확인 필요</b> {view.caution}</p>
-          : <p>분석 당시 가격 조건 충족 · 현재 재검증 필요</p>}
-        {view.missingConditions[0] && <p><b>대표 미충족</b> {view.missingConditions[0].label}{view.missingConditions[0].current && " · 현재 " + view.missingConditions[0].current}{view.missingConditions[0].required && " · 필요 " + view.missingConditions[0].required}</p>}
-        {!candidate.risk.warning && (candidate.priority?.penalties ?? []).length > 0 && <p className="scanner-r03-risk">{candidate.priority!.penalties[0]}</p>}
+        {(keepAsOfNextStep || view.asOfPrice.state !== "IN_RANGE") &&
+          <p className="scanner-r03-risk"><b>확인 필요</b> {view.caution}</p>}
+        {view.missingConditions[0] && <p><b>대표 미충족</b> {view.missingConditions[0].label}</p>}
+        {!candidate.risk.warning && candidate.priority?.penalties?.[0] &&
+          <p className="scanner-r03-risk">{candidate.priority.penalties[0]}</p>}
       </div>
       <ScannerPriorRiskRecheck candidate={candidate} snapshot={quoteSnapshot} onOpenPriceTab={onOpenPriceTab} compact />
-      <details className="scanner-r03-disclosure">
-        <summary>전체 판단 근거 및 다음 확인</summary>
+      <MoreInfo className="scanner-r03-disclosure">
+        <summary>판단 근거와 미충족 조건</summary>
         <h4>분석일 기준 · {view.headline}</h4>
         <p>{view.why}</p>
+        {!!candidate.priority?.strengths?.length && <ul>{candidate.priority.strengths.map((item,i)=><li key={i}>{item}</li>)}</ul>}
         {view.missingCount > 0 && <div className="scanner-ux4-missing" aria-label="미충족 전략 조건">
           <strong>미충족 조건 · {view.missingCount}개</strong>
           {view.missingConditions.length ? <ul>{view.missingConditions.map((condition, index)=><li key={condition.label+index}>
@@ -120,12 +121,10 @@ export default function ScannerDecisionSummary({ candidate, quoteSnapshot, onOpe
           </li>)}</ul> : <p>부족한 조건 {view.missingCount}개는 확인됐지만 상세 항목이 제공되지 않았어요. 전략·가격 탭에서 근거를 확인하세요.</p>}
           {view.missingConditions.length > 0 && view.missingConditions.length < view.missingCount && <small>전체 미충족 조건 중 제공된 대표 항목만 표시했어요.</small>}
         </div>}
-        {(candidate.priority?.strengths ?? []).length > 2 && <ul>{candidate.priority!.strengths.slice(2).map((item,index)=><li key={index}>{item}</li>)}</ul>}
-        <p>{view.caution}</p>
         <p className="scanner-ux5-next">{keepAsOfNextStep ? view.next : quote.nextStep}</p>
         <p>현재 전략·위험: 재검증 전 · 분석일 후보 순위는 변경되지 않았어요.</p>
-      </details>
-      <details className="scanner-r03-disclosure">
+      </MoreInfo>
+      <MoreInfo className="scanner-r03-disclosure">
         <summary>해외 참고 자료 · 계산 미반영</summary>
         <section className="scanner-ux2-decision-why" aria-label="해외 금리 참고자료">
           <strong>해외 금리 · 현재 조회 참고</strong>
@@ -135,7 +134,7 @@ export default function ScannerDecisionSummary({ candidate, quoteSnapshot, onOpe
           {djiForCandidate?.state === "READY" && djiView.available && <small>{djiView.detail}</small>}
         </section>
         <p>국제 사건·공시, 미국 금리·다우존스 참고 값은 이 Scanner의 전략 점수나 진입 차단에 반영되지 않았습니다.</p>
-      </details>
+      </MoreInfo>
     </section>
   );
 }

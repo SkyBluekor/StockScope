@@ -1,3 +1,5 @@
+import { ReadingSwitch, MoreInfo, useFullExplanation } from "./ReadingMode";
+import TabIcon from "./TabIcon";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { searchStocks, type StockSearchItem } from "../services/api";
 import { holdingReviewReference, type HoldingReviewReference } from "../services/investmentNavigation";
@@ -425,7 +427,8 @@ export function HoldingsActionOverview({ stocks, refreshKey, onSelect }: {
             <td><button type="button" className="holdings-select-stock" onClick={() => onSelect(row.stock.stock_id)}><strong>{row.stock.name}</strong><small>{row.stock.ticker} · 상세 관리 열기</small></button></td>
             <td>{row.actions.slice().sort((a,b) => a.priority-b.priority).map(action => <div key={action.id} style={{marginBottom: 8, whiteSpace:"normal"}}>
               <small>{action.account}</small><strong style={{display:"block",color:actionColor(action.priority)}}>{action.title}</strong>
-              <span style={{display:"block",color:"var(--text-secondary)",fontSize:"var(--font-meta)"}}>{action.reason}</span>
+              {action.priority===3 ? <MoreInfo><summary>유지 근거</summary><p>{action.reason}</p></MoreInfo>
+                : <span style={{display:"block",color:"var(--text-secondary)",fontSize:"var(--font-meta)"}}>{action.reason}</span>}
               {action.plan && <small style={{display:"block"}}>{action.plan}</small>}
             </div>)}</td>
             <td><strong>{signedMoney(fmt(row.pnl))}</strong><small style={{display:"block"}}>{row.cost != null && row.pnl != null ? signedPercent(String(row.pnl/row.cost*100)) : row.valuationNote}</small></td>
@@ -776,6 +779,7 @@ function timelineDescription(item: HoldingTimelineItem) {
 }
 
 export default function HoldingsWorkspace({ target, onAnalyzeStock, onTracking }: Props) {
+  const full = useFullExplanation();
   const [stocks, setStocks] = useState<HoldingStock[]>([]);
   const [overviewRefreshKey, setOverviewRefreshKey] = useState(0);
   const [navigationTarget] = useState<HoldingsNavigationTarget | null>(() => target ?? readHoldingsNavigationTarget());
@@ -2020,7 +2024,7 @@ export default function HoldingsWorkspace({ target, onAnalyzeStock, onTracking }
   return (
     <div className="holdings-workspace">
       <section className="holdings-page-head">
-        <h1>내 종목 관리</h1>
+        <div className="reading-title"><h1>내 종목 관리</h1><ReadingSwitch/></div>
         <button type="button" className="holdings-secondary" onClick={() => setAddOpen(true)}>
           + 종목 추가
         </button>
@@ -2029,15 +2033,15 @@ export default function HoldingsWorkspace({ target, onAnalyzeStock, onTracking }
           <div className="holdings-filter-row">
             <div className="holdings-tabs" role="group" aria-label="종목 구분">
               <button aria-pressed={stockFilter === "all"} className={stockFilter === "all" ? "active" : ""} onClick={() => setStockFilter("all")}>
-                전체 {stockListLoaded ? stocks.length : "—"}
+                <TabIcon name="summary"/>전체 {stockListLoaded ? stocks.length : "—"}
               </button>
               <button aria-pressed={stockFilter === "watch"} className={stockFilter === "watch" ? "active" : ""} onClick={() => setStockFilter("watch")}>
-                관심 {stockListLoaded ? summary.watched : "—"}
+                <TabIcon name="watch"/>관심 {stockListLoaded ? summary.watched : "—"}
               </button>
               <button aria-pressed={stockFilter === "held"} className={stockFilter === "held" ? "active" : ""} onClick={() => setStockFilter("held")}>
-                보유 {stockListLoaded ? summary.held : "—"}
+                <TabIcon name="holdings"/>보유 {stockListLoaded ? summary.held : "—"}
               </button>
-              {onTracking && <button type="button" onClick={onTracking}>직접 추적 →</button>}
+              {onTracking && <button type="button" onClick={onTracking}><TabIcon name="tracking"/>직접 추적 →</button>}
             </div>
             <input
               className="holdings-search"
@@ -2053,9 +2057,11 @@ export default function HoldingsWorkspace({ target, onAnalyzeStock, onTracking }
         <button onClick={() => {navigationTargetConsumedRef.current=true;setMissingTarget(false);}}>목록 보기</button>
       </div>}
       {stockListLoaded && stockListError && <p className="holdings-summary-stale" role="status">이전 목록 기준 요약 · 최신 조회 실패</p>}
-      <section className="holdings-summary" aria-label="내 종목 요약">
+      <section className="holdings-summary" data-compact={!full} aria-label="내 종목 요약">
+        {full && <>
         <div><span>관심 종목</span><strong>{stockListLoaded ? summary.watched : "—"}</strong></div>
         <div><span>보유 종목</span><strong>{stockListLoaded ? summary.held : "—"}</strong></div>
+        </>}
         <div><span>분석 완료</span><strong>{stockListLoaded ? summary.analyzed : "—"}</strong></div>
         <div><span>분석 필요</span><strong>{stockListLoaded ? summary.pending : "—"}</strong></div>
         <div><span>최근 분석일</span><strong className="date">{compactDate(summary.latest)}</strong></div>
@@ -2633,7 +2639,7 @@ export default function HoldingsWorkspace({ target, onAnalyzeStock, onTracking }
                   <details
                     key={detail.stock_id + "-context"}
                     className="holdings-secondary-details"
-                    open={!detail.is_held || workspaceContext.current_state.review_conditions.some(
+                    open={full || !detail.is_held || workspaceContext.current_state.review_conditions.some(
                       code => code === "ACTIVE_PLAN_STOP_BREACHED" || code === "WATCH_GAP_PRESENT"
                     )}
                   >

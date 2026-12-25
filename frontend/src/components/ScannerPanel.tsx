@@ -1,3 +1,5 @@
+import { ReadingSwitch, useFullExplanation } from "./ReadingMode";
+import TabIcon from "./TabIcon";
 import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   clearScannerSession,
@@ -489,14 +491,14 @@ function CandidateDetail({
     <article className={`scanner-selected-detail tone-${tone}`}>
       <header className="scanner-selected-head">
         <div>
-          <span className="scanner-selected-kicker">선택한 후보 · {s29.orderLabel}</span>
+          <span className="scanner-selected-kicker">{s29.orderLabel}</span>
           <div className="scanner-stock-line">
             <h3>{candidate.name}</h3>
             <span>{candidate.market} · {candidate.code}</span>
           </div>
           <div className="scanner-selected-tags">
-            <span className="scanner-s30-current-unchecked">현재 진입 판단 별도</span>
             <span>{candidate.strategy_easy_name}</span>
+            <span className="scanner-s30-current-unchecked">현재 진입 판단 별도</span>
           </div>
         </div>
         <button type="button" className="scanner-ux5-primary-action flow-primary" onClick={onAnalyze}>종목 분석 →</button>
@@ -522,7 +524,7 @@ function CandidateDetail({
               const target = event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next];
               target?.focus();
             }}>
-            {tab.label}
+            <TabIcon name={tab.id}/><span>{tab.label}</span>
           </button>
         ))}
       </div>
@@ -815,6 +817,7 @@ export default function ScannerPanel({
   onTrackCandidate,
   onOpenHoldings,
 }: Props) {
+  const full = useFullExplanation();
   const { budget, cap, invalid, controls } = useSeedBudget();
   const initialSession = useMemo(() => readScannerSession(), []);
   const sharedSession = useScannerSession();
@@ -1766,7 +1769,7 @@ export default function ScannerPanel({
 
       <section className="scanner-control-card seed-search">
         <div>
-          <h1>종목 찾기</h1>
+          <div className="reading-title"><h1>종목 찾기</h1><ReadingSwitch/></div>
           {marketScanRequest?.scope === scope && <small role="status"> · 시장 기준일 {formatDate(marketScanRequest.referenceDate)} · 실행 시 최신 확정 일봉 확인</small>}
         </div>
         <div className="scanner-market-tabs" role="group" aria-label="검색 시장 선택">
@@ -1789,7 +1792,9 @@ export default function ScannerPanel({
           {jobBusy && <button type="button" className="scanner-cancel-button" onClick={() => void cancel()}>중지</button>}
         </div>
         {controls(busy)}
-        <div className="scanner-horizon-control">
+        <details className="horizon-options" open={full || horizonChoice!=="LEGACY_UNSPECIFIED" || result?.strategy_selection_policy?.policy_source==="LEGACY_CURRENT_10_FALLBACK"}>
+          <summary>AI 검토 설정{horizonChoice!=="LEGACY_UNSPECIFIED" && " · "+horizonChoiceLabel(horizonChoice)}</summary>
+          <div className="scanner-horizon-control">
           <label htmlFor="scanner-horizon-choice">AI 검토 기간</label>
           <select id="scanner-horizon-choice" value={horizonChoice} disabled={busy}
             onChange={(event) => {
@@ -1815,7 +1820,8 @@ export default function ScannerPanel({
               {result.strategy_selection_policy.fallback_reason && " · 정책 확인 필요"}
             </small>
           )}
-        </div>
+          </div>
+        </details>
       </section>
 
       {pendingDataPlan && !jobBusy && (
@@ -2064,7 +2070,8 @@ export default function ScannerPanel({
           tabIndex={workspaceTab === "analysis" ? 0 : -1}
           onClick={() => setWorkspaceTab("analysis")}
           onKeyDown={onWorkspaceTabKeyDown}>
-          후보 목록{result ? ` · ${visible.length}개` : ""}
+          <TabIcon name="candidates"/>후보 목록
+          {result && <span className="candidate-total"><span className="count-prefix"> · </span>{visible.length}개</span>}
         </button>
         <button type="button" id="scanner-tab-history" role="tab"
           aria-controls="scanner-panel-history"
@@ -2072,7 +2079,7 @@ export default function ScannerPanel({
           tabIndex={workspaceTab === "history" ? 0 : -1}
           onClick={() => setWorkspaceTab("history")}
           onKeyDown={onWorkspaceTabKeyDown}>
-          저장 기록
+          <TabIcon name="single"/>저장 기록
         </button>
       </nav>
       <details className="scanner-ux-aux" onToggle={(event) => setShowAuxProgress(event.currentTarget.open)}>
@@ -2109,7 +2116,6 @@ export default function ScannerPanel({
             <div className="scanner-ux2-result-identity">
               {cap === null ? <strong>반환 후보 <b>{allCandidates.length}개</b></strong>
                 : <strong>예산 내 후보 <b>{visible.length} / {allCandidates.length}개</b></strong>}
-              {cap === null && <span className="scanner-result-count-breakdown">상단 {result.candidates.length}개 · 추가 {result.more_candidates.length}개</span>}
               {preparationItems.length > 0 && <small className="scanner-ux2-result-alert">일부 시장 자료 부족 · 제한된 탐색 결과</small>}
               {jobBusy && <small className="scanner-ux3-global-ai-state">이전 결과 · 새 분석 중</small>}
               <span>{analysisDataDate ? formatDate(analysisDataDate) + " 확정 일봉" : "분석 기준일 확인 필요"}</span>
@@ -2126,6 +2132,7 @@ export default function ScannerPanel({
                 <summary>분석 정보 및 설정</summary>
                 <div className="scanner-ux2-analysis-body">
                   <strong>분석 당시 시장 · {marketText}</strong>
+                  <p>상단 {result.candidates.length}개 · 추가 {result.more_candidates.length}개</p>
                   <p>{result.methodology.meaning}</p>
                   <p>살펴본 종목 {formatNumber(result.summary.universe_total)}개 · 자세히 확인한 종목 {formatNumber(result.summary.deep_analyzed)}개</p>
                   <p>화면에 보여준 후보 {formatNumber(result.summary.shown_count)}개 · 발견한 후보 {formatNumber(result.summary.candidate_count)}개</p>
@@ -2303,7 +2310,7 @@ export default function ScannerPanel({
           ) : (
             <div className="scanner-decision-workspace">
               <section className="scanner-compare-panel">
-                <header className="scanner-compare-head">
+                {full && <header className="scanner-compare-head">
                   <div>
                     <strong>검토 목록</strong>
                     <small className="scanner-ux5-count">
@@ -2311,7 +2318,7 @@ export default function ScannerPanel({
                     </small>
                   </div>
                   <small>검토 순서 · 수익률 순위 아님</small>
-                </header>
+                </header>}
                 {cap === null && allCandidates[0]?.priority?.strict_rank === false && <p className="scanner-s29-list-note" role="status">{scannerTieSummary(allCandidates)}</p>}
                 {cap === null && displayLayout.expandedToKeepTieTogether && (
                   <p className="scanner-s30-extension-note">

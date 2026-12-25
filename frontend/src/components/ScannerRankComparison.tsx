@@ -115,8 +115,7 @@ export default function ScannerRankComparison({ result }: Props) {
       }}
     >
       <summary className="scanner-ux-rank-summary">
-        두 종목이 왜 다른 순서로 나왔는지 비교해 보기
-        <small>원하는 종목 두 개를 골라 이유를 알아볼 수 있어요.</small>
+        두 종목의 순서 비교
       </summary>
       {opened && (
         <>

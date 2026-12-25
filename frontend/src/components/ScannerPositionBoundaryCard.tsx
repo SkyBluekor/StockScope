@@ -1,3 +1,4 @@
+import { MoreInfo } from "./ReadingMode";
 import type { ScannerCandidate, ScannerResponse } from "../services/api";
 import type { HoldingStock } from "../services/holdingsApi";
 import { scannerPositionBoundary } from "./scannerPositionBoundary";
@@ -26,7 +27,7 @@ export default function ScannerPositionBoundaryCard(props: Props) {
       </header>
       <p className="scanner-r03-market-context">{view.marketContext.label}{view.marketContext.state !== "AS_OF_ONLY" || ["TREND_DOWN","HIGH_VOLATILITY","PANIC","UNKNOWN"].includes(view.marketContext.regime ?? "") ? " · 재확인 필요" : ""}</p>
       {view.state === "LOCAL_RECORD_CONFLICT" || view.state === "RECORDS_UNAVAILABLE" ? <p>{view.explanation}</p> : null}
-      <details className="scanner-r03-disclosure"><summary>보유 기록 및 시장 참고 근거</summary>
+      <MoreInfo className="scanner-r03-disclosure"><summary>보유 기록 및 시장 참고 근거</summary>
       <p>{view.explanation}</p>
       {view.state === "LOCAL_POSITION_RECORDED" && (
         <p>
@@ -47,7 +48,7 @@ export default function ScannerPositionBoundaryCard(props: Props) {
         </button>
       )}
       <small>Scanner의 Risk 무효화 참고가격은 실제 보유 포지션에 적용된 손절 주문·계획 가격이 아닙니다.</small>
-      </details>
+      </MoreInfo>
     </section>
   );
 }

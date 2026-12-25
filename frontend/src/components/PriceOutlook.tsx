@@ -1,3 +1,4 @@
+import { MoreInfo } from "./ReadingMode";
 import { ModelReview } from "./OutlookReview";
 import { record } from "../services/outlookLedger";
 import { useEffect, useState } from "react";
@@ -30,7 +31,7 @@ export default function PriceOutlook({ basis }: { basis: PriceBasis }) {
           try {
             const rows = record(chart, source, history);
             if (rows.some(p=>p.market===market && p.code===code && p.date===data_date))
-              setSaved("이 브라우저에 최초 예측 보관 · 오늘 화면에서 자동 채점");
+              setSaved("최초 예측 저장 · 오늘에서 채점");
             else if (data_date!==chart.to_date) setSaved("과거 기준일 조회 · 새 채점 대상에서 제외");
           } catch { setSaved("브라우저에 예측을 저장하지 못했어요."); }
         }
@@ -62,19 +63,19 @@ export default function PriceOutlook({ basis }: { basis: PriceBasis }) {
             <div><small>예상 종가</small><strong>{won(view.estimate)} <em>{view.change > 0 ? "+" : ""}{view.change.toFixed(2)}%</em></strong></div>
             <div><small>과거 변동 기준 범위</small><strong>{won(view.low)} ~ {won(view.high)}</strong></div>
           </div>
-          <small>과거 {view.count}개 구간의 통계 추정치예요. 실제 가격은 이 범위를 벗어날 수 있어요.</small>
+          <small>과거 {view.count}개 구간 · 실제 가격은 범위를 벗어날 수 있어요.</small>
           {saved && <p>{saved}</p>}
           {view.trials < 10 && <p>과거 검증 {view.trials}회 · 오차를 판단할 표본이 적어요.</p>}
           {view.error!==null && view.flatError!==null && view.error>=view.flatError && <p>과거에는 종가 유지 가정보다 오차가 작지 않았어요.</p>}
           <ModelReview key={days} basis={basis} days={days}/>
-          <details>
+          <MoreInfo>
             <summary>계산 근거와 과거 오차</summary>
             <p>최대 1년의 저장 일봉을 기준일부터 {days}거래일씩 겹치지 않게 나눴어요. 구간 수익률의 중앙값과 하위 20%, 80% 지점을 기준 종가에 적용했어요.</p>
             {view.error !== null && view.flatError !== null
               ? <p>처음 {minSamples}개 구간부터 그때까지의 자료로 다음 구간을 예측했어요. {view.trials}회 평균 절대 백분율 오차는 {view.error.toFixed(2)}%, 종가가 그대로라고 가정하면 {view.flatError.toFixed(2)}%예요. 낮을수록 실제 종가에 가까워요.</p>
               : <p>과거 오차를 비교할 구간이 더 필요해요.</p>}
             <p>거래 정지, 주식 분할, 공시 등은 별도로 보정하지 않아요. 탐색 순위와 목표가 계산에는 쓰지 않아요.</p>
-          </details>
+          </MoreInfo>
         </>}
       </div>
     </section>

@@ -420,6 +420,8 @@ test("P4 Horizon selector keeps the original Scanner control grid readable at de
   const actions=card.locator(".scanner-control-actions");
   const horizon=card.locator(".scanner-horizon-control");
   const choice=page.getByLabel("검토 기간");
+  await expect(choice).toBeHidden();
+  await card.getByText("AI 검토 설정",{exact:true}).click();
 
   for (const {width,maxHeight,minIntroWidth} of [
     {width:1400,maxHeight:330,minIntroWidth:170},
@@ -2355,5 +2357,41 @@ test("seed allocation respects reserve and costs at exact entry boundary",async(
   await page.setViewportSize({width:390,height:844});
   await expect(page.getByRole("region",{name:"종목별 가상 배분"})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect([...pageErrors,...violations]).toEqual([]);
+});
+
+test("icons and optional explanations keep risk visible without changing a scan",async({page})=>{
+  const {calls,pageErrors,violations}=await setup(page,{richList:true});
+  const group=page.getByRole("group",{name:"설명 표시"});
+  const compact=group.getByRole("button",{name:"핵심만"});
+  const full=group.getByRole("button",{name:"자세히"});
+  const reasons=page.getByText("합성 상세 근거 3",{exact:true});
+  const risk=page.getByText(/합성 중요 위험 경고/).first();
+  const nav=page.getByRole("navigation",{name:"주요 기능"});
+  const tabs=page.getByRole("tablist",{name:"종목 상세 메뉴"});
+  for(const bar of [nav,tabs])await expect(bar.locator("svg[aria-hidden=true]")).toHaveCount(5);
+  await expect(compact).toHaveAttribute("aria-pressed","true");
+  await expect(risk).toBeVisible();
+  await expect(reasons).toBeHidden();
+  await page.getByText("판단 근거와 미충족 조건",{exact:true}).click();
+  await expect(reasons).toBeVisible();
+  await page.getByText("판단 근거와 미충족 조건",{exact:true}).click();
+  await full.click();
+  await expect(reasons).toBeVisible();
+  await expect(page.getByLabel("검토 기간")).toBeVisible();
+  await page.reload();
+  await expect(full).toHaveAttribute("aria-pressed","true");
+  await expect(reasons).toBeVisible();
+  await compact.click();
+  await expect(reasons).toBeHidden();
+  await expect(risk).toBeVisible();
+  for(const width of [1440,1200,768,390,320]){
+    await page.setViewportSize({width,height:860});
+    for(const bar of [nav,tabs,group]){
+      expect(await bar.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(1);
+      expect(await bar.locator("button").evaluateAll(nodes=>nodes.every(n=>n.scrollWidth<=n.clientWidth+1))).toBe(true);
+    }
+  }
+  expect(calls.filter(c=>c.method==="POST")).toEqual([]);
   expect([...pageErrors,...violations]).toEqual([]);
 });

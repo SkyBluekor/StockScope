@@ -1,3 +1,4 @@
+import { ReadingSwitch, MoreInfo } from "./ReadingMode";
 import { StockOutlook } from "./PriceOutlook";
 import type { ReactNode } from "react";
 import type { ScannerOriginEvidence } from "../services/scannerOrigin";
@@ -192,7 +193,7 @@ export default function StockAnalysisWorkspace({
   return (
     <section className="stock-analysis-workspace">
       <header className="stock-analysis-page-head">
-        <h1>종목 분석</h1>
+        <div className="reading-title"><h1>종목 분석</h1><ReadingSwitch/></div>
         <div className="flow-actions">
           {scannerOrigin && <button type="button" onClick={onBackToScanner}>후보 목록으로 돌아가기</button>}
           <button type="button" onClick={onBacktest}>종목 과거 성과</button>
@@ -313,11 +314,7 @@ export default function StockAnalysisWorkspace({
                   : stockMessage
                 : "분석할 종목을 선택하세요."}
             </strong>
-            <p>
-              {selectedStockName
-                ? "종목을 선택하면 최근 확정 종가와 기업 기본정보를 자동으로 확인합니다."
-                : "종목을 선택하면 최근 확정 종가와 기업 기본정보를 먼저 확인합니다."}
-            </p>
+            <MoreInfo><summary>조회 범위</summary><p>종목 선택 시 최근 확정 종가와 기업 기본정보를 확인합니다.</p></MoreInfo>
             {selectedStockName && !stockBusy && stockContextError && (
               <button type="button" className="stock-analysis-context-retry" onClick={onRetryContext}>
                 다시 확인
@@ -454,7 +451,7 @@ export default function StockAnalysisWorkspace({
                   <small>{strategyBasisDate ? `기초 확정 일봉 ${formatDate(strategyBasisDate)}` : "분석 기준일 미확인"}{analysisOutdated ? " · 변경 입력 미반영" : strategyBusy ? " · 새 계산 중" : ""}</small>
                   <strong>{summary.action_plan.label || summary.verdict_label}</strong>
                   <h3>{summary.action_plan.headline}</h3>
-                  <details><summary>판단 설명 보기</summary><p>{summary.action_plan.summary || summary.summary}</p></details>
+                  <MoreInfo><summary>판단 설명 보기</summary><p>{summary.action_plan.summary || summary.summary}</p></MoreInfo>
                 </div>
                 <div className="stock-analysis-strategy">
                   <span>해당 분석의 전략</span>
@@ -506,15 +503,13 @@ export default function StockAnalysisWorkspace({
 
               <section className="stock-analysis-evidence">
                 <div className="stock-analysis-section-heading">
-                  <span>판단 근거</span>
                   <h3>왜 이런 판단인가</h3>
-                  <p>긍정 조건과 주의 조건을 구분합니다.</p>
                 </div>
                 <div className="stock-analysis-evidence-columns">
                   <article className="positive">
                     <div><span>긍정적인 조건</span><strong>{positiveSignals.length}개</strong></div>
                     {positiveSignals.length > 0 ? (
-                      <ul>{positiveSignals.slice(0, 2).map((item) => <li key={item.key}><b>✓ {item.label}</b><span>{item.action_hint || item.detail}</span></li>)}</ul>
+                      <ul>{positiveSignals.slice(0, 2).map((item) => <li key={item.key}><b>✓ {item.label}</b></li>)}</ul>
                     ) : <p>현재 우선순위 신호 중 뚜렷한 긍정 조건이 없습니다.</p>}
                   </article>
                   <article className="caution">
@@ -525,14 +520,14 @@ export default function StockAnalysisWorkspace({
                   </article>
                 </div>
                 {(positiveSignals.length > 0 || cautionSignals.length > 0 || summary.key_reasons.length > 0 || summary.change_conditions.length > 0) && (
-                  <details className="stock-analysis-evidence-more">
+                  <MoreInfo className="stock-analysis-evidence-more">
                     <summary>전체 판단 근거와 변경 조건 보기</summary>
                     <div>
                       <article><strong>전체 긍정·주의 조건</strong><ul>{[...positiveSignals, ...cautionSignals].map((item) => <li key={item.key}><b>{item.label}</b> · {item.action_hint || item.detail}</li>)}</ul></article>
                       <article><strong>핵심 근거</strong><ul>{summary.key_reasons.map((item) => <li key={item}>{item}</li>)}</ul></article>
                       <article><strong>판단이 바뀌는 조건</strong><ul>{summary.change_conditions.map((item) => <li key={item}>{item}</li>)}</ul></article>
                     </div>
-                  </details>
+                  </MoreInfo>
                 )}
               </section>
 
@@ -550,7 +545,7 @@ export default function StockAnalysisWorkspace({
                     <div><dt>시장 대비</dt><dd>{strategyAnalysis.relative_strength.available ? strategyAnalysis.relative_strength.label : "데이터 없음"}</dd></div>
                     <div><dt>업종 대비</dt><dd>{strategyAnalysis.sector_relative_strength.available ? strategyAnalysis.sector_relative_strength.label : "데이터 없음"}</dd></div>
                   </dl>
-                  <details>
+                  <MoreInfo>
                     <summary>상세 기술지표 보기</summary>
                     <div className="stock-analysis-technical-detail">
                       <span>MA5 <b>{formatNumber(strategyAnalysis.technical.ma5, "원")}</b></span>
@@ -563,7 +558,7 @@ export default function StockAnalysisWorkspace({
                       <span>지지 <b>{formatNumber(strategyAnalysis.technical.support, "원")}</b></span>
                       <span>저항 <b>{formatNumber(strategyAnalysis.technical.resistance, "원")}</b></span>
                     </div>
-                  </details>
+                  </MoreInfo>
                 </article>
 
                 <article className="stock-analysis-company-summary">

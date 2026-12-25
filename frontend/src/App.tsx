@@ -1,3 +1,4 @@
+import TabIcon from "./components/TabIcon";
 import { useEffect, useRef, useState } from "react";
 import { normalizeScannerOrigin, type ScannerOriginEvidence } from "./services/scannerOrigin";
 import { matchingHoldingReference, type HoldingReviewReference, type MarketScanRequest } from "./services/investmentNavigation";
@@ -1049,7 +1050,9 @@ const strategyName: Record<string, string> = {
               onClick={() => page === "simulation"
                 ? openPerformance(activePage === page ? view
                   : readTrackingMode() === "historical" ? "historical" : readRecommendationReviewMode())
-                : navigateApp(page)}>{label}</button>
+                : navigateApp(page)}>
+              <TabIcon name={page}/><span>{label}</span>
+            </button>
           ))}
         </nav>
         <div className="header-actions">
@@ -1060,7 +1063,7 @@ const strategyName: Record<string, string> = {
             aria-label={theme === "dark" ? "라이트 모드로 전환" : "다크 모드로 전환"}
             title={theme === "dark" ? "라이트 모드로 전환" : "다크 모드로 전환"}
           >
-            <span aria-hidden="true">{theme === "dark" ? "☀" : "🌙"}</span>
+            <TabIcon name={theme === "dark" ? "sun" : "moon"}/>
             <b>{theme === "dark" ? "라이트" : "다크"}</b>
           </button>
           <button
@@ -1108,6 +1111,7 @@ const strategyName: Record<string, string> = {
               aria-haspopup="dialog"
               aria-label={`데이터 상태 · ${dataSummary.label}`}
             >
+              <TabIcon name="database"/>
               <span className="status-dot" aria-hidden="true" />
               <b>{dataSummary.label}</b>
             </button>

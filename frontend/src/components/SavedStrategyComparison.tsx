@@ -1,3 +1,4 @@
+import { MoreInfo } from "./ReadingMode";
 import {performanceSeed} from "../services/seedPlan";
 import {useState} from "react";
 import {strategyLabel} from "../services/strategyLabels";
@@ -56,8 +57,9 @@ export default function SavedStrategyComparison(){
     ["미진입 신호일",String(b.no_entry_signal_day_count),String(k.no_entry_signal_day_count)]
   ]:[];
   return <section className="scanner-capture-journal paper-review" aria-label="저장 추천 기반 전략 개선">
-    <header className="scanner-capture-journal-head"><div><strong>전략 개선 후보 비교</strong><p>저장된 추천에서 선택한 전략의 진입을 제외하고, 같은 자본과 날짜로 비교합니다.</p></div></header>
-    <p className="scanner-capture-journal-note">독립 검증 미완료 · 연구 전용. 원본 추천의 재순위나 새로운 후보 생성은 하지 않으며 운영 전략을 변경하지 않습니다.</p>
+    <header className="scanner-capture-journal-head"><div><strong>전략 개선 후보 비교</strong></div></header>
+    <p className="scanner-capture-journal-note">독립 검증 미완료 · 연구 전용 · 운영 전략 변경 없음</p>
+    <MoreInfo><summary>비교 방법</summary><p>저장된 추천에서 선택한 전략의 진입을 제외하고, 같은 자본과 날짜로 비교합니다. 원본 추천의 순위와 후보 목록은 유지합니다.</p></MoreInfo>
     <div className="paper-controls">
       <label>시작 투자금<input type="number" min="1" max="100000000" disabled={busy} value={capital} onChange={e=>setCapital(e.target.value)}/></label>
       <label>최대 보유<select disabled={busy} value={slots} onChange={e=>setSlots(Number(e.target.value))}>{[1,2,3,5,10,20].map(n=><option key={n} value={n}>{n}개</option>)}</select></label>

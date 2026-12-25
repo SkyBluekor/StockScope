@@ -36,7 +36,6 @@
 .seed-controls b,.seed-plan strong,.app-shell .scanner-compare-stock .seed-quantity {color:var(--accent-primary);font-weight:700;}
 .app-shell .scanner-compare-stock .seed-quantity {display:block;white-space:normal;overflow-wrap:anywhere;}
 .seed-plan {justify-content:space-between;background:var(--accent-primary-soft);padding:9px 12px;border-radius:8px;}
-.app-shell .scanner-selected-detail .scanner-ux3-tabs {grid-template-columns:repeat(5,minmax(0,1fr))}
 .seed-extra,.stock-outlook {padding:11px 14px; margin:8px 0; background:var(--surface);border:1px solid var(--border-subtle);border-radius:10px;min-width:0;}
 .seed-extra summary,.stock-outlook summary,.price-outlook summary {font-size:13px; font-weight:650; color:var(--accent-primary); cursor:pointer;}
 .seed-extra button.seed-stock {display:grid; align-items:center; gap:8px; grid-template-columns:1fr 1.6fr 1fr auto; width:100%;border:0;border-top:1px solid var(--border-soft);border-radius:0;text-align:left;padding:12px 4px;overflow-wrap:anywhere;}
@@ -54,7 +53,6 @@
   .seed-extra button.seed-stock {grid-template-columns:1fr 1fr;}
   .seed-extra button.seed-stock :nth-child(even) {text-align:right;}
   .price-outlook {padding:10px 5px;}
-  .app-shell .scanner-selected-detail .scanner-ux3-tabs button {font-size:11px;word-break:keep-all;line-height:1.25;min-height:42px;padding:6px 1px;}
 }
 
 .app-shell .scanner-workspace .seed-search {grid-template-columns:minmax(0,1fr) auto auto;}
@@ -76,7 +74,6 @@
   .app-shell .scanner-workspace .scanner-ux2-result-identity > strong b {font-size:18px;}
   .app-shell .scanner-workspace .scanner-ux2-result-identity {gap:4px 8px;}
   .app-shell .scanner-workspace .scanner-workspace-tools {gap:4px;}
-  .app-shell .scanner-workspace .scanner-workspace-tabs button {flex-basis:auto; padding:5px 8px;}
 }
 .seed-options summary {font-size:12px;color:var(--accent-primary);cursor:pointer;}
 .seed-options[open] {display:flex;flex-wrap:wrap;gap:8px;}
