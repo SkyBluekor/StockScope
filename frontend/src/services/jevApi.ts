@@ -799,6 +799,7 @@ export type JevSetup = {
   storage: string;
   enabled: boolean;
   managed: boolean;
+  model_expires_at?: string | null;
   model: string | null;
   paid_model_calls: 0;
 };

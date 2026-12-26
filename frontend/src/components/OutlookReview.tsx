@@ -56,7 +56,8 @@ export function PredictionReview({date}:{date?:string|null}) {
         setRows(list);
         // A trading horizon cannot mature in fewer calendar days than sessions.
         const cutoff = date && !reload ? Date.parse(date) : Date.now() + 9*3600000;
-        const pending=list.filter(p=>!p.actual&&!p.excluded&&Date.parse(p.date)+p.days*86400000<=cutoff);
+        const pending=list.filter(p=> (reload>0 || (!p.actual && !p.excluded))
+          && Date.parse(p.date)+p.days*86400000<=cutoff);
         const stocks=new Map(pending.map(p=>[p.market+p.code,p]));
         for(const p of stocks.values()){
           if(!active)break;
@@ -83,6 +84,7 @@ export function PredictionReview({date}:{date?:string|null}) {
       </select>
       <button disabled={busy} onClick={()=>setReload(n=>n+1)}>{busy?"확인 중…":"저장 시세로 다시 확인"}</button>
     </div>
+    {visible.some(p=>p.excluded || p.latePrice || p.lateProfit) && <p>시세 이상·시점 문제로 일부 채점 제외 {visible.filter(p=>p.excluded || p.latePrice || p.lateProfit).length}건 · 시세 정정 후 다시 확인하세요.</p>}
     {failed && <p role="alert">일부 기록이나 일봉을 불러오지 못했어요. 미확인 결과는 채점에서 제외해요.</p>}
     {results.map(({days,check})=>{
       return check && <div key={days} className="profit-check">
@@ -97,14 +99,15 @@ export function PredictionReview({date}:{date?:string|null}) {
       {results.map(({days,check:s})=>{
         return s && <p key={days}>{days}거래일 확률 오차 {s.error.toFixed(3)} · 기본 빈도 {s.baseline.toFixed(3)} (브라이어 점수, 낮을수록 정확)</p>;
       })}
-      <p>첫 예측을 이 브라우저에 저장해요. 수익은 다음 시가부터 기간 말 종가까지 최초 설정 비용을 뺀 가상 결과예요. 같은 종목·기간의 겹치는 매매는 한 번만 세고, 종가 오차는 전체로 계산해요. 수익 확률이나 거래 가능한 시세가 없는 내역은 수익 집계에서 제외해요.</p>
+      <p>종가와 수익 확률의 첫 예측을 따로 저장해요. 다시 확인하면 최초 예측은 그대로 두고 결과만 갱신해요. 수익은 다음 시가부터 기간 말 종가까지 최초 설정 비용을 뺀 가상 결과예요. 같은 종목·기간의 겹치는 매매는 한 번만 세고, 종가 오차는 전체로 계산해요. 수익 확률이나 거래 가능한 시세가 없는 내역은 수익 집계에서 제외해요.</p>
     </MoreInfo>
-    <div className="seed-table"><table><thead><tr><th>종목코드</th><th>기준일</th><th>기간</th><th>예상 종가</th><th>실제 종가</th><th>결과</th><th>수익 확률 추정</th><th>가상 순수익률</th></tr></thead>
+    <div className="seed-table"><table><thead><tr><th>종목코드</th><th>기준일</th><th>기간</th><th>예상 종가</th><th>실제 종가</th><th>결과</th><th>수익 확률 추정</th><th>기대수익률</th><th>가상 순수익률</th></tr></thead>
       <tbody>{visible.slice(0,50).map(p=><tr key={p.market+p.code+p.date+p.days}><th>{p.code}</th><td>{p.date}</td>
-        <td>{p.days}거래일</td><td>{money(p.estimate)}</td>
+        <td>{p.days}거래일</td><td>{p.estimate===undefined?"—":money(p.estimate)}</td>
         <td>{p.actual?money(p.actual):"—"}<small>{p.end}</small></td>
-        <td>{p.actual?"오차 "+pct(100*Math.abs(p.actual-p.estimate)/p.actual):p.excluded||"대기"}</td>
-        <td>{p.profit ? pct(100*p.profit.probability) : "—"}</td>
+        <td>{p.excluded || (p.latePrice?"종가 사후 조회":p.actual?(p.estimate===undefined?"수익만 채점":"오차 "+pct(100*Math.abs(p.actual-p.estimate)/p.actual)):"대기")}</td>
+        <td>{p.lateProfit?"사후 조회 제외":p.profit ? pct(100*p.profit.probability) : "—"}</td>
+        <td>{p.profit?.expected===undefined?"—":pct(p.profit.expected)}</td>
         <td>{p.net===undefined?"—":pct(p.net)}{p.profit && <small>비용 {p.profit.fee}%</small>}</td></tr>)}</tbody>
     </table></div>
     {visible.length>50&&<p>최근 50건을 표시합니다. 집계는 전체 기록 기준입니다.</p>}

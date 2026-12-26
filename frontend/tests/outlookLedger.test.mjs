@@ -130,3 +130,74 @@ test("first forecast freezes fees, scores net once and excludes overlapping bets
   assert.equal(profitAccuracy([later,done],20),null);
   assert.equal(profitAccuracy([{...done,excluded:"late"}],5),null);
 });
+
+test("adding history enriches only the missing forecast and keeps its own release time",t=>{
+  let stored=null;
+  globalThis.localStorage={getItem:()=>stored,setItem:(_,data)=>{stored=data;}};
+  let now=row.saved;
+  t.mock.method(Date,"now",()=>now);
+  const short=history(252), long=history(756);
+  const pick=(c,fee)=>record(c,basis,confirmedCloses(c,basis),fee).find(x=>x.days===20);
+  const original=pick(short,.3);
+  assert.equal(original.profit,undefined);
+  now+=5000;
+  const enriched=pick(long,.5);
+  assert.equal(enriched.saved,original.saved);
+  assert.equal(enriched.profitSaved,now);
+  assert.equal(enriched.profit.fee,.5);
+  assert.equal(enriched.estimate,original.estimate);
+  assert.deepEqual(pick(long,1),enriched);
+  assert.equal(readPredictions().length,3);
+  const bars=Array.from({length:21},(_,i)=>({date:new Date(Date.parse(basis.data_date)+i*86400000).toISOString().slice(0,10),
+    open:100,close:100,volume:1}));
+  assert.equal(score(enriched,{...chart,bars}).net,-.5);
+  const late=score({...enriched,profitSaved:Date.parse("2026-12-02T09:00:00+09:00")},{...chart,bars});
+  assert.equal(late.lateProfit,true);
+  assert.equal(late.net,undefined);
+  assert.equal(accuracy([late]).count,1);
+});
+
+test("discontinuities invalidate both scores and corrected prices can be checked again",()=>{
+  const p={...row,profit:{probability:.6,baseline:.5,fee:.3,method:"trend"}};
+  const normal={...chart,bars:chart.bars.map(b=>({...b,open:b.close,volume:10}))};
+  const split={...chart,bars:normal.bars.map((b,i)=>i<2?b:{...b,close:50,open:50})};
+  const first=score(p,normal);
+  const invalid=score(first,split);
+  assert.ok(invalid.excluded);
+  assert.equal(invalid.net,undefined);
+  assert.equal(invalid.actual,undefined);
+  assert.equal(accuracy([invalid]),null);
+  assert.equal(profitAccuracy([invalid],5),null);
+  assert.deepEqual(score(invalid,normal),first);
+  assert.equal(confirmedCloses(split,{...basis,data_date:chart.to_date,current_price:50}).length,5);
+  const corrected=structuredClone(normal);
+  corrected.bars[5].close=109;
+  const updated=score(first,corrected);
+  assert.equal(updated.actual,109);
+  assert.equal(updated.estimate,p.estimate);
+  assert.equal(updated.saved,p.saved);
+});
+
+test("profit-only history survives a recent gap without inventing a price prediction",()=>{
+  let stored=null;
+  globalThis.localStorage={getItem:()=>stored,setItem:(_,data)=>{stored=data;}};
+  const c=history();
+  c.session_breaks=[c.bars.at(-100).date];
+  const p=record(c,basis,confirmedCloses(c,basis)).find(x=>x.days===20);
+  assert.ok(p.profit);
+  assert.equal(p.estimate,undefined);
+  assert.equal(accuracy([{...p,actual:100}]),null);
+  assert.equal(readPredictions().length,3);
+});
+
+test("expectancy uses the selected probability, downside and zero outcomes after costs",()=>{
+  const cases=Array.from({length:40},(_,i)=>({rising:true,net:i<32?2:-10}));
+  const high=evaluateProfit(cases,true,.3).estimate;
+  assert.ok(high.probability>.75 && high.expected<0);
+  assert.ok(Math.abs(high.expected-(high.probability*2-(1-high.probability)*10))<1e-10);
+  assert.equal(evaluateProfit(cases.slice(0,25),true,0).estimate.expected,undefined);
+  cases.at(-1).net=0;
+  assert.equal(evaluateProfit(cases,true,0).avgOther,-8.75);
+  const mixed=evaluateProfit(cases.map((_,i)=>({rising:i%2===0,net:i%2===0?1:-2})),true,.3);
+  assert.ok(mixed.mean<0 && mixed.estimate.expected>0 && mixed.estimate.method==="trend");
+});

@@ -1,4 +1,4 @@
-import type { StockChartResponse } from "./api";
+import type { StockChartBar, StockChartResponse } from "./api";
 
 export type PriceBasis = {
   code: string;
@@ -25,6 +25,17 @@ export const horizons = [5, 10, 20] as const;
 export type Horizon = typeof horizons[number];
 export const minSamples = 8;
 
+// The ledger also supports older, close-only quotes. Reject observed
+// zero-volume sessions and unadjusted jumps for both kinds of score.
+export function unusableSession(bar: StockChartBar) {
+  return [bar.volume, bar.open, bar.close].some(value =>
+    value !== undefined && (!Number.isFinite(Number(value)) || Number(value) <= 0));
+}
+
+export function priceBreak(previousClose: number, bar: StockChartBar) {
+  return [bar.open, bar.close].some(value=>value!==undefined && Math.abs(Number(value)/previousClose-1)>.35);
+}
+
 // Cut off later rows before reading prices, including when viewing a restored scan.
 export function confirmedCloses(chart: StockChartResponse, basis: PriceBasis): number[] | null {
   if (chart.source !== "MARKET_STORE_CONFIRMED_EOD" || chart.market !== basis.market
@@ -42,8 +53,10 @@ export function confirmedCloses(chart: StockChartResponse, basis: PriceBasis): n
     if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== bar.date
       || bar.date <= last || !Number.isFinite(close) || close <= 0
       || (last && time - Date.parse(last) > 10 * 86400000 && !chart.session_breaks?.includes(bar.date))) return null;
-    if (chart.session_breaks?.includes(bar.date)) closes.length = 0;
-    closes.push(close);
+    const invalid = unusableSession(bar);
+    if (invalid || chart.session_breaks?.includes(bar.date)
+        || (closes.length && priceBreak(closes[closes.length-1], bar))) closes.length = 0;
+    if (!invalid) closes.push(close);
     last = bar.date;
   }
   return last === basis.data_date && closes[closes.length - 1] === basis.current_price ? closes : null;

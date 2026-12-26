@@ -81,6 +81,9 @@ export function allocate(rows: ScannerCandidate[], budget: Budget, held: Set<str
     gain:positions.reduce((n,p)=>n+p.gain,0)};
 }
 
+export type Allocation = NonNullable<ReturnType<typeof allocate>>;
+export type Position = Allocation["positions"][number];
+
 // Only restore the display projection after the server has validated its own cache.
 export function restoreExploration(next: import("./api").ScannerResponse, previous?: import("./api").ScannerResponse | null) {
   if (!next.scanner_cache_hit || next.exploration_rows || next.partial_data || !previous?.exploration_rows

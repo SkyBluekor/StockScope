@@ -9,7 +9,7 @@ type Diagnosis={recommendation_verdict:string;entry_gap_pct?:number|null;entry_t
 type Loss={diagnosis?:Diagnosis;capture_id:string;sample_index:number;market:string;ticker:string;name?:string;strategy:string;signal_date:string;entry_date:string;exit_date:string;entry_price?:number;exit_price?:number;stop_price?:number;signal_close?:number;signal_reference_stop?:number;target1_price?:number;net_pnl_won:number;net_return_pct?:number;exit_reason?:string;classification:string;snapshot_hash?:string;policy_id?:string;source_scanner_version?:string;source_input_fingerprint?:string;integrity_category?:string};
 type Blocked={capture_id:string;sample_index:number;market:string;ticker:string;name?:string;signal_date:string;prior_loss_capture_id:string;prior_loss_sample_index:number;prior_loss_exit_date:string;net_pnl_won:number|null};
 type Comparison={cooldown_sessions:number;status:string;blocked_count:number;avoided_loss_won:number|null;missed_gain_won:number|null;net_difference_won:number|null;baseline_closed_pnl_won:number|null;restricted_closed_pnl_won:number|null;unknown_blocked_count:number;blocked:Blocked[]};
-type Report={contract:string;status:string;read_only:boolean;production_change_allowed:boolean;reason?:string;detail?:string;
+type Report={regime_review?:RegimeReview;contract:string;status:string;read_only:boolean;production_change_allowed:boolean;reason?:string;detail?:string;
   assumptions?:{purchase_budget_won:number;holding_days:number;round_trip_cost_pct:number;window_days:number;reference_date:string;cutoff:string};
   coverage?:{capture_count:number;candidate_count:number;closed_eligible_count:number;loss_count:number;excluded_count:number;excluded?:Record<string,number>};
   losses?:Loss[];strategies?:{strategy:string;closed_count:number;loss_count:number;loss_won:number;net_pnl_won:number;types:Record<string,number>;distinct_signal_days?:number;loss_rate_pct?:number;average_loss_won?:number|null;average_win_won?:number|null}[];comparisons?:Comparison[]};
@@ -19,6 +19,46 @@ const money=(v?:number|null,signed=false)=>v==null?"—":(signed&&v>0?"+":"")+v.
 const hypothesis=(k:string)=>({GAP_STOP:"갭 위험 또는 종목 변동성 조건이 부족했는지 조사",STOP:"진입 조건·손절 거리와 시장 환경 조사",SAME_DAY_STOP_PRIORITY:"일봉 내 체결 순서 불확실성 검토",COST_ERODED_GAIN:"비용 대비 목표 이익 폭 검토",TRAILING_LOSS:"보호선 갱신 및 이익 반납 범위 조사",TIME_EXIT_LOSS:"보유기간·추세 지속성 검토"} as Record<string,string>)[k]??"당시 청산 정책과 가격 근거 검토";
 const percent=(v?:number|null)=>typeof v==="number"&&Number.isFinite(v)?(v>0?"+":"")+v.toFixed(2)+"%":"미확인";
 const points=(v?:number|null)=>typeof v==="number"&&Number.isFinite(v)?(v>0?"+":"")+v.toFixed(2)+"%p":"미확인";
+type RegimeReview = {
+  groups: {market:string;strategy:string;regime:string;days:number;wins:number;closed:number;net_won:number;mean_won:number}[];
+  skipped: {market:string;strategy:string;regime:string;date:string;ticker:string;causes:string[];net_won:number|null}[];
+  pending:number; avoided_won:number; missed_won:number; baseline_won:number|null;
+  filtered_won:number|null; delta_won:number|null;
+};
+
+const regimes:Record<string,string>={TREND_UP:"상승",TREND_DOWN:"하락",RANGE:"횡보",UNKNOWN:"자료 부족"};
+
+function MarketReview({review:r}:{review:RegimeReview}) {
+  const [filter,setFilter]=useState("");
+  const groups=r.groups.filter(g=>!filter || g.regime===filter);
+  return <details className="loss-diagnostic market-review">
+    <summary>장세별 전략 성과 · 반복 손실 회피 실험</summary>
+    <div className="outlook-head">
+      <div role="group" aria-label="추천일 장세">{["","TREND_UP","RANGE","TREND_DOWN","UNKNOWN"].map(k=>
+        <button type="button" key={k} aria-pressed={filter===k} onClick={()=>setFilter(k)}>{regimes[k]??"전체"}</button>)}</div>
+    </div>
+    {groups.length ? <div className="scanner-capture-journal-table-wrap"><table className="paper-table">
+      <thead><tr><th>추천일 장세 · 전략</th><th>수익 / 청산</th><th>건당 순손익</th><th>총 순손익</th></tr></thead>
+      <tbody>{groups.map(g=><tr key={[g.market,g.regime,g.strategy].join("/")}>
+        <th>{regimes[g.regime]} · {strategyLabel(g.strategy)}<small>{g.market} · 추천일 {g.days}일</small></th>
+        <td>{g.wins} / {g.closed}</td><td>{money(g.mean_won,true)}</td><td>{money(g.net_won,true)}</td>
+      </tr>)}</tbody></table></div> : <p>선택한 장세에 청산 결과가 없어요.</p>}
+    <p>추천일 시장 지수가 1% 이상 오르면 상승, 1% 이상 내리면 하락으로 분류해요. 나머지는 횡보예요.</p>
+    <strong>전체 장세 · 반복 손실 후 {r.skipped.length}건을 건너뛰었다면</strong>
+    {!r.skipped.length ? <p>반복 조건에 맞는 후속 신호가 없어요.</p> : <>
+      <div className="paper-kpis">
+        <div><small>피한 손실</small><strong>{money(r.avoided_won)}</strong></div>
+        <div><small>놓친 이익</small><strong>{money(r.missed_won)}</strong></div>
+        <div><small>순손익 차이</small><strong>{r.pending ? r.pending+"건 미확정" : money(r.delta_won,true)}</strong></div>
+      </div>
+      {r.delta_won!=null && <p>기존 {money(r.baseline_won,true)} → 가정 적용 {money(r.filtered_won,true)}</p>}
+      <details><summary>건너뛴 신호 보기</summary>{r.skipped.map((s,i)=>
+        <p key={i}>{s.date} · {s.ticker} · {regimes[s.regime]} · {strategyLabel(s.strategy)} · {s.causes.map(k=>classes[k]??k).join(", ")} 반복 · 원래 손익 {money(s.net_won,true)}</p>)}</details>
+    </>}
+    <p>같은 시장·장세·전략에서 직전 10거래일에 같은 유형으로 손실이 확정된 추천일이 둘 이상이면 건너뛰어요. 당일 청산과 건너뛴 건은 다음 판단에서 제외해요. 조회 기간 안의 개별 가상 손익이며 실제 추천에는 적용하지 않아요.</p>
+  </details>;
+}
+
 function LossPatterns({losses}:{losses:Loss[]}) {
   const groups = new Map<string,{amount:number; count:number; days:Set<string>}>();
   let total = 0;
@@ -107,6 +147,7 @@ export default function SavedLossReview(){
       {dirty&&<p className="scanner-capture-journal-warning">이전 조회 조건의 결과입니다. 다시 계산하세요.</p>}
       <p>평가일 {a.cutoff} · {a.window_days}일 · {c.capture_count}회차 / {c.candidate_count}후보 · 청산 적격 {c.closed_eligible_count}건 · 비진입/미확인 등 제외 {c.excluded_count}건</p>
       <div className="paper-kpis"><div><small>청산 손실 신호</small><strong>{c.loss_count}건</strong></div><div><small>독립 신호 손실 합계</small><strong className="paper-negative">{money(c.loss_count?-(report.losses??[]).reduce((sum,r)=>sum-r.net_pnl_won,0):null,true)}</strong></div><div><small>청산 손실 비율</small><strong>{c.closed_eligible_count?(100*c.loss_count/c.closed_eligible_count).toFixed(1)+"%":"—"}</strong></div></div>
+      {report.regime_review && <MarketReview review={report.regime_review}/>}
       <LossPatterns losses={report.losses??[]}/>
       <h3>어떤 추천 전략에서 손실이 반복됐나요?</h3>
       <p className="scanner-capture-journal-note">청산 표본과 서로 다른 추천일을 함께 확인하세요. 반복 종목·신호는 독립 검증 표본이 아닙니다.</p>

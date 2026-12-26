@@ -301,15 +301,17 @@ class LocalModelRegistry:
         return hashlib.sha256(key.encode()).digest() if key else None
 
     def active(self) -> str | None:
+        return self.verification()[0]
+
+    def verification(self) -> tuple[str | None, str | None]:
+        """Return the model and its deadline atomically, even after expiration."""
         with self._lock:
             if self._key_tag is not None and self._key_tag != self.credential_tag():
                 self.invalidate()
-                return None
-            if (self._name is not None and self._verified_at is not None
-                    and datetime.now(timezone.utc)-self._verified_at <
-                    timedelta(seconds=MODEL_VERIFICATION_TTL_SECONDS)):
-                return self._name
-        return None
+            if self._name is None or self._verified_at is None:
+                return None, None
+            end = self._verified_at + timedelta(seconds=MODEL_VERIFICATION_TTL_SECONDS)
+            return (self._name if datetime.now(timezone.utc) < end else None), end.isoformat()
 
 
 MODEL_REGISTRY = LocalModelRegistry()

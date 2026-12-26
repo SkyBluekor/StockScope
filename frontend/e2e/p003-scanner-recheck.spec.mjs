@@ -2102,6 +2102,9 @@ test("loss review shows observed losses and research-only cooldown counterexampl
         stop_price:9500,net_pnl_won:-103000,net_return_pct:-10.3,exit_reason:"STOP_GAP",classification:"GAP_STOP",
         snapshot_hash:"fixturehash",policy_id:"TARGET1_FULL_EXIT",signal_close:10000,
         diagnosis:{recommendation_verdict:"NOT_ESTABLISHED",entry_gap_pct:0,market_close_return_pct:-2,stock_close_return_pct:-8,relative_close_return_pp:-6,signal_date:"2026-10-21",exit_date:"2026-10-23"}}],
+      regime_review:{groups:[{market:"KOSPI",strategy:"BREAKOUT",regime:"TREND_DOWN",days:2,closed:3,wins:2,mean_won:-333,net_won:-1000}],
+        skipped:[{date:previousDate,ticker:"145720",regime:"TREND_DOWN",strategy:"BREAKOUT",causes:["GAP_STOP"],net_won:6000}],
+        pending:0,baseline_won:-1000,filtered_won:-7000,avoided_won:0,missed_won:6000,delta_won:-6000},
       strategies:[{strategy:"BREAKOUT",closed_count:3,loss_count:1,loss_won:103000,net_pnl_won:-1000,types:{GAP_STOP:1}}],
       comparisons:[{cooldown_sessions:5,status:"DESCRIPTIVE_ONLY",blocked_count:2,avoided_loss_won:30000,missed_gain_won:40000,net_difference_won:-10000,baseline_closed_pnl_won:-1000,restricted_closed_pnl_won:-11000,unknown_blocked_count:0,blocked:[]} ]});
   });
@@ -2112,6 +2115,13 @@ test("loss review shows observed losses and research-only cooldown counterexampl
   expect(requests).toBe(0);
   await panel.getByRole("button",{name:"저장 추천 실패 분석",exact:true}).click();
   await expect(panel).toContainText("손실액이 가장 큰 유형 · 갭 손절 -103,000원 (100.0%)");
+  const market=panel.locator(".market-review");
+  await market.locator("summary").first().click();
+  await expect(market).toContainText("하락 · 돌파 매매");
+  await expect(market).toContainText("-6,000원");
+  await market.getByRole("button",{name:"상승"}).click();
+  await expect(market).toContainText("청산 결과가 없어요");
+  await market.locator("summary").first().click();
   const lossRow=panel.getByRole("row").filter({hasText:"가상 손실 사례"});
   await expect(lossRow).toContainText("갭 손절");
   await expect(lossRow).toContainText("돌파 매매");
@@ -2342,6 +2352,16 @@ test("price forecast uses local EOD on demand and handles short coverage",async(
   await expect(view).toContainText("2회 평균 절대 백분율 오차");
   await view.getByRole("button",{name:"20거래일",exact:true}).click();
   await expect(view).toContainText("161개 중 101개");
+  await expect(view).toContainText("최소 421개");
+  let plans=0;
+  await page.route("**/api/backtest/scanner/evidence/data-plan",route=>{
+    plans++;
+    expect(route.request().postDataJSON().code).toBe("145720");
+    return fulfill(route,{status:"REVIEW_BUDGET"});
+  });
+  await view.getByRole("button",{name:"3년 일봉 준비 및 재분석"}).click();
+  await expect(page.getByText(/3년 과거 데이터 요청량이/)).toBeVisible();
+  expect(plans).toBe(1);
   await expect(view).not.toContainText("예상 종가");
   expect(requests).toBe(1);
   expect([...pageErrors,...violations]).toEqual([]);
@@ -2529,6 +2549,8 @@ test("profit comparison loads on demand, preserves order and opens the same hori
   await expect(cards.nth(1)).toContainText("자료 부족");
   await comparison.getByRole("button",{name:"10거래일"}).click();
   await expect(cards.nth(0)).toContainText("-0.22%");
+  await expect(cards.nth(0)).toContainText("8주");
+  await expect(comparison).toContainText("기대수익률");
   expect(requests).toHaveLength(2);
   expect(requests.every(([,range])=>range==="3y")).toBe(true);
   for(const width of [390,320]){
@@ -2561,10 +2583,65 @@ test("loss limits size only the simulated positions including fees",async({page}
   await expect(plan).toContainText("종목당 손실 한도 · 2,000원");
   await expect(plan).toContainText("투자 12,000원 · 현금 87,964원");
   await expect(plan).toContainText("모두 손절 기준 도달 -1,036원");
+  await expect(page.locator(".seed-quantity").first()).toContainText("배분 1주");
+  await expect(page.locator(".scanner-selected-detail .seed-plan")).toContainText("가상 배분 1주");
   await select.getByRole("button",{name:"1%"}).click();
   await expect(plan).toContainText("가상 배분 0 / 1종목");
+  await expect(page.locator(".seed-quantity").first()).toContainText("미배분");
   await select.getByRole("button",{name:"기본"}).click();
   await expect(plan).toContainText("8주");
   await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toBeVisible();
+  expect([...pageErrors,...violations]).toEqual([]);
+});
+
+test("Jev expiration preserves key and only refreshes the model when clicked", async({page})=>{
+  const {pageErrors,violations}=await setup(page);
+  let calls=0;
+  const base="**/api/simulation/jev/stock-choice/";
+  await page.route(base+"setup",route=>fulfill(route,{
+    key_configured:true,enabled:true,managed:false,storage:"READY",paid_model_calls:0,
+    model:calls?"jev-1.16.0":null,model_expires_at:new Date(Date.now()+(calls?3600000:-60000)).toISOString()
+  }));
+  await page.route(base+"models/verify",route=>{
+    calls++;
+    return fulfill(route,{model:"jev-1.16.0",status:"VERIFIED",paid_model_calls:0,expires_in_seconds:3600});
+  });
+  await page.reload();
+  const button=page.getByRole("button",{name:"Jev AI 연결 설정"});
+  await expect(button).toContainText("재확인");
+  await button.click();
+  const dialog=page.getByRole("dialog",{name:"Jev AI 연결"});
+  await expect(dialog).toContainText("확인 만료");
+  expect(calls).toBe(0);
+  await dialog.getByRole("button",{name:"모델 다시 확인"}).click();
+  await expect(dialog).toContainText("한국 시간");
+  expect(calls).toBe(1);
+  expect([...pageErrors,...violations]).toEqual([]);
+});
+
+test("high win frequency still warns when modeled losses outweigh gains",async({page},info)=>{
+  const {pageErrors,violations}=await setup(page,{allocation:true});
+  const bars=Array.from({length:521},(_,i)=>({
+    date:new Date(Date.parse(previousDate)-(520-i)*86400000).toISOString().slice(0,10),
+    close:"12000",volume:"10000",open:i%25===1?"13300":"11750",
+  }));
+  await page.route("**/api/stocks/145720/chart?*",route=>fulfill(route,{
+    ticker:"145720",market:"KOSPI",range:"3y",source:"MARKET_STORE_CONFIRMED_EOD",bars,session_breaks:[],to_date:previousDate
+  }));
+  await page.getByRole("button",{name:"10만",exact:true}).click();
+  await page.locator(".seed-portfolio summary").click();
+  await page.getByRole("group",{name:"종목당 손실 한도"}).getByRole("button",{name:"2%"}).click();
+  await page.locator(".profit-compare summary").click();
+  const pick=page.locator("button.profit-row");
+  await expect(pick).toContainText("79%");
+  await expect(pick).toContainText("-0.62%");
+  await expect(pick).toContainText("-1,036원");
+  await page.setViewportSize({width:390,height:844});
+  await page.locator(".profit-compare").screenshot({path:info.outputPath("risk.png")});
+  await pick.click();
+  const view=page.getByRole("region",{name:"주가 예측"});
+  await expect(view.locator(".profit-grid")).toContainText("수익 80 / 100회");
+  await expect(view.locator(".profit-warn")).toContainText("기대수익률이 0% 이하");
+  await expect(view.locator(".profit-grid")).toContainText("-0.62%");
   expect([...pageErrors,...violations]).toEqual([]);
 });

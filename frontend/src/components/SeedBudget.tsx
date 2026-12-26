@@ -4,7 +4,7 @@ import type { ExplorationRow } from "../services/api";
 import { purchase } from "../services/priceOutlook";
 import { won } from "./PriceOutlook";
 
-import {allocate, costRates, empty, readBudget, reserves, seedKey, seedPlan, splits, type Budget} from "../services/seedPlan";
+import {type Allocation, costRates, empty, readBudget, reserves, seedKey, seedPlan, splits, type Budget} from "../services/seedPlan";
 import type {ScannerCandidate} from "../services/api";
 
 export function useSeedBudget() {
@@ -90,14 +90,12 @@ function signed(value: number) {
   return (value > 0 ? "+" : "") + won(value);
 }
 
-export function SeedPortfolio({ rows, budget, held, date, onSelect }: {
-  rows: ScannerCandidate[]; budget: Budget; held: Set<string> | null; date: string | null;
+export function SeedPortfolio({ plan, budget, date, riskPct, setRiskPct, limit, onSelect }: {
+  plan: Allocation | null; budget: Budget; date: string | null; riskPct:number;
+  setRiskPct:(pct:number)=>void; limit?:number;
   onSelect: (candidate: ScannerCandidate) => void;
 }) {
-  const [riskPct, setRiskPct] = useState(0);
-  if (!held || !date) return <p className="seed-note">보유 목록과 시장 기준일이 확인되면 가상 배분을 표시해요.</p>;
-  const limit = riskPct ? Math.floor(Number(budget.amount) * riskPct / 100) : undefined;
-  const plan = allocate(rows, budget, held, date, limit);
+  if (!date) return <p className="seed-note">보유 목록과 시장 기준일이 확인되면 가상 배분을 표시해요.</p>;
   if (!plan) return null;
   return <details className="seed-extra seed-portfolio">
     <summary>가상 배분 {plan.positions.length} / {budget.slots}종목 · 투자 {won(plan.cost)} · 현금 {won(plan.cash)}{riskPct > 0 && " · 손실 한도 " + riskPct + "%"}</summary>

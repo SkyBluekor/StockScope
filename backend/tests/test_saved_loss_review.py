@@ -82,3 +82,41 @@ def test_missing_context_does_not_invent_zero_or_blame():
     assert d["entry_gap_pct"] is None
     assert d["relative_close_return_pp"] is None
     assert d["recommendation_verdict"]=="NOT_ESTABLISHED"
+
+
+def regime_case(*pairs, rates=None):
+    inputs = rates if rates is not None else {("KOSPI", day): 1 for day in D}
+    result = diagnose([r for r, _ in pairs], [c for _, c in pairs], D, index_rates=inputs)
+    assert result["production_change_allowed"] is False
+    return result["regime_review"]
+
+
+def test_strategy_by_signal_day_regime_and_unknown_rates():
+    report = regime_case(pair(1, 0, 2, -50), pair(2, 1, 2, 100), pair(3, 3, 5, -10),
+                         pair(4, 4, 6, 10), rates={("KOSPI", D[0]): -1, ("KOSPI", D[1]): 1, ("KOSPI", D[3]): 0})
+    assert {g["regime"]: g["net_won"] for g in report["groups"]} == {
+        "TREND_UP": 100, "TREND_DOWN": -50, "RANGE": -10, "UNKNOWN": 10}
+    assert report["delta_won"] is None and report["baseline_won"] == 50
+
+
+def test_repeated_failure_filter_uses_distinct_prior_signals_and_known_exits_only():
+    first = pair(1, 0, 2, -50)
+    second = pair(2, 1, 4, -100)
+    duplicate = pair(3, 0, 2, -30)
+    same_day = pair(4, 4, 5, 45)
+    skip_gain = pair(5, 5, 6, 80)
+    skip_loss = pair(6, 6, 8, -90)
+    expired = pair(7, 13, 15, 20)
+    report = regime_case(expired, skip_loss, second, duplicate, skip_gain, first, same_day)
+    assert [s["date"] for s in report["skipped"]] == [D[5].isoformat(), D[6].isoformat()]
+    assert report["skipped"][0]["causes"] == ["STOP"]
+    assert (report["avoided_won"], report["missed_won"], report["delta_won"]) == (90, 80, 10)
+    assert report["filtered_won"] == report["baseline_won"] + 10
+    assert not regime_case(first, duplicate, skip_gain)["skipped"]
+    assert not regime_case(first, second, skip_gain, rates={})["skipped"]
+    assert not regime_case(first, pair(8, 1, 3, -30, reason="STOP_GAP"), skip_gain)["skipped"]
+    assert not regime_case(first, second, skip_gain,
+                           rates={("KOSPI", D[d]): 1 if d < 5 else -1 for d in (0, 1, 5)})["skipped"]
+    open_signal = pair(9, 6, None, None, status="CENSORED")
+    pending = regime_case(first, second, open_signal)
+    assert pending["pending"] == 1 and pending["delta_won"] is None and pending["filtered_won"] is None

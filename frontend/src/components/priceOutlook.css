@@ -44,6 +44,9 @@
 .price-outlook {padding:14px;min-width:0; font-variant-numeric:tabular-nums;}
 .outlook-head {justify-content:space-between;margin-bottom:12px;font-size:15px;}
 .outlook-head > div {display:flex;gap:4px;flex-wrap:wrap;}
+.market-review .outlook-head {margin:10px 0;}
+.market-review .outlook-head button {cursor:pointer;font-size:13px;border:1px solid var(--border-default);background:var(--surface);color:var(--text-primary);border-radius:7px;min-height:34px;padding:4px 9px;}
+.market-review .outlook-head button[aria-pressed=true] {background:var(--accent-primary-soft);color:var(--accent-primary);border-color:var(--accent-primary);}
 .seed-risk {font-size:13px;margin:12px 0 0;}
 .seed-risk button[aria-pressed=true],.price-outlook button[aria-pressed=true] {color:var(--accent-primary);background:var(--accent-primary-soft);border-color:var(--accent-primary);}
 .outlook-numbers {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;background:var(--bg-surface-soft);padding:14px;border-radius:10px;margin:8px 0;}
@@ -121,7 +124,7 @@
 .profit-compare small,.profit-check small,.profit-summary span,.profit-unavailable,.price-outlook .profit-saved {
   display:block;font-size:12px;color:var(--text-secondary);font-weight:500;line-height:1.6;
 }
-.profit-unavailable {grid-column:2/-1;}
+.profit-unavailable {grid-column:2/4;}
 .profit-compare .profit-more {margin:4px 0 12px;}
 .profit-summary {container-type:inline-size;margin:12px 0 6px;}
 .profit-grid {display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:12px;align-items:start;margin:8px 0 10px;}
@@ -132,7 +135,7 @@
 .price-outlook .profit-warn {font-weight:650;color:var(--text-primary);border-left:3px solid var(--warning,#b78318);padding-left:8px;}
 .profit-check {display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;padding:10px;margin-bottom:6px;background:var(--bg-surface-soft);border-radius:9px;font-size:14px;}
 @container (max-width:520px) {
-  .profit-compare .profit-row {font-size:13px;padding:9px 1px;gap:3px;grid-template-columns:1.2fr 1fr 1fr 1fr;}
+  .profit-compare .profit-row {font-size:13px;padding:9px 1px;gap:3px;grid-template-columns:1.45fr .88fr 1.18fr 1.15fr;}
   .profit-compare .profit-columns {font-size:11px;}
   .profit-row small {font-size:11px;}
   .profit-grid {grid-template-columns:1fr 1fr;gap:4px 9px;}

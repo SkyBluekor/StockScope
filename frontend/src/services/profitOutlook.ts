@@ -1,8 +1,9 @@
 import type { StockChartBar, StockChartResponse } from "./api";
-import { horizons, type Horizon, type PriceBasis } from "./priceOutlook.ts";
+import { horizons, priceBreak, type Horizon, type PriceBasis } from "./priceOutlook.ts";
 
 export const minimumBlocks = 20;
 const trendDays = 20;
+export const requiredProfitBars = (days:Horizon) => trendDays + minimumBlocks*days + 1;
 const warmup = 12;
 const priorWeight = 8;
 
@@ -11,6 +12,7 @@ export type ProfitEstimate = {
   probability: number;
   baseline: number;
   fee: number;
+  expected?: number;
 };
 
 type Observation = { rising: boolean; net: number };
@@ -57,12 +59,26 @@ export function evaluateProfit(sample: Observation[], rising: boolean, fee: numb
     && all.wins>0 && all.wins<all.count
     && trendScore !== null && baseScore !== null && trendScore < baseScore
     && averageLoss(recent,"trend") < averageLoss(recent,"base");
+  // Keep zero-return trades in the nonwinning group, just as in the event
+  // probability. Use the same partial pooling for the size of each outcome.
+  const meanFor = (win:boolean) => {
+    const side = sample.filter(x => (x.net>0)===win);
+    if (!side.length) return null;
+    const pooled = side.reduce((total,x)=>total+x.net,0)/side.length;
+    if (!useTrend) return pooled;
+    const same = side.filter(x=>x.rising===rising);
+    const weight = priorWeight * (win ? base : 1-base);
+    return (same.reduce((total,x)=>total+x.net,0)+weight*pooled)/(same.length+weight);
+  };
+  const avgWin=meanFor(true), avgOther=meanFor(false);
+  const probability=useTrend ? trend : base;
+  const expected=avgWin===null || avgOther===null ? null : probability*avgWin+(1-probability)*avgOther;
   const estimate:ProfitEstimate|null = all.count < minimumBlocks ? null : {
-    method:useTrend ? "trend" : "frequency", probability:useTrend ? trend : base,
+    method:useTrend ? "trend" : "frequency", probability, ...(expected===null ? {} : {expected}),
     baseline:base, fee,
   };
   return {
-    estimate, count:all.count, wins:all.wins, matched, trials:losses.length,
+    estimate, avgWin, avgOther, count:all.count, wins:all.wins, matched, trials:losses.length,
     mean:all.count ? sum/all.count : null, worst:all.count ? worst : null,
     averageLoss:lossCount ? loss/lossCount : null, lossCount, baseScore, trendScore,
   };
@@ -73,17 +89,11 @@ function tradable(bar:StockChartBar) {
   return values.every(v=>Number.isFinite(v) && v>0);
 }
 
-function discontinuity(previous:StockChartBar, current:StockChartBar) {
-  // Avoid treating obvious unadjusted price jumps as normal observations.
-  const close=Number(previous.close);
-  return [Number(current.open),Number(current.close)].some(value=>Math.abs(value/close-1)>.35);
-}
-
 // Costs are percentage points of the entry price, with no look-ahead to
 // the next open when predicting. This is a fixed holding period, no stops.
 export function realizedNet(rows:StockChartBar[], fee:number) {
   if (rows.length<2 || !Number.isFinite(fee) || fee<0 || fee>5
-      || rows.some((r,i)=>!tradable(r) || (i>0 && discontinuity(rows[i-1],r)))) return null;
+      || rows.some((r,i)=>!tradable(r) || (i>0 && priceBreak(Number(rows[i-1].close),r)))) return null;
   const entry=Number(rows[1].open), exit=Number(rows[rows.length-1].close);
   // Compute the difference before division so a fee-only break-even isn't a win.
   const net=((exit-entry)*10000-entry*Math.round(fee*100))/(entry*100);
@@ -107,7 +117,7 @@ export function profitOutlook(chart:StockChartResponse, basis:PriceBasis, days:H
     if (!Number.isFinite(time) || new Date(time).toISOString().slice(0,10)!==bar.date
         || (prev && bar.date<=prev.date)) return null;
     const reset=!prev || gaps.has(bar.date) || time-Date.parse(prev.date)>10*86400000
-      || discontinuity(prev,bar);
+      || priceBreak(Number(prev.close),bar);
     continuous.push(!tradable(bar) ? 0 : reset ? 1 : continuous[i-1]+1);
   }
   if (continuous[last] <= trendDays) return null;

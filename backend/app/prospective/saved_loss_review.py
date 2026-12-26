@@ -19,6 +19,7 @@ from app.simulation.research_walk_forward import _calendar
 from app.prospective.saved_capture_portfolio import MAX_CAPTURES, MAX_CANDIDATES
 from app.jev.prospective_incremental_s22 import IncrementalObservationError, _market_days, _market_row, _close
 from app.jev.decision_reviewer_offline import DecisionReviewContractError
+from app.strategy.context import regime_from_index
 
 VERSION="STOCKSCOPE_SAVED_LOSS_REVIEW_V1"
 
@@ -91,7 +92,61 @@ def loss_context(row, signal, exit_day, index_closes=None, close_reader=None):
     }
 
 
-def diagnose(rows,captures,sessions,*,index_closes=None,close_reader=None):
+
+def _regime_review(signals, index, rates):
+    """Reapply the scanner's index rule on the signal date only.
+
+    Compare independent closed trades with a shadow skip rule. Unknown and
+    open outcomes never create a trigger. No policy or stored signal is edited.
+    """
+    groups = defaultdict(list)
+    prior = defaultdict(list)
+    skipped = []
+    # Process in signal order. Only exits strictly before a new signal may
+    # trigger the filter, even if that signal was published a day later.
+    for s in sorted(signals, key=lambda item: (item["signal"], item["id"])):
+        r = s["row"]
+        day = s["signal"]
+        rate = rates.get((r["market"], day))
+        regime = regime_from_index(float(rate) if rate is not None else None).value
+        key = (r["market"], str(r.get("strategy") or "UNKNOWN"), regime)
+        if s["pnl"] is not None:
+            groups[key].append(s)
+        if "UNKNOWN" in key:
+            continue
+        patterns = defaultdict(set)
+        for previous in prior[key]:
+            if 0 < index[day] - index[previous["exit"]] <= 10:
+                patterns[_classify(previous["row"])].add(previous["signal"])
+        causes = sorted(k for k, days in patterns.items() if len(days) >= 2)
+        if causes:
+            skipped.append({"date": day.isoformat(), "market": key[0], "strategy": key[1],
+                            "regime": regime, "ticker": r["ticker"], "causes": causes,
+                            "net_won": float(s["pnl"]) if s["pnl"] is not None else None})
+        elif s["pnl"] is not None and s["pnl"] < 0:
+            prior[key].append(s)
+
+    rows = []
+    for (market, strategy, regime), samples in sorted(groups.items()):
+        net = sum(s["pnl"] for s in samples)
+        rows.append({"market": market, "strategy": strategy, "regime": regime,
+                     "closed": len(samples), "days": len({s["signal"] for s in samples}),
+                     "wins": sum(s["pnl"] > 0 for s in samples), "net_won": float(net),
+                     "mean_won": float(net / len(samples))})
+    baseline = sum((s["pnl"] for s in signals if s["pnl"] is not None), Decimal(0))
+    unknown = sum(item["net_won"] is None for item in skipped)
+    amounts = [Decimal(str(item["net_won"])) for item in skipped if item["net_won"] is not None]
+    avoided = -sum(value for value in amounts if value < 0)
+    missed = sum(value for value in amounts if value > 0)
+    available = bool(skipped) and not unknown
+    return {"groups": rows, "skipped": skipped, "pending": unknown,
+            "avoided_won": float(avoided), "missed_won": float(missed),
+            "baseline_won": float(baseline) if rows else None,
+            "filtered_won": float(baseline + avoided - missed) if available else None,
+            "delta_won": float(avoided - missed) if available else None}
+
+
+def diagnose(rows,captures,sessions,*,index_closes=None,close_reader=None,index_rates=None):
     """Classify eligible closed outcomes; simulate independent-signal cooldowns."""
     index={d:i for i,d in enumerate(sessions)}
     if not sessions or sessions!=sorted(set(sessions)):
@@ -210,6 +265,7 @@ def diagnose(rows,captures,sessions,*,index_closes=None,close_reader=None):
             "types":dict(Counter(_classify(r) for r,p in bad))})
     return _out(losses=sorted(losses,key=lambda r:(r["net_pnl_won"],r["signal_date"],r["capture_id"],r["sample_index"])),
                 strategies=strategies,comparisons=comparisons,
+                regime_review=_regime_review(signals,index,index_rates or {}),
                 coverage={"capture_count":len(captures),"candidate_count":len(rows),"closed_eligible_count":closed_count,
                           "loss_count":len(losses),"excluded_count":sum(excluded.values()),"excluded":dict(excluded)})
 
@@ -262,16 +318,22 @@ def review_saved_losses(simulation_db:Path,market_db:Path,*,purchase_budget_won=
             # Use already confirmed local closes; no external collection.
             # Missing comparison inputs remain unavailable, never zero.
             index_closes={}
+            index_rates={}
             for code in ("KOSPI","KOSDAQ"):
                 try:
                     for day,raw in _market_days(market,code,cal["days"][0]-timedelta(days=1),cal["days"][-1]):
-                        index_closes[(code,day)]=_number(json.loads(raw)["close"])
+                        bar=json.loads(raw)
+                        if not isinstance(bar,dict):
+                            continue
+                        index_closes[(code,day)]=_number(bar.get("close"))
+                        index_rates[(code,day)]=_number(bar.get("change_rate"))
                 except (IncrementalObservationError,ValueError,TypeError,KeyError):
                     continue
             @lru_cache(maxsize=4096)
             def read_close(m,t,d):
                 return _close(_market_row(market,m,t,d),d,t)
-            result=diagnose(rows,captures,cal["days"],index_closes=index_closes,close_reader=read_close)
+            result=diagnose(rows,captures,cal["days"],index_closes=index_closes,close_reader=read_close,
+                            index_rates=index_rates)
             if versions!=[conn.execute("PRAGMA data_version").fetchone()[0] for conn in (sim,market)]:
                 return _out("SOURCE_CHANGED")
             if result["status"]!="READY":return result

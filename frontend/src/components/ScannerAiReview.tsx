@@ -749,7 +749,7 @@ export default function ScannerAiReview(props: Props) {
     && Boolean(currentChoice.approval_token && currentChoice.preview);
   const manualStatus = choiceSaved ? choiceStatus : !captureId ? "분석을 저장한 뒤 검토할 수 있어요."
     : !manual ? "연결 설정 필요" : missingPeriod ? "검토 기간 미지정"
-    : !setup?.model ? "모델 확인 필요" : choiceStatus;
+    : !setup?.model ? (setup?.model_expires_at ? "모델 확인 만료" : "모델 확인 필요") : choiceStatus;
   const choiceLabel: Record<string, string> = {
     CHECK_MISSING_EVIDENCE: "추가 자료를 먼저 확인",
     CHECK_CONFLICTING_SIGNALS: "상충하는 근거를 먼저 확인",

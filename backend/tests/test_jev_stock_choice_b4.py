@@ -418,3 +418,20 @@ def test_local_setup_to_approved_choice_with_alias_only_and_key_rotation(tmp_pat
     assert client.post(api+"/setup",json=enable).status_code == 409
     assert not client.get(api+"/setup").json()["enabled"]
     assert len(list(tmp_path.glob("*.pre-jev-*.sqlite3")))==1
+
+
+def test_expired_model_keeps_only_a_deadline_until_explicit_reverification():
+    from datetime import datetime, timedelta, timezone
+    registry = LocalModelRegistry()
+    assert registry.verification() == (None, None)
+    registry.confirm_from_provider([{"name": DEFAULT_MODEL}])
+    name, deadline = registry.verification()
+    assert name == DEFAULT_MODEL and datetime.fromisoformat(deadline) > datetime.now(timezone.utc)
+    registry._verified_at -= timedelta(hours=2)
+    name, deadline = registry.verification()
+    assert registry.active() is None and name is None
+    assert datetime.fromisoformat(deadline) < datetime.now(timezone.utc)
+    registry.confirm_from_provider([{"name": DEFAULT_MODEL}])
+    assert registry.active() == DEFAULT_MODEL
+    registry.invalidate()
+    assert registry.verification() == (None, None)

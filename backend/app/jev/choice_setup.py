@@ -59,9 +59,11 @@ def setup_status(path: Path) -> dict[str, object]:
     override = _override()
     configured = bool(load_typesafe_jev_api_key())
     on = override if override is not None else opted_in
-    model = MODEL_REGISTRY.active() if configured and on and storage == "READY" else None
+    model, deadline = (MODEL_REGISTRY.verification() if configured and on and storage == "READY"
+                       else (None, None))
     return {"key_configured": configured, "storage": storage, "enabled": on,
-            "managed": override is not None, "model": model, "paid_model_calls": 0}
+            "managed": override is not None, "model": model, "model_expires_at": deadline,
+            "paid_model_calls": 0}
 
 
 def _backup(path: Path) -> None:

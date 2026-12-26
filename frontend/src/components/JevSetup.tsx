@@ -31,14 +31,18 @@ export function JevSetupProvider({children}:{children:ReactNode}) {
   useEffect(()=>{void refresh(); return ()=>{generation.current++;};},[]);
   useEffect(()=>{
     if (!state?.model) return;
+    const deadline = Date.parse(state.model_expires_at ?? "");
+    const alarm = Number.isFinite(deadline) ? window.setTimeout(()=>void refresh(),
+      Math.max(1000,deadline-Date.now()+100)) : undefined;
     const timer = window.setInterval(()=>void refresh(),60000);
-    return ()=>window.clearInterval(timer);
-  },[state?.model]);
+    return ()=>{window.clearInterval(timer);window.clearTimeout(alarm);};
+  },[state?.model, state?.model_expires_at]);
 
   function open() {
     if (!busy) { setError(""); void refresh(); }
     dialog.current?.showModal();
   }
+  const expired = !!state?.model_expires_at && !state.model;
   const localReady = state?.storage === "READY" && state.enabled;
   async function connect(enable:boolean) {
     if (busy || !state) return;
@@ -72,7 +76,7 @@ export function JevSetupProvider({children}:{children:ReactNode}) {
       <dl>
         <div><dt>API 키</dt><dd>{!state ? "확인 실패" : state.key_configured ? "설정됨" : "없음"}</dd></div>
         <div><dt>의견 저장소</dt><dd>{!state ? "확인 실패" : needsStorage ? "초기 설정 필요" : state.storage==="READY" ? "준비됨" : "확인 필요"}</dd></div>
-        <div><dt>TypeSafe 모델</dt><dd>{state?.model ?? "연결 전"}</dd></div>
+        <div><dt>TypeSafe 모델</dt><dd>{state?.model ?? (expired ? "확인 만료" : "연결 전")}</dd></div>
       </dl>
       {error && <p role="alert">{error}</p>}
       {!state ? <p>백엔드를 업데이트한 뒤 다시 실행하세요.</p>
@@ -80,7 +84,8 @@ export function JevSetupProvider({children}:{children:ReactNode}) {
         : state.managed && !state.enabled ? <p>서버 설정 STOCKSCOPE_JEV_B4_LOCAL_AUTHORED가 꺼져 있어요. 설정을 제거하거나 1로 변경하세요.</p>
         : storageMissing ? <p>추천 저장소가 없어요. 종목 찾기를 실행해 저장된 후보를 먼저 만드세요.</p>
         : blocked ? <p>저장소 버전과 파일 접근 권한을 확인하세요.</p>
-        : state.model ? <p role="status">연결 확인 완료. 종목 찾기에서 검토 기간을 정하고 후보의 ‘AI 검토’를 열어 주세요.</p>
+        : expired ? <p role="status">모델 확인 후 1시간이 지났어요. 키는 설정돼 있어요. 모델만 다시 확인하면 됩니다.</p>
+        : state.model ? <p role="status">연결 확인 완료. {state.model_expires_at && <>모델 확인은 {new Date(state.model_expires_at).toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul",hour:"2-digit",minute:"2-digit"})} (한국 시간)까지 유효해요. </>}종목 찾기에서 검토 기간을 정하고 후보의 ‘AI 검토’를 열어 주세요.</p>
         : <p>{needsStorage && "먼저 로컬 DB를 백업하고 의견 저장소를 준비해요. "}키로 모델 목록만 확인해요. 유료 검토는 전송 내용을 보고 한 건씩 승인해요.</p>}
       <footer>
         {state?.enabled && !state.managed && state.storage==="READY" &&
@@ -100,6 +105,6 @@ export function JevSetupButton({fallback}:{fallback:ReactNode}) {
   return <button type="button" className={"jev-mode-toggle jev-connect"+(state.model ? " on":"")}
     aria-haspopup="dialog" aria-label="Jev AI 연결 설정" onClick={open}>
     <TabIcon name="ai"/><span>Jev AI</span>
-    <b className="jev-mode-state">{state.model ? "연결됨" : state.key_configured ? "연결" : "설정"}</b>
+    <b className="jev-mode-state">{state.model ? "연결됨" : state.model_expires_at ? "재확인" : state.key_configured ? "연결" : "설정"}</b>
   </button>;
 }
