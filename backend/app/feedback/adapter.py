@@ -155,6 +155,16 @@ class FeedbackEvidenceAdapter:
             return self._execution(normalized)
         if normalized.source_type == "BACKTEST":
             return self._backtest(normalized)
+        if normalized.source_type == "PROSPECTIVE":
+            from .prospective_reference import read_prospective_reference, ProspectiveReferenceError
+            try:
+                with self._read_only(self.simulation_db) as conn:
+                    return read_prospective_reference(conn, normalized)
+            except ProspectiveReferenceError as exc:
+                raise FeedbackAdapterError(exc.code, exc.message) from exc
+            except sqlite3.Error as exc:
+                raise FeedbackAdapterError("FEEDBACK_PROSPECTIVE_EVIDENCE_INVALID",
+                                           "전향 평가 저장 근거를 읽을 수 없습니다.") from exc
         raise FeedbackAdapterError(
             "FEEDBACK_SOURCE_TYPE_UNSUPPORTED",
             f"지원하지 않는 평가 원본입니다: {normalized.source_type}",

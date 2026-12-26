@@ -219,3 +219,31 @@ export function beginnerCandidatePresentation(candidate: ScannerCandidate): Begi
     nextActionContext: price.label,
   };
 }
+
+
+/** Compact display label, not a new decision, score or approval. */
+function candidateCaution(candidate: ScannerCandidate): string | null {
+  const view = beginnerCandidatePresentation(candidate);
+  if (candidate.risk?.warning || candidate.priority?.tier === "RISK_HOLD"
+      || candidate.entry_risk_guide?.action.status === "RISK_BLOCKED") return "위험 확인";
+  if (candidate.action === "NO_TRADE" || candidate.priority?.tier === "LOW_PRIORITY") return "우선 검토 제외";
+  if (!Number.isFinite(candidate.conditions?.total) || candidate.conditions.total <= 0
+      || !Number.isFinite(candidate.conditions?.passed) || candidate.conditions.passed < 0
+      || candidate.conditions.passed > candidate.conditions.total
+      || !Number.isFinite(view.missingCount) || view.missingCount < 0) return "조건 자료 부족";
+  if (view.missingCount > 0) return "조건 " + view.missingCount + "개 대기";
+  if (view.asOfPrice.state === "OUT_OF_RANGE") return "가격 범위 밖";
+  if (view.asOfPrice.state === "UNKNOWN") return "가격 확인 필요";
+  return null;
+}
+
+export function compactCandidateStatus(candidate: ScannerCandidate): string {
+  return candidateCaution(candidate) ?? "당시 조건 충족";
+}
+
+// Display filter only. Never promote a WAIT row or a risk warning.
+export function isEntryCandidate(row: ScannerCandidate): boolean {
+  return row.action === "ENTRY_CANDIDATE" && row.candidate_state === "READY"
+    && row.entry_risk_guide?.action?.status === "ENTRY_CANDIDATE"
+    && row.risk?.warning === false && candidateCaution(row) === null;
+}

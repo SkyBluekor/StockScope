@@ -114,10 +114,6 @@ class EventEvidenceProductQuery:
             "contract_version": EVENT_EVIDENCE_PRODUCT_CONTRACT_VERSION,
             "code": code,
             "market": market,
-            "recent_news": {
-                "mode": "DISPLAY_ONLY",
-                "decision_input": False,
-            },
             "event_evidence": {
                 "status": "NO_VALIDATED_EVIDENCE",
                 "reference_count": 0,
@@ -308,7 +304,7 @@ class EventEvidenceProductQuery:
                 integrity_blocked = True
                 continue
 
-            if not source_kinds or "TEST_SYNTHETIC" in source_kinds:
+            if not source_kinds or "TEST_SYNTHETIC" in source_kinds or "NAVER_NEWS" in source_kinds:
                 continue
             sample_identity = str(row["canonical_event_id"] or row["event_id"])
             if sample_identity in seen_samples:

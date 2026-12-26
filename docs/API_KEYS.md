@@ -107,3 +107,8 @@ Trial V1은 **OpenAI Responses API + `gpt-5.6-terra` + JEV Prompt V1**으로 fre
 - Responses API 요청은 `store=false`로 고정합니다.
 - 외부 전송 payload는 derived quant-only이며 News/Event/Macro/Holdings/account/user/future outcome/raw source content를 포함하지 않습니다.
 - provider adapter가 비활성인 동안 JEV_API_KEY가 없어도 기존 StockScope baseline은 정상 동작해야 합니다.
+
+
+## 폐기된 뉴스 연동 (2026-12-16)
+
+네이버 뉴스 검색 API 연동을 제거했습니다. 더 이상 뉴스용 인증키가 필요하지 않으며 기존 로컬 환경 파일의 NAVER_NEWS_* 변수도 앱에서 읽지 않습니다. 다른 데이터 제공처의 설정은 그대로 유지합니다. 기존 로컬 환경 파일은 자동 수정하지 않습니다.

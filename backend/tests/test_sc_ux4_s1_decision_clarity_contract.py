@@ -19,7 +19,8 @@ def test_sc_ux4_asof_decision_facts_and_no_fabricated_missing_conditions() -> No
     assert "{condition.current}" in summary
     assert "{condition.required}" in summary
     assert 'view.missingConditions.length < view.missingCount' in summary
-    assert "{view.nextActionLabel}" in scanner
+    assert "{compactCandidateStatus(candidate)}" in scanner
+    assert "view.missingConditions[0].label" in summary
     assert 'className="scanner-compare-judgement"' in scanner
     assert 'className="scanner-ux4-missing"' in summary
 

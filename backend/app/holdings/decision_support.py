@@ -13,6 +13,7 @@ from app.horizon import HorizonPolicyError, require_horizon_activatable
 from app.horizon_context import get_analysis_horizon
 
 from .catalog import HoldingsCatalog
+from .holding_peak_reference import read_peak_references
 from .chart import HoldingsChartError, HoldingsChartService
 from .management import (
     HoldingManagementService,
@@ -805,6 +806,22 @@ class HoldingDecisionSupportService:
             != _decimal_text(decision["valuation_price"])
         ):
             reasons.append("VALUATION_PRICE_CHANGED")
+
+        # Market data's current-use contract can be revoked without changing
+        # the displayed close/date or the stored Analysis Revision ID.
+        # In that case an older approval must not remain actionable.
+        saved_evidence = decision.get("evidence") or {}
+        current_evidence = current.get("evidence") or {}
+        if (
+            saved_evidence.get("proposal_ready") is not
+            current_evidence.get("proposal_ready")
+        ):
+            reasons.append("PROPOSAL_READINESS_CHANGED")
+        if (
+            saved_evidence.get("new_plan_horizon_activatable") is not
+            current_evidence.get("new_plan_horizon_activatable")
+        ):
+            reasons.append("HORIZON_APPLICABILITY_CHANGED")
         return reasons
 
     def get_decision(self, decision_id: str) -> dict[str, Any]:
@@ -905,6 +922,165 @@ class HoldingDecisionSupportService:
             "ticker": stock.ticker,
             "positions": results,
         }
+
+    def history_for_stock(self, stock_id: str, *, limit: int = 100) -> dict[str, Any]:
+        """Historical evidence only; never evaluate a new decision or infer a fill."""
+        if not self.catalog.db_path.is_file():
+            raise HoldingsDecisionSupportError(
+                "HOLD_STOCK_NOT_FOUND", "저장된 보유 원장이 없습니다."
+            )
+        if type(limit) is not int or not 1 <= limit <= 200:
+            raise HoldingsDecisionSupportError("HOLD_HISTORY_LIMIT_INVALID", "조회 범위 오류")
+
+        def timestamp(value: Any) -> datetime | None:
+            try:
+                result = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+                return result.astimezone(timezone.utc) if result.tzinfo is not None else None
+            except (ValueError, TypeError, OverflowError):
+                return None
+
+        def snapshot(row: sqlite3.Row) -> dict[str, Any]:
+            result = self._decision_from_row(row)
+            # Historical status, never recalculate today's staleness for a past record.
+            return {
+                key: result[key] for key in (
+                    "decision_id", "position_id", "created_at", "status", "primary_action",
+                    "source_active_plan_id", "source_active_plan_version",
+                    "source_analysis_revision_id", "source_position_quantity",
+                    "source_position_average_price", "source_position_status",
+                    "valuation_market_date", "valuation_price", "decision_policy_version",
+                    "input_fingerprint", "alternatives", "limitations"
+                )
+            }
+
+        conn = sqlite3.connect(self.catalog.db_path.resolve().as_uri() + "?mode=ro", uri=True)
+        conn.row_factory = sqlite3.Row
+        try:
+            conn.execute("PRAGMA query_only=ON")
+            conn.execute("BEGIN")
+            stock = conn.execute(
+                "SELECT id,market,ticker FROM monitored_stock WHERE id=?", (stock_id,)
+            ).fetchone()
+            if stock is None:
+                raise HoldingsDecisionSupportError("HOLD_STOCK_NOT_FOUND", "등록된 종목을 찾을 수 없습니다.")
+            self.require_ready(conn)
+            # Include closed positions; exclude virtual-account records from real trade review.
+            scope = " JOIN holding_position p ON p.id=r.position_id JOIN position_account a ON a.id=p.position_account_id WHERE p.monitored_stock_id=? AND a.account_kind IN ('BROKER','MANUAL') AND COALESCE(a.broker_environment,'REAL')!='VIRTUAL' "
+            decisions = conn.execute(
+                "SELECT r.*, a.display_name AS review_account FROM holding_decision_record r"
+                + scope + "ORDER BY julianday(r.created_at) DESC,r.id DESC LIMIT ?",
+                (stock_id, limit + 1),
+            ).fetchall()
+            events = conn.execute(
+                "SELECT r.*, a.display_name AS review_account FROM holding_position_event r"
+                + scope + "AND r.event_type IN ('BUY','SELL') "
+                + "ORDER BY julianday(r.effective_at) DESC,r.id DESC LIMIT ?",
+                (stock_id, limit + 1),
+            ).fetchall()
+
+            def prior(
+                position_id: str, before: datetime | None, *, current_id: str | None = None,
+            ) -> tuple[str, dict[str, Any] | None]:
+                if before is None:
+                    return "TIME_UNVERIFIED", None
+                # Equal timestamps cannot prove chronological order. For decision-to-
+                # decision comparisons exclude the current record itself from this check.
+                if conn.execute(
+                    "SELECT 1 FROM holding_decision_record WHERE position_id=? "
+                    "AND julianday(created_at)=julianday(?) AND (? IS NULL OR id!=?) LIMIT 1",
+                    (position_id, before.isoformat(), current_id, current_id),
+                ).fetchone():
+                    return "AMBIGUOUS_DECISION_TIME", None
+                rows = conn.execute(
+                    "SELECT * FROM holding_decision_record WHERE position_id=? "
+                    "AND julianday(created_at)<julianday(?) "
+                    "ORDER BY julianday(created_at) DESC,id DESC LIMIT 2",
+                    (position_id, before.isoformat()),
+                ).fetchall()
+                if not rows:
+                    return "NO_PRIOR_DECISION", None
+                first_time = timestamp(rows[0]["created_at"])
+                if first_time is None or first_time >= before:
+                    return "TIME_UNVERIFIED", None
+                if len(rows) > 1 and timestamp(rows[1]["created_at"]) == first_time:
+                    return "AMBIGUOUS_DECISION_TIME", None
+                return "PRIOR_RECORD_ONLY", snapshot(rows[0])
+
+            history = []
+            for row in decisions[:limit]:
+                current = snapshot(row)
+                state, previous = prior(
+                    current["position_id"], timestamp(current["created_at"]),
+                    current_id=current["decision_id"],
+                )
+                changed = []
+                if previous:
+                    for field in (
+                        "status", "primary_action", "source_active_plan_id",
+                        "source_active_plan_version", "source_analysis_revision_id",
+                        "valuation_market_date", "valuation_price", "source_position_quantity",
+                        "source_position_average_price", "decision_policy_version",
+                    ):
+                        if previous[field] != current[field]:
+                            changed.append(field)
+                history.append({
+                    "decision": current, "account_name": row["review_account"],
+                    "previous_record": previous, "comparison_status": state,
+                    "changed_fields": changed,
+                })
+
+            trades = []
+            for row in events[:limit]:
+                state, previous = prior(str(row["position_id"]), timestamp(row["effective_at"]))
+                quantity = _decimal(row["quantity_delta"])
+                price = _decimal(row["unit_price"])
+                avg = _decimal(row["before_average_price"])
+                before_quantity = _decimal(row["before_quantity"])
+                after_quantity = _decimal(row["after_quantity"])
+                if previous and (
+                    previous["source_position_status"] != "OPEN"
+                    or before_quantity is None or avg is None
+                    or _decimal(previous["source_position_quantity"]) != before_quantity
+                    or _decimal(previous["source_position_average_price"]) != avg
+                    or (row["analysis_revision_id"] is not None
+                        and row["analysis_revision_id"] != previous["source_analysis_revision_id"])
+                ):
+                    state = "PRIOR_STATE_MISMATCH"
+                # Explicit recorded SELL only; gross, not fee-adjusted or broker-verified.
+                gross = None
+                if (row["event_type"] == "SELL" and quantity is not None and quantity < 0
+                    and price is not None and price > 0 and avg is not None and avg > 0
+                    and before_quantity is not None and after_quantity is not None
+                    and before_quantity > 0 and after_quantity >= 0
+                    and before_quantity + quantity == after_quantity):
+                    gross = -quantity * (price - avg)
+                trades.append({
+                    "event_id": str(row["id"]), "position_id": str(row["position_id"]),
+                    "account_name": row["review_account"], "event_type": row["event_type"],
+                    "effective_at": row["effective_at"], "created_at": row["created_at"],
+                    "quantity_delta": row["quantity_delta"], "unit_price": row["unit_price"],
+                    "before_average_price": row["before_average_price"],
+                    "before_quantity": row["before_quantity"], "after_quantity": row["after_quantity"],
+                    "analysis_revision_id": row["analysis_revision_id"],
+                    "gross_realized_pnl": _decimal_text(gross),
+                    "prior_decision": previous, "link_status": state,
+                    "direct_decision_link_verified": False,
+                })
+            return {
+                "contract": "HOLDING_DECISION_TRADE_HISTORY_V1",
+                "stock_id": stock_id, "market": stock["market"], "ticker": stock["ticker"],
+                "decisions": history, "trades": trades,
+                "peak_references": read_peak_references(conn, self.chart.market_store_db, stock_id, stock["market"], stock["ticker"]),
+                "decisions_truncated": len(decisions) > limit,
+                "trades_truncated": len(events) > limit,
+                "read_only": True, "broker_execution_verified": False,
+            }
+        except (sqlite3.Error, ValueError, TypeError, KeyError) as exc:
+            raise HoldingsDecisionSupportError(
+                "HOLD_HISTORY_READ_FAILED", "보유 판단·매매 원본 기록을 검증할 수 없습니다."
+            ) from exc
+        finally:
+            conn.close()
 
     @staticmethod
     def _find_action(
@@ -1007,6 +1183,26 @@ class HoldingDecisionSupportService:
                 "HOLD_DECISION_PLAN_UNAVAILABLE",
                 "계획에 적용할 최신 Analysis Revision이 없습니다.",
             )
+
+        # Require an approved, current-use proposal on the server as well as
+        # the frontend. Existing protection data alone is never permission to
+        # promote a new Analysis Revision into an active management plan.
+        evidence = decision.get("evidence") or {}
+        if evidence.get("proposal_conflict") == "STOP_LOOSENING_BLOCKED":
+            raise HoldingsManagementError(
+                "HOLD_PLAN_STOP_LOOSENING_BLOCKED",
+                "새 분석의 손절 기준이 현재 적용 계획보다 낮아 기존 보유 위험 기준을 느슨하게 만들 수 없습니다.",
+            )
+        if (
+            evidence.get("proposal_ready") is not True
+            or evidence.get("new_plan_horizon_activatable") is not True
+            or evidence.get("proposal_conflict")
+        ):
+            raise HoldingsDecisionSupportError(
+                "HOLD_DECISION_PLAN_NOT_READY",
+                "현재 사용 가능한 최신 분석 제안이 아닙니다. 입력 근거와 Horizon 정책을 확인한 뒤 판단을 다시 생성하세요.",
+            )
+
         action = (
             selected_action.strip().upper()
             if selected_action

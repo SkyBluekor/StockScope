@@ -1,0 +1,145 @@
+.scanner-workspace .scanner-control-card > .seed-controls,
+.scanner-workspace .scanner-control-card > .scanner-horizon-control {
+  grid-column: 1 / -1;
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px 14px;
+  min-width:0;
+}
+.seed-controls label,.outlook-head,.seed-plan {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:6px;
+  color:var(--text-strong);
+  font-size:13px;
+  font-weight:600;
+}
+.seed-controls :is(input,select),.seed-controls button,.price-outlook button,.seed-extra button {
+  background:var(--surface);
+  color:var(--text-primary);
+  border:1px solid var(--border-default);
+  border-radius:7px;
+  padding:6px 10px;
+  min-height:34px;
+  font:inherit;
+  font-size:13px;
+  cursor:pointer;
+}
+.seed-controls input {width:150px; max-width:100%; cursor:text; text-align:right; background:var(--bg-input);}
+.seed-controls input[aria-invalid=true] {border-color:var(--danger)}
+.seed-controls small,.seed-note,.seed-extra p,.seed-extra small,.price-outlook small,.price-outlook p,.seed-plan span {
+  color:var(--text-secondary); font-size:12px; line-height:1.6; font-weight:400;
+}
+.seed-controls small[role=alert] {color:var(--danger)}
+.seed-controls b,.seed-plan strong,.app-shell .scanner-compare-stock .seed-quantity {color:var(--accent-primary);font-weight:700;}
+.app-shell .scanner-compare-stock .seed-quantity {display:block;white-space:normal;overflow-wrap:anywhere;}
+.seed-plan {justify-content:space-between;background:var(--accent-primary-soft);padding:9px 12px;border-radius:8px;}
+.seed-extra,.stock-outlook {padding:11px 14px; margin:8px 0; background:var(--surface);border:1px solid var(--border-subtle);border-radius:10px;min-width:0;}
+.seed-extra summary,.stock-outlook summary,.price-outlook summary {font-size:13px; font-weight:650; color:var(--accent-primary); cursor:pointer;}
+.seed-extra button.seed-stock {display:grid; align-items:center; gap:8px; grid-template-columns:1fr 1.6fr 1fr auto; width:100%;border:0;border-top:1px solid var(--border-soft);border-radius:0;text-align:left;padding:12px 4px;overflow-wrap:anywhere;}
+.seed-stock span:last-child {color:var(--accent-primary)}
+.seed-extra button:hover,.seed-controls button:hover,.price-outlook button:hover {background:var(--bg-hover)}
+.price-outlook {padding:14px;min-width:0; font-variant-numeric:tabular-nums;}
+.outlook-head {justify-content:space-between;margin-bottom:12px;font-size:15px;}
+.outlook-head > div {display:flex;gap:4px;flex-wrap:wrap;}
+.market-review .outlook-head {margin:10px 0;}
+.market-review .outlook-head button {cursor:pointer;font-size:13px;border:1px solid var(--border-default);background:var(--surface);color:var(--text-primary);border-radius:7px;min-height:34px;padding:4px 9px;}
+.market-review .outlook-head button[aria-pressed=true] {background:var(--accent-primary-soft);color:var(--accent-primary);border-color:var(--accent-primary);}
+.seed-risk {font-size:13px;margin:12px 0 0;}
+.seed-risk button[aria-pressed=true],.price-outlook button[aria-pressed=true] {color:var(--accent-primary);background:var(--accent-primary-soft);border-color:var(--accent-primary);}
+.outlook-numbers {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,180px),1fr));gap:12px;background:var(--bg-surface-soft);padding:14px;border-radius:10px;margin:8px 0;}
+.outlook-numbers strong {display:block;font-size:17px;color:var(--text-strong);overflow-wrap:anywhere;}
+.outlook-numbers em {font-style:normal;font-size:13px;color:var(--accent-primary);}
+.price-outlook details {border-top:1px solid var(--border-soft); margin-top:12px;padding-top:12px;}
+@media(max-width:760px) {
+  .seed-extra button.seed-stock {grid-template-columns:1fr 1fr;}
+  .seed-extra button.seed-stock :nth-child(even) {text-align:right;}
+  .price-outlook {padding:10px 5px;}
+}
+
+.app-shell .scanner-workspace .seed-search {grid-template-columns:minmax(0,1fr) auto auto;}
+.seed-search h1 {margin:0; font-size:21px; letter-spacing:-.04em; color:var(--text-strong);}
+.app-shell .seed-search .scanner-horizon-control {gap:5px 10px; padding-top:6px;}
+.app-shell .seed-search .scanner-horizon-control select {min-width:100px; padding:4px 8px;}
+.app-shell .seed-search .scanner-horizon-control small {flex:1 1 auto;}
+.app-shell .scanner-workspace .scanner-result-summary.scanner-ux2-result-strip {grid-template-columns:minmax(0,1fr) auto;gap:6px;}
+.app-shell .scanner-workspace .scanner-result-summary.scanner-ux2-result-strip:has(details[open]) {grid-template-columns:minmax(0,1fr);}
+.app-shell .scanner-workspace .scanner-ux2-analysis-details[open] {flex:1 1 100%;}
+@media(max-width:800px){
+  .app-shell .scanner-workspace .seed-search {grid-template-columns:1fr;gap:8px;}
+  .app-shell .seed-search .scanner-control-actions {grid-row:4;}
+  .app-shell .seed-search .scanner-run-button {min-height:38px;flex:1;}
+  .app-shell .seed-search .scanner-horizon-control small {font-size:11px;}
+  .app-shell .seed-search .scanner-horizon-control select {width:94px; min-width:88px;}
+  .app-shell .seed-search .scanner-horizon-control {gap:5px 7px;}
+  .app-shell .scanner-workspace .scanner-result-summary.scanner-ux2-result-strip {grid-template-columns:1fr;}
+  .app-shell .scanner-workspace .scanner-ux2-result-identity > strong b {font-size:18px;}
+  .app-shell .scanner-workspace .scanner-ux2-result-identity {gap:4px 8px;}
+  .app-shell .scanner-workspace .scanner-workspace-tools {gap:4px;}
+}
+.seed-options summary {font-size:12px;color:var(--accent-primary);cursor:pointer;}
+.seed-options[open] {display:flex;flex-wrap:wrap;gap:8px;}
+.seed-extra.seed-portfolio {background:var(--accent-primary-soft);overflow-wrap:anywhere;}
+.seed-table {overflow:auto;max-width:100%;background:var(--surface);border-radius:8px;}
+.seed-table table {border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums;}
+.seed-table :is(th,td) {white-space:nowrap;padding:10px;text-align:right;font-size:13px;border-bottom:1px solid var(--border-soft);}
+.seed-table th:first-child {text-align:left;position:sticky;left:0;background:var(--surface);}
+.seed-table small {display:block;}
+.outlook-line {display:grid;grid-template-columns:1fr auto auto;gap:10px;font-size:13px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line-soft);}
+.outlook-history {max-width:100%;}
+.outlook-history .outlook-head {margin:12px 0;}
+.outlook-history select {background:var(--bg-input);color:var(--text-primary);border-radius:6px;padding:6px;}
+
+.profit-compare,.profit-summary,.profit-check {font-variant-numeric:tabular-nums;min-width:0;}
+.profit-compare {
+  border:1px solid var(--border-subtle);border-radius:12px;background:var(--bg-surface);
+  padding:0 14px;margin:6px 0 12px;container-type:inline-size;
+}
+.profit-compare > summary {
+  display:flex;align-items:center;gap:7px;cursor:pointer;min-height:42px;
+  font-weight:650;color:var(--accent-primary);font-size:14px;list-style:none;
+}
+.profit-compare summary::-webkit-details-marker {display:none;}
+.profit-compare > summary::after {content:"";width:7px;height:7px;transform:rotate(45deg);border:solid currentColor;border-width:0 1.7px 1.7px 0;margin-left:auto;margin-right:4px;}
+.profit-compare[open] {padding-bottom:12px;}
+.profit-compare[open] > summary::after {transform:rotate(225deg);}
+.profit-compare .outlook-head {margin:6px 0 12px;}
+.profit-compare .outlook-head button,.profit-compare .profit-more {
+  background:var(--bg-surface-soft);border:none;border-radius:8px;min-height:34px;
+  padding:6px 12px;cursor:pointer;font-size:13px;font-weight:600;color:var(--text-secondary);
+}
+.profit-compare .outlook-head button[aria-pressed=true] {background:var(--accent-primary-soft);color:var(--accent-primary);}
+.profit-compare .profit-row {
+  display:grid;grid-template-columns:minmax(0,1.6fr) repeat(3,minmax(0,1fr));align-items:center;
+  text-align:right;gap:6px;width:100%;font-size:14px;line-height:1.35;letter-spacing:-.025em;
+  padding:10px 8px;box-sizing:border-box;border:none;border-top:1px solid var(--border-subtle);
+  color:var(--text-primary);background:none;word-break:keep-all;overflow-wrap:anywhere;
+}
+.profit-row > :first-child {text-align:left;font-weight:650;}
+.profit-compare button.profit-row {cursor:pointer;}
+.profit-compare button.profit-row:hover {background:var(--bg-hover);}
+.profit-compare .profit-columns {color:var(--text-secondary);font-size:12px;background:var(--bg-surface-soft);border:0;border-radius:8px;}
+.profit-compare small,.profit-check small,.profit-summary span,.profit-unavailable,.price-outlook .profit-saved {
+  display:block;font-size:12px;color:var(--text-secondary);font-weight:500;line-height:1.6;
+}
+.profit-unavailable {grid-column:2/4;}
+.profit-compare .profit-more {margin:4px 0 12px;}
+.profit-summary {container-type:inline-size;margin:12px 0 6px;}
+.profit-grid {display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:12px;align-items:start;margin:8px 0 10px;}
+.profit-grid strong {display:block;letter-spacing:-.03em;font-size:18px;line-height:1.6;color:var(--text-primary);}
+.profit-grid > div:first-child strong {color:var(--accent-primary);font-size:23px;line-height:1.25;}
+.profit-track {height:6px;background:var(--border-subtle);border-radius:6px;overflow:hidden;margin:8px 0;}
+.profit-track i {display:block;height:100%;border-radius:inherit;background:var(--accent-primary);}
+.price-outlook .profit-warn {font-weight:650;color:var(--text-primary);border-left:3px solid var(--warning,#b78318);padding-left:8px;}
+.profit-check {display:flex;align-items:center;gap:6px 14px;flex-wrap:wrap;padding:10px;margin-bottom:6px;background:var(--bg-surface-soft);border-radius:9px;font-size:14px;}
+@container (max-width:520px) {
+  .profit-compare .profit-row {font-size:13px;padding:9px 1px;gap:3px;grid-template-columns:1.45fr .88fr 1.18fr 1.15fr;}
+  .profit-compare .profit-columns {font-size:11px;}
+  .profit-row small {font-size:11px;}
+  .profit-grid {grid-template-columns:1fr 1fr;gap:4px 9px;}
+  .profit-grid > div:first-child {grid-column:1/-1;display:flex;align-items:center;gap:8px;}
+  .profit-grid .profit-track {flex:1;}
+  .profit-grid strong {font-size:16px;}
+}

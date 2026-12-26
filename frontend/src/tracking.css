@@ -90,3 +90,171 @@
   .tracking-scanner-actions{flex-wrap:wrap}
 }
 
+
+
+/* P5 UX-01 / UX-04: existing records first; numeric comparisons use one alignment. */
+.tracking-unified > .tracking-list-always{margin-top:14px;padding-top:16px}
+.tracking-unified > .tracking-add-workflow{margin-top:26px}
+.tracking-add-shortcut{flex:none;min-height:38px;padding:8px 14px;border:1px solid var(--border-strong);background:transparent;color:var(--accent-primary);font:inherit;font-weight:700;cursor:pointer}
+.tracking-add-shortcut:focus-visible,.tracking-table-wrap:focus-visible{outline:2px solid var(--accent-primary);outline-offset:2px}
+#tracking-add-heading{scroll-margin-top:135px}
+.tracking-list-always .tracking-table-wrap{min-width:0;max-width:100%;overflow:auto;overscroll-behavior-x:contain}
+.tracking-list-always .tracking-table thead th:nth-child(n+4):nth-child(-n+9),
+.tracking-list-always .tracking-table tbody tr:not(.tracking-detail-row)>td:nth-child(n+4):nth-child(-n+9){text-align:right;font-variant-numeric:tabular-nums}
+.tracking-list-always .tracking-table tbody tr:not(.tracking-detail-row)>td:nth-child(6){font-weight:800}
+.tracking-list-always .tracking-table th{font-weight:700}
+.tracking-list-always .tracking-table td{vertical-align:middle}
+.tracking-list-always .tracking-detail dd{font-variant-numeric:tabular-nums}
+@media(max-width:860px){.tracking-list-always>.tracking-section-head{gap:10px}.tracking-add-shortcut{align-self:flex-start}}
+
+
+/* UX-R05: keep saved observation states explicit and readable. */
+.tracking-price-date {
+  display: block;
+  margin-top: 3px;
+  font-size: var(--font-meta, 12px);
+  color: var(--text-muted);
+  font-weight: 400;
+}
+.tracking-list-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 12px 0;
+  padding: 10px 12px;
+  border-left: 3px solid var(--warning);
+  background: var(--surface-muted);
+  overflow-wrap: anywhere;
+}
+.tracking-list-error > div { min-width: 0; }
+.tracking-list-error p { margin: 4px 0 0; color: var(--text-secondary); }
+.tracking-list-error button {
+  flex: 0 0 auto;
+  min-height: 36px;
+  padding: 6px 10px;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: 1px solid var(--border-default);
+  cursor: pointer;
+}
+.tracking-list-always .tracking-row-button {
+  white-space: normal;
+  max-width: 220px;
+  overflow-wrap: anywhere;
+}
+.tracking-list-always .tracking-row-button:focus-visible,
+.tracking-list-error button:focus-visible {
+  outline: 2px solid var(--accent-primary);
+  outline-offset: 2px;
+}
+@media (max-width: 600px) {
+  .tracking-list-error { align-items: flex-start; flex-direction: column; }
+  .tracking-list-filters > div { flex-wrap: wrap; gap: 8px; }
+}
+
+
+/* UX-R05: compact comparison within the available panel, not a clipped desktop table. */
+.tracking-list-always {
+  container: tracking-records / inline-size;
+  min-width: 0;
+}
+.tracking-list-always .tracking-compact-state,
+.tracking-list-always .tracking-compact-actions {
+  display: none;
+}
+.tracking-list-always .tracking-table td:first-child {
+  min-width: 128px;
+}
+.tracking-list-always .tracking-row-button {
+  overflow-wrap: break-word;
+  word-break: keep-all;
+}
+.tracking-list-always .tracking-row-button strong small {
+  display: block;
+  margin: 3px 0 0;
+}
+.tracking-list-always .tracking-detail-grid dl {
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.tracking-list-always .tracking-detail-grid dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+@container tracking-records (max-width: 1100px) {
+  .tracking-list-always .tracking-table {
+    display: block;
+    min-width: 0;
+    width: 100%;
+  }
+  .tracking-list-always .tracking-table thead,
+  .tracking-list-always .tracking-table tbody {
+    display: block;
+    width: 100%;
+  }
+  .tracking-list-always .tracking-table tr:not(.tracking-detail-row) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) minmax(0, .9fr);
+    align-items: center;
+    width: 100%;
+    border-bottom: 1px solid var(--border-subtle);
+  }
+  .tracking-list-always .tracking-table tr:not(.tracking-detail-row) > :is(th,td):not(:nth-child(1)):not(:nth-child(5)):not(:nth-child(6)) {
+    display: none;
+  }
+  .tracking-list-always .tracking-table tr:not(.tracking-detail-row) > :is(th,td) {
+    min-width: 0;
+    padding: 10px 6px;
+    white-space: normal;
+    border-bottom: 0;
+    overflow-wrap: anywhere;
+  }
+  .tracking-list-always .tracking-table tr:not(.tracking-detail-row) > :first-child { padding-left: 0; }
+  .tracking-list-always .tracking-table tr:not(.tracking-detail-row) > :nth-child(6) { padding-right: 0; }
+  .tracking-list-always .tracking-compact-state {
+    display: block;
+    color: var(--text-secondary);
+    margin-top: 4px;
+    font-size: 12px;
+  }
+  .tracking-list-always .tracking-detail-row,
+  .tracking-list-always .tracking-detail-row > td {
+    display: block;
+    width: 100%;
+    min-width: 0;
+  }
+  .tracking-list-always .tracking-detail-title {
+    flex-wrap: wrap;
+  }
+  .tracking-list-always .tracking-detail-title > * {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .tracking-list-always .tracking-detail-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 16px;
+  }
+  .tracking-list-always .tracking-compact-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 14px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border-subtle);
+  }
+  .tracking-list-always .tracking-compact-actions button {
+    min-height: 36px;
+    padding: 6px 12px;
+    margin: 0;
+    border: 1px solid var(--border-default);
+  }
+}
+@container tracking-records (max-width: 560px) {
+  .tracking-list-always .tracking-detail-grid { grid-template-columns: minmax(0, 1fr); }
+  .tracking-list-always .tracking-detail { padding: 12px 10px; }
+  .tracking-list-always .tracking-detail-grid dl + dl {
+    border-top: 1px solid var(--border-subtle);
+    padding-top: 12px;
+  }
+}

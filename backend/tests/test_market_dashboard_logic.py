@@ -29,3 +29,34 @@ def test_top_turnover_is_sorted_descending():
     ]
     result = MarketDataService._top_turnover(rows, 2)
     assert [row["code"] for row in result] == ["B", "C"]
+
+
+def test_saved_only_dashboard_never_waits_for_remote_or_labels_local_as_live():
+    import asyncio
+    from unittest.mock import AsyncMock, Mock
+
+    krx = Mock()
+    krx.latest_index_daily = AsyncMock(side_effect=AssertionError("network forbidden"))
+    krx.stock_daily = AsyncMock(side_effect=AssertionError("network forbidden"))
+    service = MarketDataService(krx, Mock())
+
+    def saved(as_of):
+        return {
+            market: (
+                {"date": "20261204", "requested_date": "20261210", "fallback_used": True,
+                 "main_index": {"name": market, "close": 100, "change_rate": -1},
+                 "rows": [{"name": market, "close": 100, "change_rate": -1}]},
+                {"date": "20261204", "rows": [{"code": "005930", "change_rate": -1,
+                                              "close": 100, "trade_value": 1000}]},
+            ) for market in ("KOSPI", "KOSDAQ")
+        }
+
+    service._saved_market = saved
+    result = asyncio.run(service.market_dashboard(saved_only=True))
+    assert result["data_date"] == "20261204"
+    assert result["data_freshness"]["status"] == "FALLBACK"
+    assert "저장" in result["data_freshness"]["message"]
+    assert result["data_freshness"]["aggregate_available"] is True
+    assert all(s["source"] == "저장된 KRX 일봉" for s in result["market_sessions"].values())
+    krx.latest_index_daily.assert_not_awaited()
+    krx.stock_daily.assert_not_awaited()

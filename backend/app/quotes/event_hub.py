@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections import defaultdict
 
 from .models import QuoteCacheKey, QuoteSnapshot
@@ -14,6 +15,13 @@ class QuoteEventHub:
             QuoteCacheKey, set[asyncio.Queue[QuoteSnapshot]]
         ] = defaultdict(set)
         self._lock = asyncio.Lock()
+        self._price_listeners = set()
+
+    def add_price_listener(self, listener):
+        self._price_listeners.add(listener)
+
+    def remove_price_listener(self, listener):
+        self._price_listeners.discard(listener)
 
     async def subscribe(self, key: QuoteCacheKey) -> asyncio.Queue[QuoteSnapshot]:
         queue: asyncio.Queue[QuoteSnapshot] = asyncio.Queue(maxsize=1)
@@ -38,6 +46,13 @@ class QuoteEventHub:
         async with self._lock:
             subscribers = tuple(self._subscribers.get(key, ()))
 
+        # Synchronous enqueue only. A browser subscriber may drop intermediate
+        # quotes, so the price alarm has its own bounded buffer.
+        for listener in tuple(self._price_listeners):
+            try:
+                listener(key, snapshot)
+            except Exception:
+                logging.getLogger(__name__).exception("Price listener failed")
         for queue in subscribers:
             if queue.full():
                 try:

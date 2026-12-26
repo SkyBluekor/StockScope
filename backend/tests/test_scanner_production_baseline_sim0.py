@@ -204,3 +204,16 @@ def test_verify_treats_crlf_and_lf_checkouts_as_same_source(tmp_path: Path) -> N
     assert result.valid is True
     assert result.changed_files == ()
     assert result.production_fingerprint_current == manifest["production_fingerprint"]
+
+
+def test_news_retirement_revises_only_config_preserving_original_manifest():
+    from app.baseline.scanner_production_baseline import manifest_path, load_manifest
+    root = Path(__file__).resolve().parents[2]
+    current = manifest_path(root)
+    prior = load_manifest(current.with_name("scanner-production-baseline_0.21.3.9.json"))
+    revised = load_manifest(current)
+    assert prior["baseline_id"] == "SS-SCANNER-0.21.3.9-fbccb83ade7c66a8"
+    assert prior["baseline_id"] != revised["baseline_id"]
+    assert prior["policy_fingerprint"] == revised["policy_fingerprint"]
+    assert [row["path"] for row in verify_baseline(root, prior).changed_files] == ["backend/app/core/config.py"]
+    assert verify_baseline(root, revised).valid

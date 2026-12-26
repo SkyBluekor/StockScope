@@ -73,10 +73,20 @@ test("SC-UX4 disabled feature wins over saved preference OFF or ON", () => {
     const state = scannerAiReviewStatus({ ...args, enabled });
     assert.equal(state.state, "FEATURE_PENDING");
     assert.equal(state.label, "AI 검토 미제공");
+    assert.match(state.detail, /검증 및 외부 전송 조건 확인 전/);
+    assert.equal(state.outcome, "AI 판단 없음");
+    assert.match(state.next, /제한 사유/);
   }
 });
 test("SC-UX4 server feature loading and failure never claim AI availability", () => {
   assert.equal(scannerAiReviewStatus({ ...args, featureStatus: "STATUS_LOADING" }).state, "FEATURE_LOADING");
   assert.equal(scannerAiReviewStatus({ ...args, featureStatus: "STATUS_ERROR" }).state, "FEATURE_ERROR");
   assert.equal(scannerAiReviewStatus({ ...args, featureStatus: null }).state, "FEATURE_ERROR");
+});
+
+test("N01 unrecognized inactive feature does not invent a validation reason", () => {
+  const state = scannerAiReviewStatus({ ...args, featureStatus: "DISABLED_OTHER" });
+  assert.equal(state.state, "FEATURE_PENDING");
+  assert.match(state.detail, /현재 서버에서 기본 AI 검토를 제공하지 않습니다/);
+  assert.doesNotMatch(state.detail, /외부 전송 조건/);
 });
