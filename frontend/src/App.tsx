@@ -1,3 +1,4 @@
+import { PriceAlerts, type AlertTarget } from "./components/PriceAlerts";
 import { JevSetupButton } from "./components/JevSetup";
 import TabIcon from "./components/TabIcon";
 import { useEffect, useRef, useState } from "react";
@@ -300,6 +301,8 @@ export default function App() {
   const [macroReferenceError, setMacroReferenceError] = useState<string | null>(null);
   const [appPage, setAppPage] = useState<AppPage>(() => pageFromPathname(window.location.pathname));
   const [view, setView] = useState(performanceView);
+  const [alertTarget,setAlertTarget]=useState<AlertTarget|null>(null);
+  const [alertJump,setAlertJump]=useState(0);
   const [holdingTarget, setHoldingTarget] = useState<{ market:"KOSPI" | "KOSDAQ"; ticker:string; name:string } | null>(null);
   const [trackTarget, setTrackTarget] = useState<{market:string; code:string; date:string} | null>(null);
   const primaryNavRef = useRef<HTMLElement | null>(null);
@@ -1067,6 +1070,10 @@ const strategyName: Record<string, string> = {
             <TabIcon name={theme === "dark" ? "sun" : "moon"}/>
             <b>{theme === "dark" ? "라이트" : "다크"}</b>
           </button>
+          <PriceAlerts target={alertTarget} onClose={()=>setAlertTarget(null)} onSelect={stock=>{
+            setAlertJump(n=>n+1);
+            openHoldingsForStock(stock);
+          }}/>
           <JevSetupButton fallback={
           <button
             type="button"
@@ -2408,7 +2415,7 @@ const strategyName: Record<string, string> = {
             <TrackingWorkspace view={view} onView={openPerformance} target={trackTarget}
               onHoldings={() => navigateApp("holdings")} onScanner={() => navigateApp("scanner")} />
           ) : (
-            <HoldingsWorkspace target={holdingTarget} onAnalyzeStock={openAnalysisFromHoldings} onTracking={() => openPerformance("tracking")} />
+            <HoldingsWorkspace key={alertJump} onAlerts={setAlertTarget} target={holdingTarget} onAnalyzeStock={openAnalysisFromHoldings} onTracking={() => openPerformance("tracking")} />
           )}
 
           <footer>

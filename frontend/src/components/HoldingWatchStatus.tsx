@@ -137,7 +137,7 @@ export default function HoldingWatchStatus({
 
   return (
     <div id="holding-watch-summary" className="holding-watch-summary" aria-label="실시간 감시 상태">
-      <span className="holding-watch-summary-label">실시간 감시</span>
+      <span className="holding-watch-summary-label">자동 정책 감시</span>
 
       <div className="holding-watch-health">
         <div>

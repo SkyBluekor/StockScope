@@ -1,5 +1,5 @@
-from contextlib import asynccontextmanager
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -23,6 +23,7 @@ from app.prospective import ProspectiveCatalogError, ProspectiveService
 from app.quotes.websocket_manager import quote_websocket_manager
 from app.watch import WatchCoordinator, WatchService
 from app.watch.observability import WatchRuntimeObserver
+from app.watch.personal_runtime import PersonalAlerts
 
 settings = get_settings()
 
@@ -156,9 +157,13 @@ async def lifespan(_app: FastAPI):
     )
     await quote_websocket_manager.start()
     await watch_coordinator.start()
+    alerts = PersonalAlerts(holdings_db)
+    _app.state.price_alerts = alerts
+    await alerts.start()
     try:
         yield
     finally:
+        await alerts.stop()
         await watch_coordinator.stop()
         watch_runtime.stop(
             transport_state=quote_websocket_manager.transport_state,

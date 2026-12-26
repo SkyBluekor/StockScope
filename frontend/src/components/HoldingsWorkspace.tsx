@@ -1,3 +1,4 @@
+import { AlertBell, type AlertTarget } from "./PriceAlerts";
 import { ReadingSwitch, MoreInfo, useFullExplanation } from "./ReadingMode";
 import TabIcon from "./TabIcon";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -53,11 +54,13 @@ import "../holdings.css";
 
 type Props = {
   target?: HoldingsNavigationTarget | null;
+  onAlerts?: (stock:AlertTarget)=>void;
   onTracking?: () => void;
   onAnalyzeStock?: (item: StockSearchItem, reference?: HoldingReviewReference | null) => void;
 };
 
 type HoldingsNavigationTarget = {
+  perspective?: "watch"|"held";
   market: "KOSPI" | "KOSDAQ";
   ticker: string;
   name?: string;
@@ -85,6 +88,7 @@ function readHoldingsNavigationTarget(): HoldingsNavigationTarget | null {
     return {
       market,
       ticker,
+      perspective: parsed.perspective==="watch"||parsed.perspective==="held"?parsed.perspective:undefined,
       name: typeof parsed.name === "string" ? parsed.name : undefined,
     };
   } catch {
@@ -778,7 +782,7 @@ function timelineDescription(item: HoldingTimelineItem) {
   }
 }
 
-export default function HoldingsWorkspace({ target, onAnalyzeStock, onTracking }: Props) {
+export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, onTracking }: Props) {
   const full = useFullExplanation();
   const [stocks, setStocks] = useState<HoldingStock[]>([]);
   const [overviewRefreshKey, setOverviewRefreshKey] = useState(0);
@@ -805,7 +809,7 @@ export default function HoldingsWorkspace({ target, onAnalyzeStock, onTracking }
   const [liveManagementProximity, setLiveManagementProximity] = useState<LiveHoldingManagementProximityResponse | null>(null);
   const [liveManagementError, setLiveManagementError] = useState<string | null>(null);
   const [stockFilter, setStockFilter] = useState<StockFilter>(
-    navigationTarget ? "all" : initialViewContext?.stockFilter ?? "all",
+    navigationTarget ? navigationTarget.perspective ?? "all" : initialViewContext?.stockFilter ?? "all",
   );
   const [timelineFilter, setTimelineFilter] = useState<TimelineFilter>(
     navigationTarget ? "all" : initialViewContext?.timelineFilter ?? "all",
@@ -1926,6 +1930,13 @@ export default function HoldingsWorkspace({ target, onAnalyzeStock, onTracking }
   );
   const liveManagementQuoteTime = quoteReceivedTime(liveManagementProximity?.quote?.received_at);
 
+  const alertFocused=useRef(false);
+  useEffect(()=>{
+    if(!alertFocused.current && navigationTarget?.perspective && detail?.ticker===navigationTarget.ticker && detail.market===navigationTarget.market){
+      alertFocused.current=true;
+      window.requestAnimationFrame(()=>document.getElementById("holdings-selected-detail")?.scrollIntoView({block:"start"}));
+    }
+  },[navigationTarget,detail]);
   const selectedAnalysis = detail?.current_analysis ?? null;
   const usingLivePerformance = Boolean(
     livePerformance?.available && livePerformance.performance,
@@ -2290,6 +2301,12 @@ export default function HoldingsWorkspace({ target, onAnalyzeStock, onTracking }
                   </div>
                 </div>
                 <div className="holdings-actions">
+                  {onAlerts && (detail.is_held||detail.watch_enabled) && (
+                    <button className="holdings-secondary pa-trigger" type="button" onClick={()=>onAlerts({
+                      stock_id:detail.stock_id, name:detail.name, watch_enabled:detail.watch_enabled,
+                      is_held:detail.is_held, mode:detailPerspective, reference:detail.current_analysis?.reference_price
+                    })}><AlertBell/> 가격 알림</button>
+                  )}
                   {onAnalyzeStock && (
                     <button className="holdings-text-button" type="button" onClick={openSelectedStockAnalysis}>
                       종목 분석 보기 · 재판단 비교

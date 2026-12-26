@@ -1487,8 +1487,7 @@ test("UX-R05 Holdings saved rows are keyboard selectable without writes",async({
 });
 
 
-test("UX-R05 Holdings separates actual recorded quantities, valuation and applied plan",async({page})=>{
-  const {calls,violations,pageErrors}=await setup(page);
+async function mockHoldingDetail(page, getMode) {
   const pos={position_id:"r05-position",account_id:"r05-account",account_name:"합성 수동 계좌",account_kind:"MANUAL",provider:"MANUAL",status:"OPEN",quantity:"10",average_price:"12000",cost_basis:"120000"};
   const stock={stock_id:"r05-complete",ticker:"000001",market:"KOSPI",name:"가상 보유 상세 종목",watch_enabled:true,is_held:true,positions:[pos],current_analysis:{market_date:"2026-11-30",revision_id:"r05-revision",revision_no:1,strategy_key:"BREAKOUT",action_state:"WATCH",risk_state:"REVIEW",reference_price:"13000",stop_price:"11800",target1_price:"14500",target2_price:"15500",horizon_context:null},decision_context:null};
   const valuation={available:true,market_date:"2026-12-02",price:"12500",source:"CONFIRMED_EOD",message:null};
@@ -1499,7 +1498,7 @@ test("UX-R05 Holdings separates actual recorded quantities, valuation and applie
   const management={stock_id:stock.stock_id,market:stock.market,ticker:stock.ticker,valuation,positions:[mgmt]};
   const status=(status)=>({status,reason_code:null});
   const source_status={ledger:status("VALID"),analysis:status("AVAILABLE"),performance:status("AVAILABLE"),management:status("AVAILABLE"),decision:status("AVAILABLE"),recovery:status("AVAILABLE"),watch:status("UNAVAILABLE")};
-  let mode="complete";
+
   const broker={...pos,position_id:"r05-broker",account_id:"r05-broker-account",account_name:"합성 연동 계좌",account_kind:"BROKER",provider:"KIS",quantity:"5",average_price:"12500",cost_basis:"62500"};
   const brokerPnl={...pnl,...broker,market_value:"62500",unrealized_pnl:"0",unrealized_return_pct:"0"};
   const brokerMgmt={...mgmt,position_id:broker.position_id,account_id:broker.account_id,account_name:broker.account_name,provider:broker.provider,active_plan:null,management_state:"NO_ACTIVE_PLAN"};
@@ -1507,6 +1506,7 @@ test("UX-R05 Holdings separates actual recorded quantities, valuation and applie
   await page.route("**/api/**",route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     if(req.method()!=="GET"){writes.push(path);return fulfill(route,{detail:"blocked"},405);}
+    const mode=getMode();
     const overlap=mode==="overlap";
     const selectedStock=overlap?{...stock,positions:[pos,broker]}:stock;
     if(path==="/api/holdings/stocks")return fulfill(route,[selectedStock]);
@@ -1518,6 +1518,13 @@ test("UX-R05 Holdings separates actual recorded quantities, valuation and applie
     if(path.startsWith("/api/holdings/") || path.startsWith("/api/stocks/") || path.includes("/data-contract") || path.includes("/market-session") || path.includes("/quote") || path.startsWith("/api/watch/"))return fulfill(route,{detail:"합성 보조 데이터 미확인"},503);
     return route.fallback();
   });
+  return {stock,writes};
+}
+
+test("UX-R05 Holdings separates actual recorded quantities, valuation and applied plan",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page);
+  let mode="complete";
+  const {writes}=await mockHoldingDetail(page,()=>mode);
   await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
   const detail=page.locator(".holdings-detail-pane");
   const pnlBlock=detail.locator(".holdings-pnl-block");
@@ -1578,6 +1585,63 @@ test("UX-R05 Holdings separates actual recorded quantities, valuation and applie
   expect(violations).toEqual([]);
 });
 
+
+test("Personal price alerts differentiate holdings and watch entries and open the right perspective",async({page})=>{
+  const {violations,pageErrors}=await setup(page);
+  const {writes,stock}=await mockHoldingDetail(page,()=>"complete");
+  const changes=[];
+  const state={rules:[],events:[],unread:0,version:"a",dropped:0,error:false};
+  await page.evaluate(()=>{
+    window.notices=[];
+    window.Notification=class {
+      static permission="default";
+      static async requestPermission(){return this.permission="granted";}
+      constructor(title){window.notices.push(title);}
+    };
+  });
+  await page.route("**/api/watch/price-alerts**",async route=>{
+    const req=route.request();
+    if(req.method()==="PUT"){
+      const change=req.postDataJSON();
+      changes.push(change);
+      state.rules.push({...stock,...change,setting:change.mode,status:"WAITING",environment:"virtual"});
+    }
+    if(req.method()==="POST"){
+      state.events[0].seen=true;
+      state.unread=0;
+    }
+    return fulfill(route,state);
+  });
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
+  await page.getByRole("button",{name:"가격 알림",exact:true}).click();
+  const panel=page.getByRole("dialog",{name:"가격 알림"});
+  await panel.getByRole("button",{name:"가격 알림 켜기"}).click();
+  await expect(panel).toContainText("첫 체결 대기");
+  await panel.getByRole("button",{name:"관심",exact:true}).click();
+  await panel.getByLabel("진입 하한가").fill("12500");
+  await panel.getByLabel("진입 상한가").fill("12700");
+  await page.setViewportSize({width:390,height:844});
+  await panel.getByRole("button",{name:"가격 알림 켜기"}).click();
+  await expect(panel).toContainText("12,500원 ~ 12,700원");
+  expect(changes).toEqual([{stock_id:stock.stock_id,mode:"held",enabled:true},
+    {stock_id:stock.stock_id,mode:"watch",enabled:true,low:12500,high:12700}]);
+  await panel.getByRole("button",{name:"꺼짐",exact:true}).click();
+  await expect(panel.getByRole("button",{name:"켜짐",exact:true})).toBeVisible();
+  expect(await panel.evaluate(el=>el.scrollWidth-el.clientWidth)).toBeLessThanOrEqual(2);
+  await page.screenshot({path:test.info().outputPath("price-alert-settings.png")});
+  await panel.getByRole("button",{name:"가격 알림 닫기"}).click();
+  state.events=[{...state.rules[1],seq:1,seen:false,zone:"HOLD",price:"12500",trade_at:new Date().toISOString()}];
+  state.unread=1;
+  await expect(page.locator(".pa-toast")).toContainText("진입 보류");
+  await page.getByRole("button",{name:"가격 알림함 · 미확인 1건"}).click();
+  await panel.getByRole("button",{name:/관심 분석/}).click();
+  await expect(page.locator(".holdings-analysis-disclosure")).toHaveClass(/perspective-watch/);
+  await expect(page.getByRole("button",{name:"가격 알림함 · 미확인 0건"})).toBeVisible();
+  expect(await page.evaluate(()=>window.notices)).toHaveLength(1);
+  expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
+  expect(writes).toEqual([]);
+  expect(violations).toEqual([]);
+});
 
 test("UX-R06 saved research and calendar plans precede creation and never imply approval",async({page})=>{
   const {calls,violations,pageErrors}=await setup(page);
