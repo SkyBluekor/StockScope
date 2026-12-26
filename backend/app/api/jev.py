@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import sqlite3
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
@@ -30,8 +31,8 @@ from app.jev.stock_choice_execution import StockChoiceService, StockChoiceExecut
 from app.jev.stock_choice_catalog import StockChoiceStorageError
 from app.jev.stock_choice_authored_b4 import (
     AuthoredEvidenceStore, MODEL_REGISTRY, ChoiceCostPolicy,
-    local_authored_enabled,
 )
+from app.jev import choice_setup
 from app.jev.typesafe_provider import discover_typesafe_models, TypeSafeJevProviderError
 
 from app.jev import synthetic_live_04_demo as live04_demo
@@ -703,11 +704,34 @@ async def request_jev_manual_review(
     )
 
 
-# JEV-B3 Choice remains independent of V4 /reviews and disabled by default.
-# Trusted resolver is a *server dependency*, never an HTTP field or browser
-# checkbox. Production currently has no validated rights resolver.
+@router.get("/stock-choice/setup")
+def stock_choice_setup_status() -> dict[str, object]:
+    """Read-only local capability. No model lookup, key material or external permissions."""
+    return choice_setup.setup_status(_db())
+
+
+class LocalChoiceSetting(BaseModel):
+    enabled: bool = Field(strict=True)
+    confirm_local_setup: bool = Field(strict=True)
+
+
+@router.post("/stock-choice/setup")
+def configure_stock_choice(payload: LocalChoiceSetting, request: Request) -> dict[str, object]:
+    origin = request.headers.get("origin")
+    local = {"127.0.0.1", "localhost", "::1"}
+    if (not payload.confirm_local_setup or not request.client or request.client.host not in local
+            or request.url.hostname not in local
+            or (origin and (not origin.startswith(("http://", "https://")) or urlsplit(origin).hostname not in local))):
+        raise HTTPException(403, detail={"code": "B4_LOCAL_CONFIRMATION_REQUIRED"})
+    try:
+        return choice_setup.configure(_db(), payload.enabled)
+    except StockChoiceStorageError as exc:
+        raise HTTPException(409, detail={"code": exc.code, "message": "Jev 설정을 확인하세요."}) from exc
+
+
+# The opt-in applies only to user-authored notes, never to V4 market data.
 def _stock_choice_service() -> StockChoiceService:
-    if local_authored_enabled():
+    if choice_setup.enabled(_db()):
         return StockChoiceService(
             _db(), resolver=AuthoredEvidenceStore(_db()).resolver,
             model_id=MODEL_REGISTRY.active() or "jev-1.14.0",
@@ -772,7 +796,7 @@ def get_stock_choice_authored(
     capture_id: str = Query(min_length=1, max_length=200),
     sample_index: int = Query(ge=0, le=499),
 ) -> dict[str, object]:
-    if not local_authored_enabled():
+    if not choice_setup.enabled(_db()):
         return {"available": False, "status": "B4_LOCAL_AUTHORING_DISABLED"}
     try:
         capture, sample = StockChoiceService(_db())._candidate(capture_id, sample_index)
@@ -797,7 +821,7 @@ def get_stock_choice_authored(
 
 @router.post("/stock-choice/authored")
 def save_stock_choice_authored(payload: StockChoiceAuthoredRequest) -> dict[str, object]:
-    if not local_authored_enabled():
+    if not choice_setup.enabled(_db()):
         raise HTTPException(status_code=403, detail={
             "code": "B4_LOCAL_AUTHORING_DISABLED",
             "message": "로컬 직접 작성 입력 경로가 활성화되지 않았습니다.",
@@ -823,7 +847,7 @@ def save_stock_choice_authored(payload: StockChoiceAuthoredRequest) -> dict[str,
 @router.post("/stock-choice/models/verify")
 async def verify_stock_choice_model() -> dict[str, object]:
     """Only an explicit user button triggers read-only GET /v1/models."""
-    if not local_authored_enabled():
+    if not choice_setup.enabled(_db()):
         raise HTTPException(status_code=403, detail={
             "code": "B4_LOCAL_AUTHORING_DISABLED",
             "message": "로컬 직접 작성 경로가 활성화되지 않았습니다.",
@@ -831,8 +855,13 @@ async def verify_stock_choice_model() -> dict[str, object]:
     # A failed explicit refresh cannot keep the previous model marked ready.
     generation = MODEL_REGISTRY.invalidate()
     try:
+        tag = MODEL_REGISTRY.credential_tag()
+        if not tag:
+            raise TypeSafeJevProviderError("JEV_API_KEY_MISSING")
         models = await discover_typesafe_models()
-        return MODEL_REGISTRY.confirm_from_provider(models, generation=generation)
+        if tag != MODEL_REGISTRY.credential_tag():
+            raise StockChoiceExecutionError("B4_CREDENTIAL_CHANGED")
+        return MODEL_REGISTRY.confirm_from_provider(models, generation=generation, key_tag=tag)
     except (TypeSafeJevProviderError, StockChoiceExecutionError) as exc:
         # Readiness was cleared before the request. Do not invalidate a
         # newer successful refresh or let an older response restore it.

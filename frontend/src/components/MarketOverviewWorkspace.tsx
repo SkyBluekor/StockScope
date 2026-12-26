@@ -1,3 +1,4 @@
+import TabIcon from "./TabIcon";
 import { ReadingSwitch, MoreInfo } from "./ReadingMode";
 import type { IndexPoint, MarketDashboard } from "../services/api";
 import TodayInvestmentOverview from "./TodayInvestmentOverview";
@@ -175,6 +176,16 @@ export default function MarketOverviewWorkspace({
         </div>
       </header>
 
+      <section className="market-overview-next market-r02-actions" aria-label="다음 작업">
+        <div><strong>추천 후보 찾기</strong></div>
+        <nav aria-label="시장별 후보 찾기">
+          <button type="button" className="market-overview-primary" onClick={() => onMarketScan ? onMarketScan({scope:"ALL",referenceDate:commonDate}) : onNavigate("scanner")}><TabIcon name="scanner"/>전체 후보 찾기</button>
+          {onMarketScan && <>
+            <button type="button" onClick={() => onMarketScan({scope:"KOSPI",referenceDate:dashboard?.data_freshness.kospi_data_date ?? null})}>KOSPI 후보 찾기</button>
+            <button type="button" onClick={() => onMarketScan({scope:"KOSDAQ",referenceDate:dashboard?.data_freshness.kosdaq_data_date ?? null})}>KOSDAQ 후보 찾기</button>
+          </>}
+        </nav>
+      </section>
       <TodayInvestmentOverview commonDate={commonDate} marketLoading={loading}
         onOpenPerformance={onOpenPerformance} onOpenHolding={onOpenHolding} onOpenHoldings={()=>onNavigate("holdings")} onMarketReload={onReload}/>
 
@@ -193,16 +204,6 @@ export default function MarketOverviewWorkspace({
             <strong>통합 시장 비교 보류</strong>
             <span>{aligned ? "일부 종목·지수 자료 부족" : "시장별 기준일 다름"}</span>
           </div>}
-          <section className="market-overview-next market-r02-actions" aria-label="다음 작업">
-            <div><strong>시장 현황</strong></div>
-            <nav aria-label="시장별 후보 찾기">
-              <button type="button" className="market-overview-primary" onClick={() => onMarketScan ? onMarketScan({scope:"ALL",referenceDate:commonDate}) : onNavigate("scanner")}>전체 후보 찾기</button>
-              {onMarketScan && <>
-                <button type="button" onClick={() => onMarketScan({scope:"KOSPI",referenceDate:dashboard.data_freshness.kospi_data_date ?? null})}>KOSPI 후보 찾기</button>
-                <button type="button" onClick={() => onMarketScan({scope:"KOSDAQ",referenceDate:dashboard.data_freshness.kosdaq_data_date ?? null})}>KOSDAQ 후보 찾기</button>
-              </>}
-            </nav>
-          </section>
           <section className="market-r02-board" aria-label="핵심 시장 지표">
             <IndexCard name="KOSPI" point={dashboard.indices.kospi} history={dashboard.history.kospi}
               session={dashboard.market_sessions?.KOSPI} basisDate={dashboard.data_freshness.kospi_data_date} commonDate={commonDate} />

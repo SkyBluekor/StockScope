@@ -44,6 +44,11 @@ export function useSeedBudget() {
           {splits.map(n => <option key={n} value={n}>{n}종목</option>)}
         </select>
       </label>
+      <div role="group" aria-label="시드머니 빠른 선택" className="seed-quick">
+        {[10, 50, 100, 300, 500].map(n=><button type="button" key={n}
+          disabled={disabled} aria-pressed={amount === String(n * 10000)}
+          onClick={()=>update({...budget,amount:String(n * 10000)})}>{n}만</button>)}
+      </div>
       {amount !== "" && <details className="seed-options">
         <summary>현금 {budget.reserve}% · 비용 {budget.fee}%</summary>
         <label>현금으로 유지<select disabled={disabled} value={budget.reserve} onChange={e=>update({...budget,reserve:Number(e.target.value)})}>

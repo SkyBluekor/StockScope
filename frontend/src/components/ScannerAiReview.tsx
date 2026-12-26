@@ -1,3 +1,5 @@
+import { useJevSetup } from "./JevSetup";
+import { jevProblem } from "../services/jevApi";
 import { useEffect, useRef, useState } from "react";
 import type { ScannerCandidate, ScannerResponse } from "../services/api";
 import { getJevCandidateReviewFit, type JevCandidateReviewFit } from "../services/jevApi";
@@ -502,6 +504,7 @@ export default function ScannerAiReview(props: Props) {
   // Key every asynchronous result to the selected capture and stock.
   const captureId = result.prospective_capture?.canonical_capture_id
     || result.prospective_capture?.capture_id || null;
+  const jev = useJevSetup();
   const selectedKey = [captureId ?? "", sampleIndex, candidate.market, candidate.code].join("|");
   const [fitCheck, setFitCheck] = useState<{
     key: string; state: "loading" | "ready" | "error"; value?: JevCandidateReviewFit;
@@ -601,6 +604,13 @@ export default function ScannerAiReview(props: Props) {
     return () => { active = false; };
   }, [selectedKey, captureId, sampleIndex, candidate.market, candidate.code]);
   const currentAuthored = authoredEntry?.key === selectedKey ? authoredEntry.data : null;
+  // Rebuild approvals after a setup change, including a failed credential check.
+  useEffect(() => {
+    if (!jev.revision) return;
+    clearChoicePreparation();
+    if (!jev.state?.enabled || !currentAuthored?.available) setAuthoredEntry(null);
+    if (captureId && sampleIndex >= 0) void reloadChoiceForThisStock();
+  }, [jev.revision]);
   async function reloadChoiceForThisStock() {
     if (!captureId) return false;
     const selection = authoredSelection.current;
@@ -674,9 +684,8 @@ export default function ScannerAiReview(props: Props) {
       setAuthoredMessage(refreshed
         ? "로컬에 저장했어요. 아직 유료 모델을 호출하지 않았습니다."
         : "로컬에 저장했어요. 검토 준비 상태 조회에 실패했습니다. 유료 모델은 호출하지 않았습니다.");
-    } catch {
-      if (authoredSelection.current === selection)
-        setAuthoredMessage("등록 결과를 확인하지 못했습니다. 저장된 의견을 먼저 확인하세요.");
+    } catch (err) {
+      if (authoredSelection.current === selection) setAuthoredMessage(jevProblem(err));
     } finally {
       if (authoredSelection.current === selection) setAuthoredBusy(false);
     }
@@ -698,13 +707,14 @@ export default function ScannerAiReview(props: Props) {
         setAuthoredMessage(refreshed
           ? "모델 " + info.model + " 확인 완료 · 유료 Choice 호출은 실행하지 않았습니다."
           : "모델 " + info.model + " 확인 완료 · 검토 준비 상태 조회 실패. 유료 Choice 호출은 실행하지 않았습니다.");
-    } catch {
+    } catch (err) {
       if (authoredSelection.current === selection) {
         setChoiceQuery(null);
         setChoiceLookupErrorKey(selectedKey);
-        setAuthoredMessage("모델 확인 실패 · 이전 실행 준비가 해제됐습니다. API 키와 연결을 확인하세요.");
+        setAuthoredMessage("모델 확인 실패 · 이전 실행 준비가 해제됐습니다. " + jevProblem(err));
       }
     } finally {
+      if (jev.state) void jev.refresh();
       if (authoredSelection.current === selection) setAuthoredBusy(false);
     }
   }
@@ -731,8 +741,15 @@ export default function ScannerAiReview(props: Props) {
     : choiceSaved?.status === "UNKNOWN_BILLING" ? "응답·과금 상태 확인 필요"
     : currentChoice.status === "PREVIEW_READY" ? "검증된 입력 확인 · 실행 승인 필요"
     : choiceNotReadyReasons[currentChoice.reason_code] ?? "Choice 실행 조건 미충족";
-  const canSubmitChoice = currentChoice?.status === "PREVIEW_READY"
+  const setup = jev.state;
+  const manual = Boolean(setup?.enabled && setup.storage === "READY" && setup.key_configured);
+  const missingPeriod = !!currentChoice && !["SHORT","MEDIUM","LONG"].includes(currentChoice.candidate.horizon_intent);
+  const canSubmitChoice = !choiceSaved && currentChoice?.status === "PREVIEW_READY"
+    && (!setup || (manual && !!setup.model && currentChoice.preview?.model === setup.model && !!currentChoice.preview?.cost_policy))
     && Boolean(currentChoice.approval_token && currentChoice.preview);
+  const manualStatus = choiceSaved ? choiceStatus : !captureId ? "분석을 저장한 뒤 검토할 수 있어요."
+    : !manual ? "연결 설정 필요" : missingPeriod ? "검토 기간 미지정"
+    : !setup?.model ? "모델 확인 필요" : choiceStatus;
   const choiceLabel: Record<string, string> = {
     CHECK_MISSING_EVIDENCE: "추가 자료를 먼저 확인",
     CHECK_CONFLICTING_SIGNALS: "상충하는 근거를 먼저 확인",
@@ -740,7 +757,7 @@ export default function ScannerAiReview(props: Props) {
     NO_DISTINCT_REVIEW_PRIORITY: "뚜렷한 추가 확인 항목 없음",
   };
   async function submitChoice() {
-    if (!captureId || !currentChoice || !canSubmitChoice || !choiceConsent
+    if (!captureId || !currentChoice || !canSubmitChoice || !choiceConsent || choiceSubmitError
         || choiceSubmitting || authoredBusy || !currentChoice.approval_token || !currentChoice.preview) return;
     const selection = authoredSelection.current;
     setChoiceSubmitting(true);
@@ -794,7 +811,9 @@ export default function ScannerAiReview(props: Props) {
         <strong className="scanner-jev-compact-stock">{candidate.name || candidate.code} ({candidate.code})</strong>
         <dl>
           <div><dt>Scanner 판단</dt><dd>{candidate.action_label || candidate.action}</dd></div>
-          <div><dt>JEV 검토</dt><dd data-jev-primary-status={state.state}>{visibleStatus}</dd></div>
+          {setup && !hasVerifiedReview
+            ? <div><dt>Jev 의견 검토</dt><dd>{manualStatus}</dd></div>
+            : <div><dt>JEV 검토</dt><dd data-jev-primary-status={state.state}>{visibleStatus}</dd></div>}
           {hasVerifiedReview && review?.completed_at && (
             <div><dt>검토 시각</dt><dd>{review.completed_at}</dd></div>
           )}
@@ -818,18 +837,21 @@ export default function ScannerAiReview(props: Props) {
         )}
         {choiceSaved?.status === "UNKNOWN_BILLING" && (
           <p className="scanner-jev-compact-note" role="status">
+            {choiceSaved.error_code?.startsWith("TYPESAFE_PROVIDER_") && jevProblem(choiceSaved.error_code)}
             JEV 호출 결과와 과금 여부를 확인할 수 없습니다. 자동 재실행하지 않습니다.
           </p>
         )}
         {canSubmitChoice && currentChoice?.preview ? (
           <div data-jev-choice-approval="true" className="scanner-jev-compact-note">
-            <p>실제 TypeSafe 모델로 전송될 검토 의견:</p>
-            <p>{currentChoice.preview.state.strategy_intent}</p>
+            <strong>TypeSafe로 보낼 내 의견</strong>
             <p>{currentChoice.preview.state.review_notes}</p>
-            <p>{currentChoice.preview.state.internal_risk_rule_description}</p>
-            <p>검토 기간: {currentChoice.preview.state.horizon_intent}
-              {" · 모델: "}{currentChoice.preview.model}
-              {" · 추정 입력 비용 상한: "}
+            <details><summary>질문과 전송 내용 전체 보기</summary>
+              <pre>{JSON.stringify({state:currentChoice.preview.state,questions:currentChoice.preview.questions,
+                model:currentChoice.preview.model},null,2)}</pre>
+            </details>
+            <p>{({SHORT:"단기",MEDIUM:"중기",LONG:"장기"} as Record<string,string>)[currentChoice.preview.state.horizon_intent]}
+              {" · "}{currentChoice.preview.model}
+              {" · 추정 비용 상한 "}
               {currentChoice.preview.cost_policy
                 ? "$" + currentChoice.preview.cost_policy.estimated_cost_ceiling_usd.toFixed(6)
                 : "확인 불가"}
@@ -840,16 +862,30 @@ export default function ScannerAiReview(props: Props) {
               위 정보의 외부 전송과 이번 1회 유료 호출을 승인합니다.
             </label>
             <button type="button" onClick={() => void submitChoice()}
-              disabled={!choiceConsent || choiceSubmitting || authoredBusy}>
+              disabled={!choiceConsent || choiceSubmitting || authoredBusy || choiceSubmitError}>
               {choiceSubmitting ? "실제 검토 요청 중" : "승인한 JEV 검토 1회 실행"}
             </button>
-            {choiceSubmitError && <p role="alert">실행 요청이 완료되지 않았습니다. 요청 기록을 먼저 확인하세요.</p>}
+            {choiceSubmitError && <div role="alert">
+              <p>요청 결과가 불확실하거나 승인이 만료됐어요. 먼저 기록을 확인하세요.</p>
+              <button type="button" onClick={()=>{
+                clearChoicePreparation();
+                void reloadChoiceForThisStock();
+              }}>기록과 승인 상태 다시 확인</button>
+            </div>}
           </div>
+        ) : setup ? (
+          !manual || !setup.model ? <button type="button" className="jev-primary" onClick={jev.open}>Jev 연결 설정</button>
+            : missingPeriod ? <button type="button" onClick={()=>{
+              const period = document.getElementById("scanner-horizon-choice");
+              const details = period?.closest("details");
+              if (details) details.open=true;
+              period?.focus();
+            }}>기간 선택 후 후보 다시 찾기 ↑</button> : null
         ) : (
           <button type="button" disabled title={unavailableReason}>JEV 검토 실행 (사용 불가)</button>
         )}
-        {state.state === "FEATURE_PENDING" && <small className="scanner-jev-compact-note">{unavailableReason}</small>}
-        {!hasVerifiedReview && (
+        {!setup && state.state === "FEATURE_PENDING" && <small className="scanner-jev-compact-note">{unavailableReason}</small>}
+        {!setup && !hasVerifiedReview && (
           <details key={selectedKey} data-jev-b-fit-check="true"
             onToggle={event => {
               if (event.currentTarget.open && (!selectedFit || selectedFit.state === "error") && captureId) {
@@ -870,7 +906,7 @@ export default function ScannerAiReview(props: Props) {
             {loading ? "결과 확인 중…" : "저장된 결과 새로고침"}
           </button>
         )}
-        {((!hasVerifiedReview && state.state !== "FEATURE_PENDING") || currentChoice?.status === "NOT_READY"
+        {!setup && ((!hasVerifiedReview && state.state !== "FEATURE_PENDING") || currentChoice?.status === "NOT_READY"
           || choiceLookupErrorKey === selectedKey) && (
           <small className="scanner-jev-compact-note" data-jev-unavailable-reason="true">
             {choiceLookupErrorKey === selectedKey
@@ -885,10 +921,12 @@ export default function ScannerAiReview(props: Props) {
           </small>
         )}
       </div>
+      {(!setup || (manual && captureId && !missingPeriod && (currentChoice || currentAuthored?.available))) &&
       <details key={selectedKey + ":authored"} className="scanner-jev-motion-details"
+        open={!!setup?.model && !choiceSaved && !canSubmitChoice}
         data-jev-b4-authored="true"
         onToggle={event => {if (event.currentTarget.open && !currentAuthored) void loadAuthoredNote();}}>
-        <summary>직접 작성한 종목 검토 의견 등록 (선택)</summary>
+        <summary>{setup ? "내 의견 작성 · 24~380자" : "직접 작성한 종목 검토 의견 등록 (선택)"}</summary>
         {!currentAuthored ? (
           <div><p role="status">{authoredMessage || "저장된 의견을 확인하는 중..."}</p>
             {authoredMessage && <button type="button" onClick={() => void loadAuthoredNote()}>다시 확인</button>}
@@ -904,7 +942,16 @@ export default function ScannerAiReview(props: Props) {
             <textarea rows={3} maxLength={380} value={authoredNote}
               style={{width:"100%",boxSizing:"border-box"}}
               placeholder="이 종목에 대해 내가 직접 세운 가설과 다시 확인하고 싶은 점을 짧게 적으세요."
-              onChange={event => setAuthoredNote(event.currentTarget.value)}/>
+              aria-label="Jev에 검토할 내 의견"
+              onChange={event => {
+                setAuthoredNote(event.currentTarget.value);
+                setAuthoredOriginal(false);
+                setAuthoredNoExternal(false);
+                setAuthoredTransfer(false);
+                setChoiceConsent(false);
+                if (currentChoice?.preview) clearChoicePreparation();
+              }}/>
+            <small>{authoredNote.trim().length} / 380자</small>
             <label><input type="checkbox" checked={authoredOriginal}
               onChange={value => setAuthoredOriginal(value.currentTarget.checked)} />
               내가 직접 처음 작성한 의견입니다.</label>
@@ -920,16 +967,16 @@ export default function ScannerAiReview(props: Props) {
                   || !authoredOriginal || !authoredNoExternal || !authoredTransfer}>
                 로컬 의견 저장
               </button>
-              <button type="button" disabled={authoredBusy || choiceSubmitting}
+              {!setup && <button type="button" disabled={authoredBusy || choiceSubmitting}
                 onClick={() => void verifyChoiceModel()}>
                 TypeSafe 사용 모델 확인 (읽기 전용)
-              </button>
+              </button>}
             </div>
             {authoredMessage && <p role="status">{authoredMessage}</p>}
             <small>독자 작성 여부는 본인 확인에 기반하며 자동으로 법적 권리가 증명되는 것은 아닙니다.</small>
           </div>
         )}
-      </details>
+      </details>}
       <details className="scanner-jev-motion-details scanner-jev-developer-details"
         data-jev-developer-details="true"
         open={developerOpen}

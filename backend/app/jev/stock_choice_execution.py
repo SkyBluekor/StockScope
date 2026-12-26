@@ -267,6 +267,15 @@ class StockChoiceService:
                     base["reason_code"] = "B4_NOTE_NOT_REGISTERED"
                 return base
             prepared = _prepare_request(identity, evidence, model_id=self.model_id)
+            # Model discovery expires on restart. A matching stored result remains
+            # readable then, without issuing an approval for a fallback model.
+            previous = base["latest_review"]
+            if (previous and self.cost_policy is not None
+                    and previous["input_hash"] == prepared["input_hash"]
+                    and previous["question_hash"] == QUESTION_HASH
+                    and self.cost_policy.registry.active() is None):
+                base["reason_code"] = "B4_MODEL_NOT_DISCOVERED"
+                return base
             # A stored result for an older note/model must never appear as
             # the current review of the newly authored input.
             if (base["latest_review"] is not None
@@ -284,6 +293,7 @@ class StockChoiceService:
             "reason_code": "AWAITING_EXPLICIT_APPROVAL",
             "preview": {
                 "state": prepared["request_body"]["state"],
+                "questions": prepared["request_body"]["questions"],
                 "request_body_sha256": prepared["request_body_sha256"],
                 "review_identity": prepared["review_identity"],
                 "question_hash": QUESTION_HASH,

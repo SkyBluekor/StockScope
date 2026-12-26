@@ -1,3 +1,4 @@
+import { JevSetupButton } from "./components/JevSetup";
 import TabIcon from "./components/TabIcon";
 import { useEffect, useRef, useState } from "react";
 import { normalizeScannerOrigin, type ScannerOriginEvidence } from "./services/scannerOrigin";
@@ -1066,6 +1067,7 @@ const strategyName: Record<string, string> = {
             <TabIcon name={theme === "dark" ? "sun" : "moon"}/>
             <b>{theme === "dark" ? "라이트" : "다크"}</b>
           </button>
+          <JevSetupButton fallback={
           <button
             type="button"
             className={`jev-mode-toggle ${jevReviewFeature?.available === true && jevReviewFeature.feature_status === "ACTIVE" ? (jevReviewEnabled ? "on" : "off") : "unavailable"}`}
@@ -1093,6 +1095,7 @@ const strategyName: Record<string, string> = {
               <span className="jev-mode-switch" aria-hidden="true"><i /></span>
             )}
           </button>
+          }/>
           <div className="header-status">
             {activeDataTask && (
               <button

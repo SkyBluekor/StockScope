@@ -1,5 +1,6 @@
+import {useReviewBudget} from "./ReviewBudget";
 import {MoreInfo} from "./ReadingMode";
-import {performanceSeed} from "../services/seedPlan";
+
 import CaptureObservationJournal from "./CaptureObservationJournal";
 import {strategyLabel,strategySearch} from "../services/strategyLabels";
 import {useEffect, useRef, useState} from "react";
@@ -70,11 +71,10 @@ export default function SavedLossReview(){
       sourcePanel.current?.scrollIntoView({block:"start"});
     }
   }, [source]);
-  const [windowDays,setWindowDays]=useState(30),[days,setDays]=useState(20),[budget,setBudget]=useState(()=>String(performanceSeed()?.purchase_budget_won??1000000)),[cost,setCost]=useState(()=>String(performanceSeed()?.round_trip_cost_pct??.3));
+  const [windowDays,setWindowDays]=useState(30),[days,setDays]=useState(20);
+  const {cost,setCost,amount,fee,valid,input}=useReviewBudget();
   const [busy,setBusy]=useState(false),[error,setError]=useState(""),[report,setReport]=useState<Report|null>(null);
   const [filter,setFilter]=useState("ALL"),[search,setSearch]=useState(""),[cooldown,setCooldown]=useState(5),[page,setPage]=useState(0);
-  const amount=Number(budget),fee=Number(cost);
-  const valid=budget.trim()!==""&&cost.trim()!==""&&Number.isInteger(amount)&&amount>=1&&amount<=100000000&&Number.isFinite(fee)&&fee>=0&&fee<=5;
   const a=report?.assumptions,c=report?.coverage;
   const dirty=!!a&&(a.window_days!==windowDays||a.holding_days!==days||a.purchase_budget_won!==amount||a.round_trip_cost_pct!==fee);
   const rows=(report?.losses??[]).filter(r=>(filter==="ALL"||r.classification===filter)&&[r.name,r.ticker,strategySearch(r.strategy)].some(v=>String(v??"").toLowerCase().includes(search.trim().toLowerCase())));
@@ -96,7 +96,7 @@ export default function SavedLossReview(){
   return <section className="scanner-capture-journal paper-review" aria-label="추천 실패 분석">
     <header className="scanner-capture-journal-head"><div><strong>추천 실패 분석</strong></div></header>
     <div className="paper-controls"><label>조회 기간<select value={windowDays} disabled={busy} onChange={e=>setWindowDays(Number(e.target.value))}>{[[7,"1주"],[30,"1개월"],[90,"3개월"]].map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
-      <label>종목당 가상 원금<input type="number" min="1" max="100000000" value={budget} disabled={busy} onChange={e=>setBudget(e.target.value)}/></label>
+      {input(busy)}
       <label>보유기간<select value={days} disabled={busy} onChange={e=>setDays(Number(e.target.value))}>{[5,10,20].map(v=><option key={v} value={v}>{v}거래일</option>)}</select></label>
       <label>왕복 비용 (%)<input type="number" min="0" max="5" step=".05" value={cost} disabled={busy} onChange={e=>setCost(e.target.value)}/></label>
       <button type="button" className="paper-run" disabled={busy||!valid} onClick={()=>void run()}>{busy?"분석 중…":"저장 추천 실패 분석"}</button></div>

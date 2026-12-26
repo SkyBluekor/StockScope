@@ -2395,3 +2395,101 @@ test("icons and optional explanations keep risk visible without changing a scan"
   expect(calls.filter(c=>c.method==="POST")).toEqual([]);
   expect([...pageErrors,...violations]).toEqual([]);
 });
+
+test("quick budget, entry filter and name or code search preserve source order and cost allowance",async({page},info)=>{
+  const {calls,pageErrors,violations}=await setup(page,{allocation:true,seed:true});
+  await page.getByRole("button",{name:"10만",exact:true}).click();
+  await expect(page.getByLabel("시드머니 (원)")).toHaveValue("100,000");
+  const filters=page.getByRole("group",{name:"분석 당시 후보 구분"});
+  await expect(filters).toContainText("진입 후보 1");
+  for(const width of [1280,390,320]){
+    await page.setViewportSize({width,height:865});
+    for (const area of [filters,page.getByRole("group",{name:"시드머니 빠른 선택"})])
+      expect(await area.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    await page.screenshot({path:info.outputPath("quick-"+width+".png"),animations:"disabled"});
+  }
+  await filters.getByRole("button",{name:/진입 후보/}).click();
+  await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toBeVisible();
+  const query=page.getByRole("searchbox",{name:"후보 내 검색"});
+  await query.fill("012345");
+  await expect(page.getByText("일치하는 후보가 없어요.")).toBeVisible();
+  await expect(page.locator(".scanner-selected-detail")).toHaveCount(0);
+  await filters.getByRole("button",{name:/대기/}).click();
+  await expect(page.locator(".scanner-compare-rank")).toHaveText("2");
+  await query.fill("소 액");
+  await expect(page.locator(".scanner-selected-head")).toContainText("가상 소액 후보");
+  await page.getByRole("button",{name:"초기화",exact:true}).click();
+  await expect(query).toHaveValue("");
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"성과·검증"}).click();
+  await page.getByRole("button",{name:"추천별 성과",exact:true}).click();
+  await expect(page.getByLabel("종목당 한도 (비용 포함)")).toHaveValue("100000");
+  await expect(page.getByText("매수원금 최대 99,700원",{exact:true})).toBeVisible();
+  await page.getByLabel("왕복 비용 (%)",{exact:true}).fill("0");
+  await expect(page.getByText("매수원금 최대 100,000원",{exact:true})).toBeVisible();
+  expect(calls.filter(c=>c.method==="POST")).toEqual([]);
+  expect([...pageErrors,...violations]).toEqual([]);
+});
+
+test("Jev setup connects separately from a paid opinion, and never activates automatic review",async({page},info)=>{
+  const {pageErrors,violations}=await setup(page);
+  const choice="**/api/simulation/jev/stock-choice/";
+  let enabled=false,model=null,note=null,paid=0,verified=0;
+  const stock={capture_id:"old-cap",sample_index:0,market:"KOSPI",ticker:"145720",snapshot_hash:"saved",horizon_intent:"SHORT"};
+  await page.route(choice+"setup",route=>{
+    if(route.request().method()==="POST"){
+      expect(route.request().postDataJSON()).toEqual({enabled:true,confirm_local_setup:true});
+      enabled=true;
+    }
+    return fulfill(route,{enabled,managed:false,key_configured:true,paid_model_calls:0,model,
+      storage:enabled?"READY":"CHOICE_MIGRATION_REQUIRED"});
+  });
+  await page.route(choice+"models/verify",route=>{
+    verified++;
+    model="jev-1.16.0";
+    return fulfill(route,{model,status:"VERIFIED",paid_model_calls:0,expires_in_seconds:3600,model_count:1});
+  });
+  await page.route(choice+"authored?**",route=>fulfill(route,{available:true,note,note_version:note?1:null,
+    status:note?"STORED":"NOT_REGISTERED",candidate:stock}));
+  await page.route(choice+"authored",route=>{
+    note=route.request().postDataJSON().note;
+    return fulfill(route,{status:"STORED",note_version:1});
+  });
+  await page.route(choice+"preview?**",route=>fulfill(route,{
+    status:note?"PREVIEW_READY":"NOT_READY",candidate:stock,model_requested:model,
+    reason_code:"B4_NOTE_NOT_REGISTERED",latest_review:paid?{...stock,canonical_capture_id:"old-cap",status:"VALID",
+      priority_choice:"CHECK_RISK_CONTEXT",model_returned:model,cost_unknown:false,cost_usd:.00001}:null,
+    preview:note?{state:{strategy_intent:"test",review_notes:note,horizon_intent:"SHORT",internal_risk_rule_description:"test"},
+      request_body_sha256:"fixture",cost_policy:{estimated_cost_ceiling_usd:.000504},model}:null,approval_token:note?"local":null,
+  }));
+  await page.route(choice+"reviews",route=>{
+    expect(route.request().postDataJSON().explicit_approval).toBe(true);
+    paid++;
+    return fulfill(route,{status:"VALID"});
+  });
+  await page.reload();
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole("button",{name:"Jev AI 연결 설정"}).click();
+  const dialog=page.getByRole("dialog",{name:"Jev AI 연결"});
+  await expect(dialog).toContainText("설정됨");
+  expect(verified+paid).toBe(0);
+  await dialog.getByRole("button",{name:"저장소 준비 및 모델 확인"}).click();
+  await expect(dialog).toContainText("jev-1.16.0");
+  await page.screenshot({path:info.outputPath("connected.png")});
+  await dialog.getByRole("button",{name:"닫기"}).click();
+  await page.getByRole("tab",{name:"AI 검토"}).click();
+  const form=page.locator("[data-jev-b4-authored]");
+  await expect(form).toBeVisible();
+  await form.getByRole("textbox").fill("내가 세운 가설이 틀렸을 때 어떤 근거부터 다시 점검할지 검토하고 싶습니다.");
+  for (const box of await form.getByRole("checkbox").all()) await box.check();
+  await form.getByRole("button",{name:"로컬 의견 저장"}).click();
+  const approval=page.locator("[data-jev-choice-approval]");
+  await expect(approval).toContainText("0.000504");
+  await expect(approval.getByRole("button")).toBeDisabled();
+  expect(verified).toBe(1);expect(paid).toBe(0);
+  await approval.getByRole("checkbox").check();
+  await approval.getByRole("button").click();
+  await expect(page.locator("[data-jev-choice-stored]")).toContainText("위험 조건을 먼저 재확인");
+  await expect(approval).toHaveCount(0);
+  expect(paid).toBe(1);expect([...pageErrors,...violations]).toEqual([]);
+});

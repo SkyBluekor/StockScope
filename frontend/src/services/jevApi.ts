@@ -209,6 +209,7 @@ export type JevStockChoicePreview = {
   };
   latest_review: JevStockChoiceSaved | null;
   preview: null | {
+    questions?: Record<string,unknown>;
     state: {
       review_scope: string; strategy_intent: string;
       review_notes: string; horizon_intent: string;
@@ -791,4 +792,46 @@ export function startJevSyntheticDemo() {
       headers: { "X-StockScope-Synthetic-Demo": "confirmed" },
     },
   );
+}
+
+export type JevSetup = {
+  key_configured: boolean;
+  storage: string;
+  enabled: boolean;
+  managed: boolean;
+  model: string | null;
+  paid_model_calls: 0;
+};
+
+export async function jevSetup(enabled?: boolean) {
+  const state = await jevJson<JevSetup>("/api/simulation/jev/stock-choice/setup",
+    enabled === undefined ? {cache:"no-store"} : {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({enabled, confirm_local_setup:true}),
+    });
+  if (!state || typeof state.enabled !== "boolean" || typeof state.managed !== "boolean"
+    || typeof state.key_configured !== "boolean" || typeof state.storage !== "string"
+    || (state.model !== null && typeof state.model !== "string") || state.paid_model_calls !== 0)
+    throw new Error("JEV_SETUP_UNAVAILABLE");
+  return state;
+}
+
+export function jevProblem(error: unknown) {
+  const code = error instanceof SimulationApiError ? error.code : typeof error === "string" ? error : "";
+  const messages: Record<string,string> = {
+    JEV_API_KEY_MISSING:"프로젝트 루트 .env에서 JEV_API_KEY를 확인해 주세요.",
+    TYPESAFE_PROVIDER_AUTH_ERROR:"TypeSafe가 인증을 거부했어요. API 키와 계정 권한을 확인해 주세요.",
+    TYPESAFE_PROVIDER_INSUFFICIENT_CREDITS:"TypeSafe 잔액이 부족해요. 계정의 결제 내역을 확인해 주세요.",
+    TYPESAFE_PROVIDER_RATE_LIMIT:"요청 한도에 도달했어요. 잠시 후 다시 확인하세요.",
+    TYPESAFE_MODELS_NETWORK_ERROR:"TypeSafe에 연결할 수 없어요. 네트워크를 확인하세요.",
+    TYPESAFE_MODELS_TIMEOUT:"TypeSafe 연결 시간이 초과됐어요.",
+    B4_MODELS_EMPTY:"이 계정에 사용 가능한 Jev 버전이 없어요.",
+    B4_MANAGED_SETTING:"서버의 Jev 설정이 고정되어 있어요.",
+    CHOICE_SETUP_FAILED:"백업과 저장소 준비에 실패했어요. 디스크 공간과 파일 권한을 확인하세요.",
+    CHOICE_BACKUP_FAILED:"백업을 확인하지 못해 저장소 변경을 중단했어요.",
+    CHOICE_APPROVAL_INVALID_OR_EXPIRED:"승인 시간이 지났어요. 전송 내용을 다시 확인하세요.",
+    CHOICE_HORIZON_INVALID:"AI 검토 기간을 정한 뒤 후보를 다시 찾아 주세요.",
+    B4_NOTE_INVALID_OR_EXTERNAL_MATERIAL:"직접 쓴 한 줄 의견만 입력하세요. 시세, 기사, 링크, 계좌 정보는 제외하세요.",
+  };
+  return messages[code ?? ""] ?? "서버 연결과 Jev 설정을 다시 확인하세요.";
 }

@@ -1,3 +1,4 @@
+import {useReviewBudget} from "./ReviewBudget";
 import { MoreInfo } from "./ReadingMode";
 import {performanceSeed} from "../services/seedPlan";
 import { useEffect, useState } from "react";
@@ -83,17 +84,14 @@ const label = (s?: string) => s ? labels[s] || s.replace(/_/g, " ") : "—";
 
 function RecommendationSeriesReview() {
   const [windowDays,setWindowDays]=useState(30);
-  const [budget,setBudget]=useState(()=>String(performanceSeed()?.purchase_budget_won??1000000));
+  const {cost,setCost,amount,fee,valid,input}=useReviewBudget();
   const [days,setDays]=useState(20);
-  const [cost,setCost]=useState(()=>String(performanceSeed()?.round_trip_cost_pct??.3));
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
   const [pages,setPages]=useState<Series[]>([]);
   const [filter,setFilter]=useState("ENTRY");
   const [search,setSearch]=useState("");
   const [page,setPage]=useState(0);
-  const amount=Number(budget), fee=Number(cost);
-  const valid=budget.trim()!==""&&cost.trim()!==""&&Number.isInteger(amount)&&amount>=1&&amount<=100000000&&Number.isFinite(fee)&&fee>=0&&fee<=5;
   const first=pages[0], last=pages[pages.length-1];
   const dirty=!!first&&(first.assumptions.window_days!==windowDays||first.assumptions.purchase_budget_won!==amount||first.assumptions.max_holding_days!==days||first.assumptions.round_trip_cost_pct!==fee);
   const rows=pages.flatMap(p=>p.rows);
@@ -131,7 +129,7 @@ function RecommendationSeriesReview() {
     <header className="scanner-capture-journal-head"><div><strong>추천별 가상 성과</strong></div></header>
     <div className="paper-controls">
       <label>조회 기간<select value={windowDays} disabled={busy} onChange={e=>setWindowDays(Number(e.target.value))}>{[[7,"1주"],[30,"1개월"],[90,"3개월"],[180,"6개월"],[365,"1년"],[0,"전체"]].map(([v,n])=><option key={v} value={v}>{n}</option>)}</select></label>
-      <label>종목당 가상 원금<input type="number" min="1" max="100000000" value={budget} disabled={busy} onChange={e=>setBudget(e.target.value)}/></label>
+      {input(busy)}
       <label>보유기간<select value={days} disabled={busy} onChange={e=>setDays(Number(e.target.value))}>{[5,10,20].map(n=><option key={n} value={n}>{n}거래일</option>)}</select></label>
       <label>왕복 비용 (%)<input type="number" min="0" max="5" step=".05" value={cost} disabled={busy} onChange={e=>setCost(e.target.value)}/></label>
       <button className="paper-run" disabled={!valid||busy} onClick={()=>void run()}>{busy?"계산 중…":"추천별 성과 계산"}</button>
@@ -392,9 +390,8 @@ function SingleRecommendationPerformanceReview() {
   const [captures, setCaptures] = useState<SavedCaptureJournalItem[]>([]);
   const [selected, setSelected] = useState("");
   const [offset, setOffset] = useState<number | null>(null);
-  const [budget, setBudget] = useState(()=>String(performanceSeed()?.purchase_budget_won??1000000));
+  const {cost,setCost,amount,fee,valid,input}=useReviewBudget();
   const [days, setDays] = useState(20);
-  const [cost, setCost] = useState(()=>String(performanceSeed()?.round_trip_cost_pct??.3));
   const [busy, setBusy] = useState(false);
   const [listBusy, setListBusy] = useState(false);
   const [report, setReport] = useState<Review | null>(null);
@@ -423,8 +420,6 @@ function SingleRecommendationPerformanceReview() {
     } catch { setError("이전 추천 목록 조회 실패"); }
     finally { setListBusy(false); }
   }
-  const amount = Number(budget), fee = Number(cost);
-  const valid = budget.trim() !== "" && cost.trim() !== "" && Number.isInteger(amount) && amount >= 1 && amount <= 100000000 && Number.isFinite(fee) && fee >= 0 && fee <= 5;
   async function evaluate() {
     if (!selected || !valid || busy) return;
     setBusy(true); setError(""); setReport(null);
@@ -462,7 +457,7 @@ function SingleRecommendationPerformanceReview() {
     {selected && <>
     <h3>회차별 가상 손익</h3>
     <div className="paper-controls">
-      <label>종목당 매수원금<input aria-label="종목당 매수원금" type="number" min="1" max="100000000" step="10000" value={budget} disabled={busy} onChange={e=>setBudget(e.target.value)}/></label>
+      {input(busy,"종목당 매수원금")}
       <div role="group" aria-label="보유기간 설정" style={{display:"flex",flexDirection:"column",gap:6,fontSize:".84rem",minWidth:120}}><span>보유기간 설정</span><span className="paper-segments">{[5,10,20].map(d=><button key={d} type="button" aria-label={d+"일"} aria-pressed={days===d} disabled={busy} onClick={()=>setDays(d)}>{d}일</button>)}</span></div>
       <label>왕복 비용 (%)<input aria-label="왕복 비용" type="number" min="0" max="5" step="0.05" disabled={busy} value={cost} onChange={e=>setCost(e.target.value)}/></label>
       <button className="paper-run" disabled={!selected || !valid || busy} onClick={()=>void evaluate()}>{busy ? "성과 계산 중…" : "추천 성과 계산"}</button>

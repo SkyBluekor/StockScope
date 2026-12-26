@@ -11,7 +11,6 @@ from __future__ import annotations
 from datetime import datetime, timedelta, timezone
 import hashlib
 import json
-import os
 from pathlib import Path
 import re
 import sqlite3
@@ -30,7 +29,7 @@ SCHEMA = "STOCKSCOPE_JEV_B4_AUTHORED_V1"
 ORIGIN = "USER_ORIGINALLY_AUTHORED_SELF_ATTESTED"
 RATE_USD_PER_MILLION_INPUT = 0.042
 RATE_REFERENCE = "https://help.typesafe.ai/articles/5187202169-how-much-does-jev-cost"
-RATE_VERIFIED_DATE = "2026-11-03"
+RATE_VERIFIED_DATE = "2026-12-26"
 # Client-side budget guard only, NOT a provider-enforced hard spending cap.
 MAX_REQUEST_BYTES = 3500
 MAX_ESTIMATED_INPUT_TOKENS = 12000   # conservative allowance, not actual tokenizer measurement
@@ -51,7 +50,10 @@ _FORBIDDEN = re.compile(
     r"api[_-]?key|app[_-]?secret|bearer\s|계좌번호|주민등록)",
     re.IGNORECASE,
 )
-_MODEL_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$")
+# GET /models may expose only the rolling alias. Always request a concrete
+# version in that case and require the returned version to match the preview.
+ALIAS_REQUEST_MODEL = "jev-1.16.0"
+_MODEL_RE = re.compile(r"jev-[0-9]{1,5}\.[0-9]{1,5}\.[0-9]{1,5}")
 
 
 def _now() -> str:
@@ -253,6 +255,7 @@ class LocalModelRegistry:
     """Only user-triggered read-only provider discovery adds active models."""
     def __init__(self):
         self._lock = RLock()
+        self._key_tag: bytes | None = None
         self._name: str | None = None
         self._verified_at: datetime | None = None
         self._refresh_generation = 0
@@ -261,33 +264,47 @@ class LocalModelRegistry:
         with self._lock:
             self._refresh_generation += 1
             self._name = None
+            self._key_tag = None
             self._verified_at = None
             return self._refresh_generation
 
     def confirm_from_provider(self, models: list[dict[str, str]], *,
-                              generation: int | None = None) -> dict[str, Any]:
+                              generation: int | None = None, key_tag: bytes | None = None) -> dict[str, Any]:
         candidates = sorted({
             row["name"] for row in models
             if isinstance(row, dict) and isinstance(row.get("name"), str)
             and _MODEL_RE.fullmatch(row["name"])
-            and row["name"].startswith("jev-")
         })
         with self._lock:
             if generation is not None and generation != self._refresh_generation:
                 raise StockChoiceExecutionError("B4_MODEL_REFRESH_SUPERSEDED")
+            if not candidates and any(isinstance(row, dict) and row.get("name") == "jev-latest"
+                                      for row in models):
+                candidates = [ALIAS_REQUEST_MODEL]
             if not candidates:
                 self._refresh_generation += 1
                 self._name = None
                 self._verified_at = None
                 raise StockChoiceExecutionError("B4_MODELS_EMPTY")
-            name = "jev-1.14.0" if "jev-1.14.0" in candidates else candidates[-1]
+            # Aliases can resolve to a different model than the approved request.
+            name = max(candidates, key=lambda n: tuple(map(int, n[4:].split("."))))
+            self._key_tag = key_tag
             self._name, self._verified_at = name, datetime.now(timezone.utc)
         return {"status": "VERIFIED", "model": name,
                 "expires_in_seconds": MODEL_VERIFICATION_TTL_SECONDS,
                 "model_count": len(candidates), "paid_model_calls": 0}
 
+    @staticmethod
+    def credential_tag() -> bytes | None:
+        from .typesafe_provider import load_typesafe_jev_api_key
+        key = load_typesafe_jev_api_key()
+        return hashlib.sha256(key.encode()).digest() if key else None
+
     def active(self) -> str | None:
         with self._lock:
+            if self._key_tag is not None and self._key_tag != self.credential_tag():
+                self.invalidate()
+                return None
             if (self._name is not None and self._verified_at is not None
                     and datetime.now(timezone.utc)-self._verified_at <
                     timedelta(seconds=MODEL_VERIFICATION_TTL_SECONDS)):
@@ -336,7 +353,3 @@ class ChoiceCostPolicy:
         return tokens * RATE_USD_PER_MILLION_INPUT / 1_000_000, (
             f"USD_0.042_PER_1M_INPUT_{RATE_VERIFIED_DATE}_ESTIMATE"
         )
-
-
-def local_authored_enabled() -> bool:
-    return os.getenv("STOCKSCOPE_JEV_B4_LOCAL_AUTHORED", "").strip() == "1"
