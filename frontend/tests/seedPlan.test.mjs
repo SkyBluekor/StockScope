@@ -48,3 +48,18 @@ test("only identical server-confirmed results can reclaim extended exploration",
     {input_fingerprint:{id:"b"}},{strategy_selection_policy:{policy_hash:"changed"}}])
     assert.equal(restoreExploration({...next,...change},last).exploration_rows,undefined);
 });
+
+test("loss budgets include fees, round down whole shares and preserve all unspent cash",()=>{
+  for (const [limit,count] of [[0,0],[1029,0],[1030,1],[2059,1],[2060,2],[9000,3]]) {
+    const p=allocate([row,{...row,code:"000002"}],budget,new Set(),date,limit);
+    assert.equal(p.positions[0]?.shares??0,count);
+    assert.ok(p.positions.every(x=>x.loss>=-limit));
+    assert.equal(p.cash+p.fees+p.cost,100000);
+  }
+  for (const value of [NaN,-1,3.6,Infinity]) assert.equal(allocate([row],budget,new Set(),date,value),null);
+  const odd={...row,current_price:10001};
+  assert.equal(allocate([odd],budget,new Set(),date,1031).positions.length,0);
+  assert.equal(allocate([odd],budget,new Set(),date,1032).positions[0].loss,-1032);
+  assert.equal(allocate([odd],budget,new Set(),date,2063).positions[0].shares,2);
+  assert.equal(allocate([row],budget,new Set(),date).positions[0].shares,3);
+});

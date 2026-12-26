@@ -72,3 +72,38 @@ def test_model_endpoint_cuts_off_after_gap_and_before_future(monkeypatch):
         with pytest.raises(HTTPException) as exc:
             run("000001", "KOSPI", date(2026,12,day), horizon)
         assert exc.value.status_code == status
+
+
+def test_extended_outlook_uses_only_confirmed_local_days(tmp_path, monkeypatch):
+    import json
+    import sqlite3
+    from datetime import timedelta
+
+    database = tmp_path / "history.db"
+    days = [date(2023, 1, 2) + timedelta(days=i) for i in range(1064)]
+    days = [day for day in days if day.weekday() < 5]
+    assert len(days) == 760
+    omitted = days[-5]
+    with sqlite3.connect(database) as conn:
+        conn.executescript("""
+            CREATE TABLE stock_daily(market, bas_dd, stock_code, row_json);
+            CREATE TABLE day_status(market, bas_dd, kind, status);
+        """)
+        for day in days:
+            key = day.strftime("%Y%m%d")
+            row = dict(date=day.isoformat(), open=100, high=105, low=90, close=102, volume=50)
+            conn.execute("INSERT INTO stock_daily VALUES ('KOSPI', ?, '000001', ?)",
+                         (key, json.dumps(row)))
+            conn.execute("INSERT INTO day_status VALUES ('KOSPI', ?, 'stock', ?)",
+                         (key, "missing" if day == omitted else "data"))
+    conn.close()
+    monkeypatch.setenv("STOCKSCOPE_MARKET_STORE_DB", str(database))
+    before = database.read_bytes()
+    chart = data_sources.stock_chart("000001", "KOSPI", "3y")
+    assert chart["count"] == chart["requested_bars"] == 756
+    assert chart["from_date"] == days[3].isoformat()
+    assert chart["to_date"] == days[-1].isoformat()
+    assert omitted.isoformat() not in {row["date"] for row in chart["bars"]}
+    assert days[-4].isoformat() in chart["session_breaks"]
+    assert data_sources.stock_chart("000001", "KOSPI", "1y")["count"] == 252
+    assert database.read_bytes() == before

@@ -74,7 +74,8 @@ import "./scannerUX.css";
 import PriceOutlook, { won } from "./PriceOutlook";
 import { restoreExploration } from "../services/seedPlan";
 import { ExtraStocks, SeedPortfolio, useSeedBudget } from "./SeedBudget";
-import { purchase } from "../services/priceOutlook";
+import { purchase, type Horizon } from "../services/priceOutlook";
+import { CandidateOutlook } from "./ProfitOutlook";
 
 type MarketScope = "ALL" | "KOSPI" | "KOSDAQ";
 type HorizonChoice = "LEGACY_UNSPECIFIED" | "SHORT" | "MEDIUM" | "LONG";
@@ -418,7 +419,7 @@ function CandidateCompareRow({
 }
 
 function CandidateDetail({
-  candidate, cap, fee,
+  candidate, cap, fee, requestedForecast,
   rank,
   aiReviewEnabled,
   aiReviewAvailable,
@@ -444,6 +445,7 @@ function CandidateDetail({
 }: {
   candidate: ScannerCandidate;
   cap: number | null; fee: number;
+  requestedForecast?: {days:Horizon};
   rank: number;
   aiReviewEnabled: boolean;
   aiReviewAvailable: boolean;
@@ -478,6 +480,7 @@ function CandidateDetail({
   const s29 = scannerCandidateEvidence(candidate, rank - 1);
   const plan = cap && purchase(cap, candidate.current_price, fee);
   const [activeTab, setActiveTab] = useState<"forecast" | "summary" | "strategy" | "ai" | "history">("summary");
+  useEffect(()=>{if (requestedForecast) setActiveTab("forecast");},[requestedForecast]);
   // Lives above tab panels so a manual quote survives tab switches, never stock switches.
   const { snapshot: quoteSnapshot, checkPrice } = useScannerQuote(candidate);
   const tabs = [
@@ -539,7 +542,7 @@ function CandidateDetail({
       </div>
       <div className="scanner-ux3-tab-panel" role="tabpanel" id={"scanner-tab-panel-" + activeTab}
         aria-labelledby={"scanner-tab-" + activeTab} tabIndex={0}>
-        {activeTab === "forecast" && <PriceOutlook basis={candidate} />}
+        {activeTab === "forecast" && <PriceOutlook basis={candidate} fee={fee} requested={requestedForecast} />}
         {activeTab === "summary" && (
           <div className="scanner-ux3-summary">
             {plan && <div className="seed-plan">
@@ -842,6 +845,7 @@ export default function ScannerPanel({
   const [workspaceTab, setWorkspaceTab] = useState<"analysis" | "history">("analysis");
   // Only a newly completed foreground job animates. Restored results stay still.
   const [revealJobId, setRevealJobId] = useState<string | null>(null);
+  const [forecastRequest,setForecastRequest]=useState<{row:ScannerCandidate;days:Horizon}>();
   const [selectedCandidateKey, setSelectedCandidateKey] = useState<string | null>(
     initialSession?.selectedCandidateKey
       ?? (initialSession?.result?.candidate_recheck ? null
@@ -1656,7 +1660,8 @@ export default function ScannerPanel({
     });
   }
 
-  function selectCandidateForReview(candidate: ScannerCandidate) {
+  function selectCandidateForReview(candidate: ScannerCandidate, days?:Horizon) {
+    setForecastRequest(days ? {row:candidate,days} : undefined);
     setSelectedCandidateKey(candidateKey(candidate));
     // On mobile the detail follows the list. On shorter desktops it may be
     // off-screen after expanding ten additional rows. Guide to it only then.
@@ -2340,6 +2345,8 @@ export default function ScannerPanel({
               value={keyword} onChange={e=>setKeyword(e.currentTarget.value)}/></label>
             {narrowed && <button type="button" onClick={clearFilters}>초기화</button>}
           </div>}
+          {visible.length>0 && !busy && !analysisDateMismatch && workspaceTab==="analysis" &&
+            <CandidateOutlook key={completedAt} rows={visible} fee={budget.fee} onOpen={selectCandidateForReview}/>}
           {affordable.length > 0 && !visible.length ? (
             <section className="scanner-no-candidate" role="status">
               <strong>{keyword.trim() ? "일치하는 후보가 없어요." : "이 조건에 맞는 후보가 없어요."}</strong>
@@ -2494,6 +2501,7 @@ export default function ScannerPanel({
               {selectedCandidate && (
                 <div id="scanner-selected-details" className={"scanner-ux3-detail-shell" + (showMore ? " expanded-candidates" : "")}>
                 <CandidateDetail cap={cap} fee={budget.fee}
+                  requestedForecast={forecastRequest?.row===selectedCandidate ? forecastRequest : undefined}
                   key={candidateKey(selectedCandidate) + ":" + selectedCandidate.data_date + ":" + String(completedAt ?? "unconfirmed")}
                   candidate={selectedCandidate}
                   rank={selectedRank}

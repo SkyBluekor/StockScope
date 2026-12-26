@@ -1,7 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { accuracy, readPredictions, record, score } from "../src/services/outlookLedger.ts";
+import { accuracy, profitAccuracy, readPredictions, record, score } from "../src/services/outlookLedger.ts";
 import { confirmedCloses } from "../src/services/priceOutlook.ts";
+import { evaluateProfit, profitOutlook, realizedNet } from "../src/services/profitOutlook.ts";
 
 const basis={code:"000001",market:"KOSPI",data_date:"2026-12-01",current_price:100};
 const chart={ticker:basis.code,market:basis.market,source:"MARKET_STORE_CONFIRMED_EOD",session_breaks:[],
@@ -44,4 +45,88 @@ test("ledger is local, first prediction wins and historical views are not added"
   data="invalid";
   assert.throws(()=>record(current,basis,prices));
   assert.equal(data,"invalid");
+});
+
+function history(count=756){
+  const bars=Array.from({length:count},(_,i)=>({
+    date:new Date(Date.parse(basis.data_date)-(count-1-i)*86400000).toISOString().slice(0,10),
+    open:"100",close:"100",volume:"1",
+  }));
+  return {...chart,range:"3y",bars,to_date:basis.data_date};
+}
+
+test("profit starts at the following open and break-even after costs is not a win",()=>{
+  const bars=[10000,11000,11033].map(n=>({open:n,close:n,volume:1}));
+  assert.equal(realizedNet(bars,.3),0);
+  assert.equal(realizedNet(bars,0),.3);
+  assert.equal(realizedNet(bars,1),-.7);
+  for (const change of [{open:0},{open:Infinity},{volume:0},{close:14000}]){
+    assert.equal(realizedNet([bars[0],{...bars[1],...change},bars[2]],.3),null);
+  }
+  const v=profitOutlook(history(121),basis,5,0);
+  assert.equal(v.count,20);
+  assert.equal(v.wins,0);
+  assert.equal(v.estimate.probability,1/22);
+  assert.equal(v.averageLoss,null);
+  assert.equal(profitOutlook(history(120),basis,5,0).estimate,null);
+});
+
+test("only independent eligible outcomes contribute, with no future bars or changed price window",()=>{
+  const c=history();
+  const extended={...c,bars:[...c.bars,{...c.bars[0],date:"2026-12-02",close:500}]};
+  assert.equal(confirmedCloses(extended,basis).length,252);
+  for(const [days,count] of [[5,147],[10,73],[20,36]]){
+    const value=profitOutlook(c,basis,days,.3);
+    assert.deepEqual(profitOutlook(extended,basis,days,.3),value);
+    assert.equal(value.count,count);
+    assert.equal(value.trials,count-12);
+    assert.equal(value.estimate.method,"frequency");
+    assert.ok(Math.abs(value.mean+.3)<1e-12);
+  }
+  for(const patch of [{market:"KOSDAQ"},{ticker:"002222"},{session_breaks:null},{source:"other"},
+    {bars:[null,...c.bars]},{session_breaks:[c.bars.at(-10).date]},{bars:[c.bars[0],...c.bars]}])
+    assert.equal(profitOutlook({...c,...patch},basis,5,.3),null);
+  const gap={...c,session_breaks:[c.bars[350].date]};
+  assert.equal(profitOutlook(gap,basis,5,.3).skipped,5);
+  c.bars[350].volume="0";
+  assert.equal(profitOutlook(c,basis,5,.3).skipped,6);
+  c.bars.at(-1).volume="0";
+  assert.equal(profitOutlook(c,basis,5,.3),null);
+});
+
+test("walk-forward comparisons require evidence for both trends and a recent advantage",()=>{
+  const cases=Array.from({length:52},(_,i)=>({rising:i%2===0,net:i%2===0?1:-2}));
+  const up=evaluateProfit(cases,true,.3);
+  assert.equal(up.estimate.method,"trend");
+  assert.equal(up.estimate.probability,30/34);
+  assert.equal(up.mean,-.5);
+  assert.equal(up.averageLoss,-2);
+  assert.ok(up.trendScore<up.baseScore);
+  assert.equal(evaluateProfit(cases.slice(0,31),true,.3).estimate.method,"frequency");
+  assert.equal(evaluateProfit(cases.map(r=>({...r,rising:true})),true,.3).estimate.method,"frequency");
+  const reversed=cases.map((r,i)=>i<38?r:{...r,net:-r.net});
+  const v=evaluateProfit(reversed,true,.3);
+  assert.ok(v.trendScore<v.baseScore);
+  assert.equal(v.estimate.method,"frequency");
+});
+
+test("first forecast freezes fees, scores net once and excludes overlapping bets and legacy rows",()=>{
+  let data=null;
+  globalThis.localStorage={getItem:()=>data,setItem:(_,v)=>{data=v;}};
+  const c=history(441);
+  const first=record(c,basis,confirmedCloses(c,basis),.5);
+  assert.deepEqual(record(c,basis,confirmedCloses(c,basis),0),first);
+  assert.equal(first.filter(p=>p.profit?.fee===.5).length,3);
+  const future={...chart,bars:chart.bars.map(b=>({...b,open:100,volume:10}))};
+  const saved={...first.find(p=>p.days===5),saved:row.saved};
+  const done=score(saved,future);
+  assert.equal(done.net,9.5);
+  assert.equal(score(saved,{...future,bars:future.bars.map(b=>({...b,volume:0}))}).net,undefined);
+  assert.equal(score(row,future).net,undefined);
+  const later={...done,date:done.end,end:"2026-12-15",net:-3.5};
+  const check=profitAccuracy([later,score(row,future),{...done,date:"2026-12-02"},done,saved],5);
+  assert.deepEqual([check.count,check.wins,check.average,check.actual,check.overlap],[2,1,3,50,1]);
+  assert.equal(check.error,check.baseline);
+  assert.equal(profitAccuracy([later,done],20),null);
+  assert.equal(profitAccuracy([{...done,excluded:"late"}],5),null);
 });

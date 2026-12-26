@@ -2,15 +2,22 @@ import { MoreInfo } from "./ReadingMode";
 import { ModelReview } from "./OutlookReview";
 import { record } from "../services/outlookLedger";
 import { useEffect, useState } from "react";
-import { fetchStockChart } from "../services/api";
+import { fetchStockChart, type StockChartResponse } from "../services/api";
+import { readBudget } from "../services/seedPlan";
+import { profitOutlook } from "../services/profitOutlook";
+import { ProfitSummary } from "./ProfitOutlook";
 import { confirmedCloses, forecast, horizons, minSamples, type Horizon, type PriceBasis } from "../services/priceOutlook";
 import "./priceOutlook.css";
 
 export const won = (n: number) => Math.round(n).toLocaleString("ko-KR") + "원";
 
-export default function PriceOutlook({ basis }: { basis: PriceBasis }) {
+export default function PriceOutlook({ basis, fee=readBudget().fee, requested }: {
+  basis: PriceBasis; fee?: number; requested?: {days:Horizon};
+}) {
   const { code, market, data_date, current_price } = basis;
-  const [days, setDays] = useState<Horizon>(5);
+  const [days, setDays] = useState<Horizon>(requested?.days ?? 5);
+  const [chart,setChart]=useState<StockChartResponse|null>(null);
+  useEffect(()=>{if (requested) setDays(requested.days);},[requested]);
   const [retry, setRetry] = useState(0);
   const [closes, setCloses] = useState<number[] | null>();
   const [saved, setSaved] = useState("");
@@ -21,15 +28,17 @@ export default function PriceOutlook({ basis }: { basis: PriceBasis }) {
     setFailed(false);
     setSaved("");
     setCloses(undefined);
+    setChart(null);
     const timer = window.setTimeout(() => {
-      fetchStockChart(code, market, "1y").then(chart => {
+      fetchStockChart(code, market, "3y").then(chart => {
         if (cancelled) return;
         const source = { code, market, data_date, current_price };
         const history = confirmedCloses(chart, source);
         setCloses(history);
+        setChart(chart);
         if (history) {
           try {
-            const rows = record(chart, source, history);
+            const rows = record(chart, source, history, fee);
             if (rows.some(p=>p.market===market && p.code===code && p.date===data_date))
               setSaved("최초 예측 저장 · 오늘에서 채점");
             else if (data_date!==chart.to_date) setSaved("과거 기준일 조회 · 새 채점 대상에서 제외");
@@ -38,7 +47,7 @@ export default function PriceOutlook({ basis }: { basis: PriceBasis }) {
       }).catch(() => { if (!cancelled) setFailed(true); });
     }, 0);
     return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [code, market, data_date, current_price, retry]);
+  }, [code, market, data_date, current_price, retry, fee]);
 
   const view = closes && forecast(closes, days);
   return (
@@ -59,12 +68,13 @@ export default function PriceOutlook({ basis }: { basis: PriceBasis }) {
           종목 분석에서 1년 차트 데이터를 준비하세요.
         </p> : <>
           <small>{data_date} 종가 {won(current_price!)} 기준 · {days}거래일 뒤</small>
+          <ProfitSummary view={chart ? profitOutlook(chart,basis,days,fee) : null} days={days} fee={fee}/>
           <div className="outlook-numbers">
             <div><small>예상 종가</small><strong>{won(view.estimate)} <em>{view.change > 0 ? "+" : ""}{view.change.toFixed(2)}%</em></strong></div>
             <div><small>과거 변동 기준 범위</small><strong>{won(view.low)} ~ {won(view.high)}</strong></div>
           </div>
           <small>과거 {view.count}개 구간 · 실제 가격은 범위를 벗어날 수 있어요.</small>
-          {saved && <p>{saved}</p>}
+          {saved && <small className="profit-saved">{saved}</small>}
           {view.trials < 10 && <p>과거 검증 {view.trials}회 · 오차를 판단할 표본이 적어요.</p>}
           {view.error!==null && view.flatError!==null && view.error>=view.flatError && <p>과거에는 종가 유지 가정보다 오차가 작지 않았어요.</p>}
           <ModelReview key={days} basis={basis} days={days}/>

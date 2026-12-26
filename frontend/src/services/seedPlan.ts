@@ -34,9 +34,10 @@ export function performanceSeed() {
   };
 }
 
-export function allocate(rows: ScannerCandidate[], budget: Budget, held: Set<string>, date: string) {
+export function allocate(rows: ScannerCandidate[], budget: Budget, held: Set<string>, date: string, lossLimit?: number) {
   const settings = seedPlan(budget);
   if (!settings) return null;
+  if (lossLimit !== undefined && (!Number.isSafeInteger(lossLimit) || lossLimit < 0)) return null;
   const {cap, slots, fee} = settings;
   const used = new Set(held);
   const positions = [];
@@ -57,7 +58,14 @@ export function allocate(rows: ScannerCandidate[], budget: Budget, held: Set<str
         || !price || !Number.isSafeInteger(price) || price <= 0
         || !stop || !Number.isFinite(stop) || stop <= 0 || stop >= price
         || !target || !Number.isFinite(target) || target <= price) continue;
-    const order = purchase(cap,price,fee);
+    // Round the stop distance up to a won before sizing. The aggregate
+    // round-trip fee is reserved once by purchase(), including fractional won.
+    let maxShares: number | undefined;
+    if (lossLimit !== undefined) {
+      const riskBp = BigInt(Math.ceil(price - stop)) * 10000n + BigInt(price) * BigInt(Math.round(fee * 100));
+      maxShares = Number(BigInt(lossLimit) * 10000n / riskBp);
+    }
+    const order = purchase(cap, price, fee, maxShares);
     if (!order) continue;
     const {shares,cost,remaining} = order;
     const fees = cap - remaining - cost;

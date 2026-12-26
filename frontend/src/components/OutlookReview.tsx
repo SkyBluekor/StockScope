@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
 import { fetchStockChart } from "../services/api";
 import { horizons, type PriceBasis, type Horizon } from "../services/priceOutlook";
-import { accuracy, readPredictions, record, type Prediction } from "../services/outlookLedger";
+import { MoreInfo } from "./ReadingMode";
+import { minimumBlocks } from "../services/profitOutlook";
+import { accuracy, profitAccuracy, readPredictions, record, type Prediction } from "../services/outlookLedger";
 
 const money=(v:number)=>Math.round(v).toLocaleString("ko-KR")+"원";
 const pct=(n:number)=>n.toFixed(1)+"%";
@@ -59,7 +61,7 @@ export function PredictionReview({date}:{date?:string|null}) {
         for(const p of stocks.values()){
           if(!active)break;
           try{
-            const chart=await fetchStockChart(p.code,p.market,"1y");
+            const chart=await fetchStockChart(p.code,p.market,"3y");
             if(active)record(chart);
           }catch{if(active)setFailed(true);}
         }
@@ -71,6 +73,7 @@ export function PredictionReview({date}:{date?:string|null}) {
   if(!rows.length&&!failed)return null;
   const visible=rows.filter(p=>filter==="ALL"||filter===String(p.days));
   const stats=accuracy(visible);
+  const results=horizons.map(days=>({days,check:profitAccuracy(visible,days)}));
   return <details className="seed-extra outlook-history">
     <summary>주가 예측 성적표 · 전체 {rows.length}건 중 {rows.filter(p=>p.actual).length}건 채점</summary>
     <div className="outlook-head">
@@ -81,14 +84,28 @@ export function PredictionReview({date}:{date?:string|null}) {
       <button disabled={busy} onClick={()=>setReload(n=>n+1)}>{busy?"확인 중…":"저장 시세로 다시 확인"}</button>
     </div>
     {failed && <p role="alert">일부 기록이나 일봉을 불러오지 못했어요. 미확인 결과는 채점에서 제외해요.</p>}
+    {results.map(({days,check})=>{
+      return check && <div key={days} className="profit-check">
+        <b>{days}거래일</b><span>평균 추정 {pct(check.predicted)}</span>
+        <strong>수익 비율 {pct(check.actual)} ({check.wins}/{check.count})</strong>
+        <small>가상 평균 {pct(check.average)} · 중복 기간 {check.overlap}건 제외{check.count<minimumBlocks?" · 표본 부족":""}</small>
+      </div>;
+    })}
     {stats && <div className="seed-plan"><strong>방향 적중 {pct(stats.direction)}</strong><span>범위 안 {pct(stats.coverage)}</span>
       <span>평균 절대 백분율 오차 {pct(stats.error)} · 종가 유지 {pct(stats.flat)}</span></div>}
-    <p>이 브라우저에서 처음 확인한 중앙값 예측을 저장해요. 휴장 여부 또는 일봉이 불명확하면 채점을 미뤄요. 기간이 겹치는 기록도 포함돼요.</p>
-    <div className="seed-table"><table><thead><tr><th>종목코드</th><th>기준일</th><th>기간</th><th>예상 종가</th><th>실제 종가</th><th>결과</th></tr></thead>
+    <MoreInfo><summary>채점 기준과 수익 확률 오차</summary>
+      {results.map(({days,check:s})=>{
+        return s && <p key={days}>{days}거래일 확률 오차 {s.error.toFixed(3)} · 기본 빈도 {s.baseline.toFixed(3)} (브라이어 점수, 낮을수록 정확)</p>;
+      })}
+      <p>첫 예측을 이 브라우저에 저장해요. 수익은 다음 시가부터 기간 말 종가까지 최초 설정 비용을 뺀 가상 결과예요. 같은 종목·기간의 겹치는 매매는 한 번만 세고, 종가 오차는 전체로 계산해요. 수익 확률이나 거래 가능한 시세가 없는 내역은 수익 집계에서 제외해요.</p>
+    </MoreInfo>
+    <div className="seed-table"><table><thead><tr><th>종목코드</th><th>기준일</th><th>기간</th><th>예상 종가</th><th>실제 종가</th><th>결과</th><th>수익 확률 추정</th><th>가상 순수익률</th></tr></thead>
       <tbody>{visible.slice(0,50).map(p=><tr key={p.market+p.code+p.date+p.days}><th>{p.code}</th><td>{p.date}</td>
         <td>{p.days}거래일</td><td>{money(p.estimate)}</td>
         <td>{p.actual?money(p.actual):"—"}<small>{p.end}</small></td>
-        <td>{p.actual?"오차 "+pct(100*Math.abs(p.actual-p.estimate)/p.actual):p.excluded||"대기"}</td></tr>)}</tbody>
+        <td>{p.actual?"오차 "+pct(100*Math.abs(p.actual-p.estimate)/p.actual):p.excluded||"대기"}</td>
+        <td>{p.profit ? pct(100*p.profit.probability) : "—"}</td>
+        <td>{p.net===undefined?"—":pct(p.net)}{p.profit && <small>비용 {p.profit.fee}%</small>}</td></tr>)}</tbody>
     </table></div>
     {visible.length>50&&<p>최근 50건을 표시합니다. 집계는 전체 기록 기준입니다.</p>}
   </details>;

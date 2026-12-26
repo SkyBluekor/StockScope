@@ -238,7 +238,7 @@ def outlook_models(code: str, market: Literal["KOSPI", "KOSDAQ"], as_of: date,
 def stock_chart(
     code: str,
     market: Literal["KOSPI", "KOSDAQ"] = "KOSPI",
-    chart_range: Literal["1m", "3m", "6m", "1y"] = Query(default="3m", alias="range"),
+    chart_range: Literal["1m", "3m", "6m", "1y", "3y"] = Query(default="3m", alias="range"),
 ) -> dict[str, Any]:
     """Read confirmed-EOD OHLCV for any stock already present in Market Store."""
     try:
@@ -247,7 +247,7 @@ def stock_chart(
             ticker=code,
             chart_range=chart_range,
         ).to_dict()
-        if chart_range == "1y":
+        if chart_range in ("1y", "3y"):
             chart["session_breaks"] = breaks(chart["bars"])
         return chart
     except HoldingsChartError as exc:

@@ -721,7 +721,7 @@ export type StockChartResponse = {
   session_breaks?: string[];
   market: string;
   ticker: string;
-  range: StockChartRange;
+  range: StockChartRange | "3y";
   source: string;
   from_date: string;
   to_date: string;
@@ -1439,7 +1439,7 @@ export type StrategyAnalysis = {
 export async function fetchStockChart(
   code: string,
   market: "KOSPI" | "KOSDAQ",
-  range: StockChartRange,
+  range: StockChartRange | "3y",
 ): Promise<StockChartResponse> {
   const query = new URLSearchParams({ market, range });
   const response = await fetch(`/api/stocks/${encodeURIComponent(code)}/chart?${query.toString()}`);

@@ -7,13 +7,14 @@ export type PriceBasis = {
   current_price: number | null;
 };
 
-export function purchase(cap: number, price: number | null, fee = 0) {
+export function purchase(cap: number, price: number | null, fee = 0, maxShares = Number.MAX_SAFE_INTEGER) {
   if (!Number.isSafeInteger(cap) || cap <= 0 || price === null
     || !Number.isSafeInteger(price) || price <= 0 || price > cap) return null;
-  if (!Number.isFinite(fee) || fee < 0 || fee > 5) return null;
+  if (!Number.isSafeInteger(maxShares) || maxShares <= 0 || !Number.isFinite(fee) || fee < 0 || fee > 5) return null;
   // Use integral basis points, reserving the full round trip rounded up to a won.
   const bp = Math.round(fee * 100);
-  const shares = Number(BigInt(cap) * 10000n / (BigInt(price) * BigInt(10000 + bp)));
+  const affordable = Number(BigInt(cap) * 10000n / (BigInt(price) * BigInt(10000 + bp)));
+  const shares = Math.min(affordable, maxShares);
   if (!shares) return null;
   const cost = shares * price;
   const fees = Number((BigInt(cost) * BigInt(bp) + 9999n) / 10000n);
@@ -30,14 +31,17 @@ export function confirmedCloses(chart: StockChartResponse, basis: PriceBasis): n
     || chart.ticker !== basis.code || !Array.isArray(chart.bars)) return null;
   const closes: number[] = [];
   let last = "";
-  for (const bar of chart.bars) {
+  // Keep the existing median forecast on its original one-year window.
+  const window = chart.range === "3y"
+    ? chart.bars.filter(bar=>bar?.date<=basis.data_date).slice(-252) : chart.bars;
+  for (const bar of window) {
     if (!bar || typeof bar.date !== "string") return null;
     if (bar.date > basis.data_date) continue;
     const time = Date.parse(bar.date);
     const close = Number(bar.close);
     if (!Number.isFinite(time) || new Date(time).toISOString().slice(0, 10) !== bar.date
       || bar.date <= last || !Number.isFinite(close) || close <= 0
-      || (last && time - Date.parse(last) > 10 * 86400000)) return null;
+      || (last && time - Date.parse(last) > 10 * 86400000 && !chart.session_breaks?.includes(bar.date))) return null;
     if (chart.session_breaks?.includes(bar.date)) closes.length = 0;
     closes.push(close);
     last = bar.date;
