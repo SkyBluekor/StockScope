@@ -2431,8 +2431,21 @@ test("price forecast uses local EOD on demand and handles short coverage",async(
   expect([...pageErrors,...violations]).toEqual([]);
 });
 
+// Both holding windows have enough profitable and losing observations.
+// 20-day coverage is deliberately short and must not block shorter windows.
+async function positiveSeedHistory(page) {
+  const bars=Array.from({length:321},(_,i)=>({
+    date:new Date(Date.parse(previousDate)-(320-i)*86400000).toISOString().slice(0,10),
+    close:"12000",volume:"10000",open:i%30===1?"12100":"11600",
+  }));
+  await page.route("**/api/stocks/145720/chart?*",route=>fulfill(route,{
+    ticker:"145720",market:"KOSPI",range:"3y",source:"MARKET_STORE_CONFIRMED_EOD",bars,session_breaks:[],to_date:previousDate
+  }));
+}
+
 test("seed allocation respects reserve and costs at exact entry boundary",async({page})=>{
   const {pageErrors,violations}=await setup(page,{allocation:true});
+  await positiveSeedHistory(page);
   const seed=page.getByLabel("시드머니 (원)");
   await seed.fill("12035");
   await expect(page.locator(".scanner-no-candidate")).toBeVisible();
@@ -2585,7 +2598,7 @@ test("Jev setup connects separately from a paid opinion, and never activates aut
   expect(paid).toBe(1);expect([...pageErrors,...violations]).toEqual([]);
 });
 
-test("profit comparison loads on demand, preserves order and opens the same horizon",async({page},info)=>{
+test("seed screening reads each chart once and opens the same horizon",async({page},info)=>{
   const {pageErrors,violations}=await setup(page,{seed:true,allocation:true});
   const requests=[];
   await page.route("**/api/stocks/*/chart?*",route=>{
@@ -2604,7 +2617,7 @@ test("profit comparison loads on demand, preserves order and opens the same hori
   await page.getByRole("button",{name:"10만",exact:true}).click();
   const comparison=page.locator(".profit-compare");
   await expect(comparison.locator("summary")).toBeVisible();
-  expect(requests).toHaveLength(0);
+  await expect.poll(()=>requests.length).toBe(2);
   await comparison.locator("summary").click();
   const cards=comparison.locator("button.profit-row");
   await expect(cards).toHaveCount(2);
@@ -2613,7 +2626,7 @@ test("profit comparison loads on demand, preserves order and opens the same hori
   await expect(cards.nth(1)).toContainText("자료 부족");
   await comparison.getByRole("button",{name:"10거래일"}).click();
   await expect(cards.nth(0)).toContainText("-0.22%");
-  await expect(cards.nth(0)).toContainText("8주");
+  await expect(cards.nth(0)).toContainText("미배분");
   await expect(comparison).toContainText("기대수익률");
   expect(requests).toHaveLength(2);
   expect(requests.every(([,range])=>range==="3y")).toBe(true);
@@ -2638,6 +2651,7 @@ test("profit comparison loads on demand, preserves order and opens the same hori
 
 test("loss limits size only the simulated positions including fees",async({page})=>{
   const {pageErrors,violations}=await setup(page,{allocation:true});
+  await positiveSeedHistory(page);
   await page.getByRole("button",{name:"10만",exact:true}).click();
   const plan=page.locator(".seed-portfolio");
   await plan.locator("summary").click();
@@ -2699,7 +2713,10 @@ test("high win frequency still warns when modeled losses outweigh gains",async({
   const pick=page.locator("button.profit-row");
   await expect(pick).toContainText("79%");
   await expect(pick).toContainText("-0.62%");
-  await expect(pick).toContainText("-1,036원");
+  await expect(pick).toContainText("미배분");
+  await expect(page.locator(".scanner-selected-detail .seed-plan")).toContainText("미배분 · 5일 기대수익 부족");
+  await expect(page.locator(".profit-reason")).toContainText("5일 기대수익 부족");
+  await expect(page.locator(".seed-portfolio")).toContainText("가상 배분 0 / 1종목 · 투자 0원 · 현금 100,000원");
   await page.setViewportSize({width:390,height:844});
   await page.locator(".profit-compare").screenshot({path:info.outputPath("risk.png")});
   await pick.click();
@@ -2708,4 +2725,39 @@ test("high win frequency still warns when modeled losses outweigh gains",async({
   await expect(view.locator(".profit-warn")).toContainText("기대수익률이 0% 이하");
   await expect(view.locator(".profit-grid")).toContainText("-0.62%");
   expect([...pageErrors,...violations]).toEqual([]);
+});
+
+test("Budget screen holds cash on failed reads, recovers, excludes manually and offers missing 20-day data",async({page},info)=>{
+  const {calls,violations,pageErrors}=await setup(page,{allocation:true});
+  await positiveSeedHistory(page);
+  await page.route("**/api/stocks/145720/chart?*",route=>fulfill(route,{detail:"조회 실패"},503),{times:1});
+  await page.getByRole("button",{name:"10만",exact:true}).click();
+  const shortlist=page.getByRole("region",{name:"배분 검토"});
+  await expect(shortlist).toContainText("배분 보류");
+  const panel=page.locator(".profit-compare");
+  await panel.locator("summary").click();
+  await expect(panel).toContainText("조회 실패");
+  await panel.getByRole("button",{name:"저장 시세 다시 확인"}).click();
+  await expect(shortlist).toContainText("가상 이전 후보 · 8주");
+  const exclude=panel.getByRole("button",{name:"가상 이전 후보 배분 제외"});
+  await exclude.click();
+  await expect(shortlist).toContainText("현금 유지");
+  await expect(panel).toContainText("직접 제외");
+  await exclude.click();
+  await expect(shortlist).toContainText("우선 검토 1종목");
+  await panel.getByRole("button",{name:"20거래일",exact:true}).click();
+  await expect(panel).toContainText("421개");
+  await expect(shortlist).toContainText("가상 이전 후보 · 8주");
+  for(const width of [1280,390,320]){
+    await page.setViewportSize({width,height:844});
+    await shortlist.scrollIntoViewIfNeeded();
+    await page.screenshot({path:info.outputPath("budget-review-"+width+".png")});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  }
+  await panel.getByRole("button",{name:"가상 이전 후보 공시 확인"}).click();
+  await expect(panel.getByRole("button",{name:"공시 새로 조회"})).toBeVisible();
+  expect(calls.filter(c=>c.path.startsWith("/api/dart/")||c.method==="POST")).toEqual([]);
+  await panel.getByRole("button",{name:/일봉 준비 화면/}).click();
+  await expect(page.getByRole("button",{name:"3년 일봉 준비 및 재분석"})).toBeVisible();
+  expect([...pageErrors.filter(e=>!e.startsWith("console: ")),...violations]).toEqual([]);
 });

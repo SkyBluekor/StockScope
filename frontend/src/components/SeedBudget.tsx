@@ -90,15 +90,15 @@ function signed(value: number) {
   return (value > 0 ? "+" : "") + won(value);
 }
 
-export function SeedPortfolio({ plan, budget, date, riskPct, setRiskPct, limit, onSelect }: {
-  plan: Allocation | null; budget: Budget; date: string | null; riskPct:number;
+export function SeedPortfolio({ pending, plan, budget, date, riskPct, setRiskPct, limit, onSelect }: {
+  pending?:boolean; plan: Allocation | null; budget: Budget; date: string | null; riskPct:number;
   setRiskPct:(pct:number)=>void; limit?:number;
   onSelect: (candidate: ScannerCandidate) => void;
 }) {
   if (!date) return <p className="seed-note">보유 목록과 시장 기준일이 확인되면 가상 배분을 표시해요.</p>;
   if (!plan) return null;
   return <details className="seed-extra seed-portfolio">
-    <summary>가상 배분 {plan.positions.length} / {budget.slots}종목 · 투자 {won(plan.cost)} · 현금 {won(plan.cash)}{riskPct > 0 && " · 손실 한도 " + riskPct + "%"}</summary>
+    <summary>{pending?"가상 배분 계산 중":<>가상 배분 {plan.positions.length} / {budget.slots}종목 · 투자 {won(plan.cost)} · 현금 {won(plan.cash)}{riskPct > 0 && " · 손실 한도 " + riskPct + "%"}</>}</summary>
     <div className="outlook-head seed-risk">
       <strong>종목당 손실 한도{limit !== undefined && " · " + won(limit)}</strong>
       <div role="group" aria-label="종목당 손실 한도">
@@ -107,8 +107,8 @@ export function SeedPortfolio({ plan, budget, date, riskPct, setRiskPct, limit, 
       </div>
     </div>
     {riskPct>0 && <p>시드머니 대비 손절 손실과 비용을 기준으로 가상 수량만 줄여요. 1주도 한도를 넘으면 건너뛰어요. 급락 시 손실은 더 커질 수 있어요.</p>}
-    <p>{date} 종가 기준 · 기본 추천 순서대로 보유 종목과 관망, 위험 경고, 유효한 손절·목표가가 없는 후보는 제외해요. 남은 한도는 현금으로 둬요.</p>
-    {!plan.positions.length ? <strong>현재 배분 조건을 충족하는 후보가 없어요.</strong> : <>
+    <p>{date} 종가 기준 · 5·10일 수익성과 위험 조건을 통과한 후보만 가상 배분해요. 남은 금액은 현금으로 둬요.</p>
+    {pending ? <strong>저장 일봉 확인 중…</strong> : !plan.positions.length ? <strong>현재 배분 조건을 충족하는 후보가 없어요.</strong> : <>
       <div className="seed-plan"><strong>모두 1차 목표 도달 {signed(plan.gain)}</strong>
         <strong>모두 손절 기준 도달 {signed(plan.loss)}</strong><span>왕복 비용 {won(plan.fees)} 반영</span></div>
       <div className="seed-table" role="region" aria-label="종목별 가상 배분" tabIndex={0}>

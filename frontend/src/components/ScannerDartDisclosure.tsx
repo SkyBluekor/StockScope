@@ -5,7 +5,7 @@ import {
 } from "../services/jevApi";
 
 /** Actual OpenDART lookup is strictly user-initiated and never persisted. */
-export default function ScannerDartDisclosure({ ticker, market }: { ticker: string; market: string }) {
+export default function ScannerDartDisclosure({ ticker, market, inline=false }: { ticker: string; market: string; inline?: boolean }) {
   const [result, setResult] = useState<JevDartLiveResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -47,7 +47,7 @@ export default function ScannerDartDisclosure({ ticker, market }: { ticker: stri
     }
   };
   return (
-    <details data-jev-live-dart="p6e" className="scanner-jev-motion-details">
+    <details open={inline || undefined} data-jev-live-dart="p6e" className="scanner-jev-motion-details">
       <summary>실제 OpenDART 공시 조회 · 최근 30일</summary>
       <div className="scanner-jev-local-readiness">
         <p>선택 종목 {ticker}의 공시를 OpenDART에서 직접 조회합니다. 요청할 때만 API를 호출하며 별도 데이터 저장이나 JEV 전송은 하지 않습니다.</p>
@@ -57,6 +57,7 @@ export default function ScannerDartDisclosure({ ticker, market }: { ticker: stri
         {error && <p role="alert">{error}</p>}
         {result && (
           <>
+            {inline&&<small>표시는 공시 제목의 키워드 기준이에요. KRX 경고 지정·해제는 별도로 확인하세요.</small>}
             <p data-jev-live-dart-count="true">
               실제 조회 {result.count}건 · 전체 {result.total_count}건
               {result.truncated ? " · 상위 일부 페이지만 표시" : ""}
@@ -77,6 +78,8 @@ export default function ScannerDartDisclosure({ ticker, market }: { ticker: stri
               <ul>
                 {result.rows.map(item => (
                   <li key={item.receipt_no}>
+                    {inline && /유상증자|전환사채|투자경고|매매거래정지|관리종목|투자주의|상장폐지|불성실공시|감자결정|공매도과열/.test((item.report_name||"").replace(/\s/g,"")) &&
+                      <strong className="profit-loss">제목 확인 · </strong>}
                     <a href={item.viewer_url} target="_blank" rel="noopener noreferrer">
                       {item.receipt_date} · {item.report_name || "공시"} (접수번호 {item.receipt_no})
                     </a>

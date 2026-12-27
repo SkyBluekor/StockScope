@@ -72,7 +72,9 @@ import { getJevReviews, type JevMonitorItem } from "../services/jevApi";
 import "./scannerProgress.css";
 import "./scannerUX.css";
 import PriceOutlook, { won } from "./PriceOutlook";
-import { allocate, restoreExploration, type Position } from "../services/seedPlan";
+import { screenAllocation } from "../services/candidateScreen";
+import { useCandidateScreen } from "./useCandidateScreen";
+import { restoreExploration, type Position } from "../services/seedPlan";
 import { ExtraStocks, SeedPortfolio, useSeedBudget } from "./SeedBudget";
 import { purchase, type Horizon } from "../services/priceOutlook";
 import { CandidateOutlook } from "./ProfitOutlook";
@@ -349,10 +351,10 @@ function effectiveAtIso(value: string) {
 }
 
 function CandidateCompareRow({
-  candidate, cap, fee, position, limited, rank, selected, managedStock, holdingsLoading, holdingsReady,
+  candidate, cap, fee, position, allocationReason, rank, selected, managedStock, holdingsLoading, holdingsReady,
   actionBusyKey, onSelect, onAddWatch, onRegisterHeld, aiStatusLabel,
 }: {
-  candidate: ScannerCandidate; cap: number | null; fee: number; position?:Position; limited:boolean; rank: number; selected: boolean;
+  candidate: ScannerCandidate; cap: number | null; fee: number; position?:Position; allocationReason?:string; rank: number; selected: boolean;
   aiReviewEnabled: boolean; aiReviewAvailable: boolean;
   managedStock: HoldingStock | null; holdingsLoading: boolean; holdingsReady: boolean;
   actionBusyKey: string | null; onSelect: () => void; onAddWatch: () => void;
@@ -377,7 +379,7 @@ function CandidateCompareRow({
         <span className="scanner-compare-stock">
           <strong>{candidate.name}</strong>
           <small>{candidate.market}</small>
-          {cap && candidate.current_price ? <small className="seed-quantity">{won(candidate.current_price)} · {position ? "배분 "+formatNumber(position.shares)+"주" : limited ? "미배분" : "최대 "+purchase(cap, candidate.current_price, fee)?.shares.toLocaleString("ko-KR")+"주"}</small> : null}
+          {cap && candidate.current_price ? <small className="seed-quantity">{won(candidate.current_price)} · {position ? "배분 "+formatNumber(position.shares)+"주" : allocationReason ? "미배분 · "+allocationReason : "최대 "+purchase(cap, candidate.current_price, fee)?.shares.toLocaleString("ko-KR")+"주"}</small> : null}
           {candidate.priority?.tie_size && candidate.priority.tie_size > 1 && candidate.priority.strict_rank === false
             && <small className="scanner-s29-tie-label">표시 {rank}번 · 동률</small>}
         </span>
@@ -419,7 +421,7 @@ function CandidateCompareRow({
 }
 
 function CandidateDetail({
-  candidate, cap, fee, position, limited, requestedForecast,
+  candidate, cap, fee, position, allocationReason, requestedForecast,
   rank,
   aiReviewEnabled,
   aiReviewAvailable,
@@ -445,7 +447,7 @@ function CandidateDetail({
   onOpenHoldings,
 }: {
   candidate: ScannerCandidate;
-  cap: number | null; fee: number; position?:Position; limited:boolean;
+  cap: number | null; fee: number; position?:Position; allocationReason?:string;
   requestedForecast?: {days:Horizon};
   rank: number;
   aiReviewEnabled: boolean;
@@ -551,7 +553,7 @@ function CandidateDetail({
             {position ? <div className="seed-plan">
               <strong>가상 배분 {formatNumber(position.shares)}주 · {won(position.cost)}</strong>
               <span>손절 시 {won(position.loss)} · 왕복 비용 반영</span>
-            </div> : limited ? <div className="seed-plan">현재 가상 배분에서 제외 · 0주</div> : plan && <div className="seed-plan">
+            </div> : allocationReason ? <div className="seed-plan">미배분 · {allocationReason}</div> : plan && <div className="seed-plan">
               <strong>최대 {formatNumber(plan.shares)}주 · {won(plan.cost)}</strong>
               <span>종목당 잔액 {won(plan.remaining)} · 왕복 비용 반영</span>
             </div>}
@@ -1735,15 +1737,26 @@ export default function ScannerPanel({
   );
   const affordable = useMemo(() => cap === null ? allCandidates
     : allCandidates.filter(row => purchase(cap, row.current_price, budget.fee)), [allCandidates, cap, budget.fee]);
-  const allocationDate = result && !result.partial_data && !analysisDateMismatch && !jobBusy
+  const allocationDate = result && !result.partial_data && !needsFreshnessCheck && !jobBusy
     && result.requested_as_of===analysisDataDate && holdingsReady && !holdingsLoading
     && Object.values(result.data_dates ?? {}).every(d=>d===analysisDataDate) ? analysisDataDate : null;
   const limitWon = riskPct && cap ? Math.floor(Number(budget.amount)*riskPct/100) : undefined;
-  const allocation = useMemo(()=>allocationDate && cap ? allocate(affordable,budget,
-    new Set(managedStocks.filter(s=>s.is_held).map(s=>s.ticker)),allocationDate,limitWon) : null,
-    [allocationDate,affordable,budget,managedStocks,cap,limitWon]);
+  const entries = useMemo(()=>new Set(affordable.filter(isEntryCandidate)), [affordable]);
+  const [omitted,setOmitted]=useState<{result:ScannerResponse|null;codes:Set<string>}>({result:null,codes:new Set()});
+  const excluded=useMemo(()=>omitted.result===result?omitted.codes:new Set<string>(),[omitted,result]);
+  function toggleExcluded(code:string) {
+    const codes=new Set(excluded);
+    if(codes.has(code))codes.delete(code);else codes.add(code);
+    setOmitted({result,codes});
+  }
+  const screen=useCandidateScreen(result,affordable,budget.fee,!!(allocationDate && cap && workspaceTab==="analysis"));
+  const review=useMemo(()=>allocationDate && cap ? screenAllocation(affordable,screen.findings,budget,
+    new Set(managedStocks.filter(s=>s.is_held).map(s=>s.ticker)),allocationDate,limitWon,excluded,entries) : null,
+    [allocationDate,affordable,screen.findings,budget,managedStocks,cap,limitWon,excluded,entries]);
+  const allocation=review?.plan??null;
   const positionFor=(row:ScannerCandidate)=>allocation?.positions.find(p=>p.row===row);
-  const limited=limitWon!==undefined && !!allocation;
+  const allocationReason=(row:ScannerCandidate)=>limitWon!==undefined || row.action==="ENTRY_CANDIDATE"
+    ? review?.reasons.get(row) : undefined;
   const [category,setCategory] = useState<"all"|"entry"|"other">("all");
   const [keyword,setKeyword] = useState("");
   function clearFilters() {
@@ -1752,7 +1765,6 @@ export default function ScannerPanel({
   }
   useEffect(clearFilters,[result]);
   const narrowed = keyword.trim() !== "" || category !== "all";
-  const entries = useMemo(()=>new Set(affordable.filter(isEntryCandidate)), [affordable]);
   const visible = useMemo(()=>{
     const query = keyword.replace(/\s/g,"").toLowerCase();
     if (!query && category === "all") return affordable;
@@ -2345,7 +2357,7 @@ export default function ScannerPanel({
             {!result.exploration_rows && <p className="seed-note">{result.partial_data
               ? "시장 자료가 부족해 기본 후보만 확인했어요."
               : "기본 후보만 확인했어요. 후보를 다시 찾으면 1차 분석 종목까지 확인해요."}</p>}
-            <SeedPortfolio plan={allocation} budget={budget} date={allocationDate}
+            <SeedPortfolio pending={review?.pending} plan={allocation} budget={budget} date={allocationDate}
               riskPct={riskPct} setRiskPct={setRiskPct} limit={limitWon}
               onSelect={row=>{clearFilters();selectCandidateForReview(row);}} />
             <ExtraStocks key={String(completedAt) + "/" + cap} rows={extras} cap={cap} fee={budget.fee}
@@ -2364,7 +2376,9 @@ export default function ScannerPanel({
             {narrowed && <button type="button" onClick={clearFilters}>초기화</button>}
           </div>}
           {visible.length>0 && !busy && !analysisDateMismatch && workspaceTab==="analysis" &&
-            <CandidateOutlook key={completedAt} rows={visible} fee={budget.fee} allocation={allocation} onOpen={selectCandidateForReview}/>}
+            <CandidateOutlook key={completedAt} rows={visible} fee={budget.fee} screen={screen} review={review}
+              excluded={excluded} onExclude={toggleExcluded}
+              onOpen={(row,days)=>{if(!visible.includes(row))clearFilters();selectCandidateForReview(row,days);}}/>}
           {affordable.length > 0 && !visible.length ? (
             <section className="scanner-no-candidate" role="status">
               <strong>{keyword.trim() ? "일치하는 후보가 없어요." : "이 조건에 맞는 후보가 없어요."}</strong>
@@ -2417,7 +2431,7 @@ export default function ScannerPanel({
                         return (
                           <Fragment key={candidateKey(candidate)}>
                             {cap === null && member.fromOriginalMore && <span className="scanner-s30-included-from-extra">기본 우선 후보 밖의 동률 종목도 함께 표시</span>}
-                            <CandidateCompareRow cap={cap} fee={budget.fee} position={positionFor(candidate)} limited={limited}
+                            <CandidateCompareRow cap={cap} fee={budget.fee} position={positionFor(candidate)} allocationReason={allocationReason(candidate)}
                         candidate={candidate}
                         rank={member.originalIndex + 1}
                         selected={selectedCandidate ? candidateKey(selectedCandidate) === candidateKey(candidate) : false}
@@ -2453,7 +2467,7 @@ export default function ScannerPanel({
                     {!showMore && selectedIsExtra && selectedCandidate && (
                       <div className="scanner-ux5-pinned-extra">
                         <small>선택 중인 추가 후보 · 목록을 접어도 유지돼요</small>
-                        <CandidateCompareRow cap={cap} fee={budget.fee} position={positionFor(selectedCandidate)} limited={limited}
+                        <CandidateCompareRow cap={cap} fee={budget.fee} position={positionFor(selectedCandidate)} allocationReason={allocationReason(selectedCandidate)}
                         key={"pinned-" + candidateKey(selectedCandidate)}
                         candidate={selectedCandidate}
                         rank={selectedRank}
@@ -2487,7 +2501,7 @@ export default function ScannerPanel({
                             )}
                             {group.members.map((member) => {
                               const candidate = member.candidate;
-                              return (<CandidateCompareRow cap={cap} fee={budget.fee} position={positionFor(candidate)} limited={limited}
+                              return (<CandidateCompareRow cap={cap} fee={budget.fee} position={positionFor(candidate)} allocationReason={allocationReason(candidate)}
                         key={candidateKey(candidate)}
                         candidate={candidate}
                         rank={member.originalIndex + 1}
@@ -2518,7 +2532,7 @@ export default function ScannerPanel({
 
               {selectedCandidate && (
                 <div id="scanner-selected-details" className={"scanner-ux3-detail-shell" + (showMore ? " expanded-candidates" : "")}>
-                <CandidateDetail cap={cap} fee={budget.fee} position={positionFor(selectedCandidate)} limited={limited}
+                <CandidateDetail cap={cap} fee={budget.fee} position={positionFor(selectedCandidate)} allocationReason={allocationReason(selectedCandidate)}
                   requestedForecast={forecastRequest?.row===selectedCandidate ? forecastRequest : undefined}
                   key={candidateKey(selectedCandidate) + ":" + selectedCandidate.data_date + ":" + String(completedAt ?? "unconfirmed")}
                   candidate={selectedCandidate}

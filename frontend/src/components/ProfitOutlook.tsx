@@ -1,12 +1,14 @@
-import { useEffect, useState } from "react";
-import { fetchStockChart, type ScannerCandidate, type StockChartResponse } from "../services/api";
-import type { Allocation } from "../services/seedPlan";
-import { horizons, confirmedCloses, type Horizon } from "../services/priceOutlook";
-import { profitOutlook, minimumBlocks, type ProfitView } from "../services/profitOutlook";
-import { record } from "../services/outlookLedger";
+import { useState } from "react";
+import { type ScannerCandidate } from "../services/api";
+import type { screenAllocation } from "../services/candidateScreen";
+import type { useCandidateScreen } from "./useCandidateScreen";
+import { horizons, type Horizon } from "../services/priceOutlook";
+import { requiredProfitBars, minimumBlocks, type ProfitView } from "../services/profitOutlook";
+
 import { MoreInfo } from "./ReadingMode";
 import { compactCandidateStatus } from "./scannerDecisionPresentation";
 import TabIcon from "./TabIcon";
+import ScannerDartDisclosure from "./ScannerDartDisclosure";
 
 const rate=(n:number)=> (n>0?"+":"")+n.toFixed(2)+"%";
 const probability=(p:number)=> p<.01 ? "1% 미만" : p>.99 ? "99% 초과" : Math.round(100*p)+"%";
@@ -37,6 +39,7 @@ export function ProfitSummary({view,days,fee}:{view:ProfitView|null;days:Horizon
       {estimate.expected!==undefined ? <p>수익 확률에 이익 평균 {rate(view.avgWin!)}을, 나머지 확률에 본전·손실 평균 {rate(view.avgOther!)}을 곱해 더해요. 추세 반영 시 두 평균도 전체 기록과 섞어 보정해요.</p>
         : <p>수익이 난 구간과 그렇지 않은 구간이 모두 있어야 기대수익률을 표시해요.</p>}
       <p>이 종목의 최대 3년치 일봉에서 보유 기간이 겹치지 않는 구간을 사용했어요. 시세 단절·거래량 부족 등으로 {view.skipped}개를 제외했어요. 과거 추천의 승률과는 달라요.</p>
+      {view.withoutBest!==null && <p>최고 수익 구간 1개 제외 시 비용 후 평균 {rate(view.withoutBest)}</p>}
       <p>수익 횟수에 1, 전체 횟수에 2를 더해 기본 확률을 구해요. 최근 20거래일의 등락 방향이 같은 {view.matched}개 구간은 기본 확률을 8회분 섞어 보정해요.</p>
       <p>앞선 구간으로 다음 구간을 예측한 검증 {view.trials}회. 20회 이상 검증하고 상승·비상승 구간이 각각 8개 이상이며 수익이 난 경우와 그렇지 않은 경우가 모두 있을 때, 전체와 최근 절반에서 모두 오차가 줄어야 추세를 반영해요.</p>
       {view.baseScore!==null && view.trendScore!==null && <p>브라이어 점수 · 기본 {view.baseScore.toFixed(3)} / 추세 {view.trendScore.toFixed(3)}. 낮을수록 확률 예측 오차가 작아요.</p>}
@@ -45,67 +48,108 @@ export function ProfitSummary({view,days,fee}:{view:ProfitView|null;days:Horizon
   </div>;
 }
 
-type Props={rows:ScannerCandidate[];fee:number;allocation:Allocation|null;onOpen:(row:ScannerCandidate,days:Horizon)=>void};
-type Item={chart:StockChartResponse} | {failed:true};
+type Props={
+  rows:ScannerCandidate[];
+  fee:number;
+  screen:ReturnType<typeof useCandidateScreen>;
+  review:ReturnType<typeof screenAllocation>|null;
+  excluded:Set<string>;
+  onExclude:(code:string)=>void;
+  onOpen:(row:ScannerCandidate,days:Horizon)=>void;
+};
 
-// Only expanded rows trigger local reads. Two workers bound SQLite load even
-// when the user asks to compare a long list. Never start data collection.
-export function CandidateOutlook({rows,fee,onOpen,allocation}:Props) {
-  const [open,setOpen]=useState(false);
+function Evidence({row}:{row:ScannerCandidate}){
+  const history=row.historical_evidence;
+  if(!history?.verified || !history.sample_sufficient || history.win_rate_pct==null)
+    return <small>전략 승률 근거 부족</small>;
+  return <small>전략 승률 {history.win_rate_pct.toFixed(1)}% · {history.sample_count}건
+    {history.exit_counts && <> · 손절 {history.exit_counts.stop} / 1차 목표 {history.exit_counts.target1}건</>}</small>;
+}
+
+export function CandidateOutlook({rows,fee,onOpen,screen,review,excluded,onExclude}:Props) {
   const [days,setDays]=useState<Horizon>(5);
-  const [limit,setLimit]=useState(5);
-  const [items,setItems]=useState<Record<string,Item>>({});
-  const [storageError,setStorageError]=useState(false);
-  const key=(row:ScannerCandidate)=>[row.market,row.code,row.data_date,row.current_price].join("/");
-  useEffect(()=>{
-    if (!open) return;
-    let cancelled=false;
-    const queue=rows.slice(0,limit).filter(row=>!items[key(row)]);
-    async function worker() {
-      while (!cancelled && queue.length) {
-        const row=queue.shift()!;
-        let item:Item;
-        try {
-          const chart=await fetchStockChart(row.code,row.market,"3y");
-          if (cancelled) return;
-          const history=confirmedCloses(chart,row);
-          if (!history) throw Error();
-          try { record(chart,row,history,fee); } catch { setStorageError(true); }
-          item={chart};
-        } catch { item={failed:true}; }
-        if (!cancelled) setItems(previous=>({...previous,[key(row)]:item}));
-      }
-    }
-    void worker();
-    void worker();
-    return ()=>{cancelled=true;};
-  },[open,rows,limit,fee]);
+  const [disclosure,setDisclosure]=useState<string>();
+  const {expanded,setExpanded,findings,storageError,reload}=screen;
+  const shown=new Set(rows);
+  const order=review?review.ordered.map(r=>r.row).filter(r=>shown.has(r)):rows;
+  const selected=review?.plan?.positions??[];
+  const waiting=rows.some(r=>!findings.has(r));
+  const incomplete=rows.some(r=>typeof findings.get(r)==="string");
+  const missing=rows.filter(r=>{
+    const item=findings.get(r);
+    return item && (typeof item==="string" || !item[days]?.estimate);
+  });
 
-  return <details className="profit-compare" onToggle={e=>setOpen(e.currentTarget.open)}>
-    <summary><TabIcon name="series"/>후보 수익성 비교</summary>
-    {open && <>
-      <div className="outlook-head"><div role="group" aria-label="후보 수익성 비교 기간">
-        {horizons.map(n=><button key={n} type="button" aria-pressed={days===n} onClick={()=>setDays(n)}>{n}거래일</button>)}
-      </div><small>다음 시가 → {days}거래일째 종가 · 왕복 {fee}% 가정</small></div>
-      <div className="profit-row profit-columns"><span>종목</span><span>수익 확률</span><span>기대수익률</span><span>{allocation?"수량·손절액":"평균 손실"}</span></div>
-      {rows.slice(0,limit).map(row=>{
-        const item=items[key(row)];
-        const pos=allocation?.positions.find(p=>p.row===row);
-        const result=item && "chart" in item
-          ? profitOutlook(item.chart,row,days,fee) : null;
-        return <button type="button" className="profit-row" key={key(row)} onClick={()=>onOpen(row,days)}>
-          <span>{row.name}<small>{row.code} · {compactCandidateStatus(row)}</small></span>
-          {result?.estimate ? <>
-            <b>{probability(result.estimate.probability)}</b>
-            <span>{result.estimate.expected===undefined ? <>—<small>과거 {rate(result.mean!)}</small></> : rate(result.estimate.expected)}</span>
-          </> : <span className="profit-unavailable">{!item?"확인 중…":"failed" in item?"시세 확인 필요":"자료 부족"}</span>}
-          <span>{allocation ? pos ? <>{pos.shares.toLocaleString("ko-KR")}주<small>{pos.loss.toLocaleString("ko-KR")}원</small></> : "미배분"
-            : result?.estimate && result.averageLoss!==null ? rate(result.averageLoss) : "—"}</span>
+  return <>
+    {review && <section className="profit-picks" aria-label="배분 검토" aria-live="polite">
+      <div className="profit-title">
+        <strong><TabIcon name="series"/> {review.pending?"수익성 비교 중":selected.length?"우선 검토 "+selected.length+"종목":"배분 보류 · 현금 유지"}</strong>
+        <small>5·10일 모두 통과 기준</small>
+      </div>
+      {selected.map(({row,shares})=>{
+        const data=findings.get(row);
+        if(!data||typeof data==="string")return null;
+        return <button className="profit-pick" type="button" key={row.code} onClick={()=>onOpen(row,5)}>
+          <strong>{row.name} · {shares}주</strong>
+          <span>5일 {rate(data[5]!.estimate!.expected!)}</span><span>10일 {rate(data[10]!.estimate!.expected!)} ›</span>
         </button>;
       })}
-      {rows.length>limit && <button type="button" className="profit-more" onClick={()=>setLimit(n=>n+5)}>다음 {Math.min(5,rows.length-limit)}개 비교</button>}
-      <small>과거 시세 기반 추정 · 종목을 눌러 근거 확인{allocation && " · 수량은 기준일 종가 기준"}</small>
-      {storageError && <p role="alert">이 브라우저에 일부 예측을 저장하지 못했어요.</p>}
-    </>}
-  </details>;
+      {!review.pending && !selected.length &&
+        <small>{incomplete?"시세 미확인 종목이 있어요. ":""}아래 수익성 비교에서 종목별 보류 이유를 확인하세요.</small>}
+      {!!selected.length && <small>비용 후 기대수익률 · 현재 진입가와 공시는 별도 확인</small>}
+    </section>}
+    <details className="profit-compare" open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}>
+      <summary><TabIcon name="series"/>후보 수익성 비교{review&&" · 배분 이유"}</summary>
+      {expanded && <>
+        <div className="outlook-head"><div role="group" aria-label="후보 수익성 비교 기간">
+          {horizons.map(n=><button key={n} type="button" aria-pressed={days===n} onClick={()=>setDays(n)}>{n}거래일</button>)}
+        </div><small>다음 시가 → {days}거래일째 종가 · 왕복 {fee}%</small></div>
+        {review&&<small>배분 기준은 5·10일로 고정돼요.</small>}
+        <div className="profit-row profit-columns"><span>종목</span><span>수익 확률</span><span>기대수익률</span><span>{review?"수량·손절액":"평균 손실"}</span></div>
+        {order.map(row=>{
+          const item=findings.get(row);
+          const pos=selected.find(p=>p.row===row);
+          const result=item && typeof item!=="string"?item[days]:null;
+          const reason=review?.reasons.get(row);
+          return <div key={row.market+row.code} className="profit-item">
+            <button type="button" className="profit-row" onClick={()=>onOpen(row,days)}>
+              <span>{row.name}<small>{row.code} · {compactCandidateStatus(row)}</small></span>
+              {result?.estimate ? <>
+                <b>{probability(result.estimate.probability)}</b>
+                <span className={result.estimate.expected===undefined?"":result.estimate.expected<0.005?"profit-loss":"profit-plus"}>
+                  {result.estimate.expected===undefined ? <>—<small>과거 {rate(result.mean!)}</small></> : rate(result.estimate.expected)}
+                </span>
+              </> : <span className="profit-unavailable">{!item?"확인 중…":item==="failed"?"조회 실패":item==="missing"?"시세 확인 필요":"자료 부족"}</span>}
+              <span>{review ? pos ? <>{pos.shares.toLocaleString("ko-KR")}주<small>{pos.loss.toLocaleString("ko-KR")}원</small></> : "미배분"
+                : result?.estimate && result.averageLoss!==null ? rate(result.averageLoss) : "—"}</span>
+            </button>
+            {review&&<div className="profit-reason">
+              <div><b className={pos?"profit-plus":""}>{reason}</b> <Evidence row={row}/></div>
+              <div className="profit-tools">
+              <button type="button" aria-expanded={disclosure===row.code} aria-label={row.name+" 공시 확인"}
+                onClick={()=>setDisclosure(prev=>prev===row.code?undefined:row.code)}>공시</button>
+              <button type="button" aria-pressed={excluded.has(row.code)} aria-label={row.name+" 배분 제외"}
+                onClick={()=>onExclude(row.code)}>{excluded.has(row.code)?"제외 해제":"제외"}</button>
+              </div>
+            </div>}
+            {review && disclosure===row.code && <ScannerDartDisclosure inline key={row.code} ticker={row.code} market={row.market}/>}
+          </div>;
+        })}
+        {incomplete&&!waiting&&<button type="button" className="profit-more" onClick={reload}>저장 시세 다시 확인</button>}
+        {missing.length>0&&<div className="profit-missing">
+          <small>{days}일 추정은 유효 구간 {minimumBlocks}개가 필요해요. 최소 일봉 {requiredProfitBars(days)}개 · 시세 공백 제외</small>
+          <button type="button" className="profit-more" onClick={()=>onOpen(missing[0],days)}>{missing[0].name} 일봉 준비 화면 ›</button>
+        </div>}
+        <details className="profit-guide"><summary>비교 기준과 한계</summary>
+          {review&&<>
+            <p>저장 일봉에서 5일·10일 각각 비용 후 기대수익률과 최고 수익 구간 하나를 뺀 평균이 모두 표시상 양수여야 해요. 네 값 중 가장 작은 값이 큰 순으로, 같으면 두 수익 확률 중 낮은 쪽이 높은 순으로 비교해요.</p>
+            <p>보유·위험 경고·검증된 약한 전략·손실 한도 초과는 제외해요. 전략 승률은 과거 동일 전략 사례에서 계산한 값이에요. 근거 부족이면 승률을 추정하지 않아요.</p>
+            <p>검색 필터는 배분에 영향을 주지 않아요. 공시·거래소 경고는 자동 반영되지 않아요. 확인이 필요한 종목은 이번 탐색에서 직접 제외할 수 있어요.</p>
+          </>}
+          <p>수익 확률은 과거 시가 매수와 기간 말 종가 매도를 가정해요. 손절·목표가 체결이나 향후 실제 수익을 뜻하지 않아요.</p>
+        </details>
+        {storageError && <p className="profit-warn">이 브라우저에 일부 예측을 저장하지 못했어요.</p>}
+      </>}
+    </details>
+  </>;
 }

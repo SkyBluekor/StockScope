@@ -1440,9 +1440,10 @@ export async function fetchStockChart(
   code: string,
   market: "KOSPI" | "KOSDAQ",
   range: StockChartRange | "3y",
+  signal?: AbortSignal,
 ): Promise<StockChartResponse> {
   const query = new URLSearchParams({ market, range });
-  const response = await fetch(`/api/stocks/${encodeURIComponent(code)}/chart?${query.toString()}`);
+  const response = await fetch(`/api/stocks/${encodeURIComponent(code)}/chart?${query.toString()}`, { signal });
   if (!response.ok) {
     let message = `차트 요청 실패 (${response.status})`;
     try {

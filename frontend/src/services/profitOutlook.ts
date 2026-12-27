@@ -29,7 +29,7 @@ export function evaluateProfit(sample: Observation[], rising: boolean, fee: numb
   const all = {wins:0,count:0};
   const up = {...all}, down = {...all};
   const losses: {base:number; trend:number}[] = [];
-  let sum=0, loss=0, worst=Infinity, lossCount=0;
+  let sum=0, loss=0, worst=Infinity, best=-Infinity, lossCount=0;
   function predict(direction:boolean) {
     const same = direction ? up : down;
     const base = (all.wins+1)/(all.count+2);
@@ -46,6 +46,7 @@ export function evaluateProfit(sample: Observation[], rising: boolean, fee: numb
     add(row.rising ? up : down,win);
     sum+=row.net;
     worst=Math.min(worst,row.net);
+    best=Math.max(best,row.net);
     if (row.net<0) {loss+=row.net;lossCount++;}
   }
   const {base,trend,matched}=predict(rising);
@@ -79,6 +80,7 @@ export function evaluateProfit(sample: Observation[], rising: boolean, fee: numb
   };
   return {
     estimate, avgWin, avgOther, count:all.count, wins:all.wins, matched, trials:losses.length,
+    withoutBest:all.count>1 ? (sum-best)/(all.count-1) : null,
     mean:all.count ? sum/all.count : null, worst:all.count ? worst : null,
     averageLoss:lossCount ? loss/lossCount : null, lossCount, baseScore, trendScore,
   };
