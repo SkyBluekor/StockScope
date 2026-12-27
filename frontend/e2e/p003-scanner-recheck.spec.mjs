@@ -91,10 +91,23 @@ async function setup(page,{matched=false,additional=false,verifiedHistory=false,
   }
   if(expandedPool){
     const row=oldResult.candidates[0];
-    const history={verified:true,sample_sufficient:true,status:"GOOD",sample_count:20,win_rate_pct:55};
+    const history={verified:true,sample_sufficient:true,status:"GOOD",sample_count:20,win_rate_pct:55,
+      minimum_sample:10,period:{start:"2023-10-20",end:previousDate},exit_counts:{stop:9,target1:11},
+      market_regime_summary:[],warnings:[],average_net_return_pct:1.2,max_drawdown_pct:-10};
     oldResult.expanded_review={checked:110,additional_scanned:320,ready:3,weak:1,insufficient:1,
       candidates:[{...row,name:"추가 통과 종목",priority:undefined,historical_evidence:history}]};
     oldResult.candidates=[{...row,code:"233333",historical_evidence:{...history,status:"WEAK"}}];
+  }
+  if(expandedPool==="nine"){
+    const extra=oldResult.expanded_review.candidates[0];
+    oldResult.expanded_review.candidates=[
+      {...extra,name:"추가 관찰 A",code:"312345"},extra,{...extra,name:"추가 관찰 B",code:"312346"}];
+    oldResult.expanded_review.ready=5;
+    oldResult.candidates[0].priority={...oldResult.candidates[0].priority,strict_rank:false,tie_size:18,tie_group:1};
+    oldResult.more_candidates=Array.from({length:5},(_,i)=>({...oldResult.candidates[0],
+      code:String(234560+i),name:"기본 종목 "+(i+2)}));
+    oldResult.candidates.push(...oldResult.more_candidates.splice(0,4));
+    oldResult.summary.shown_count=6;
   }
   if(richList){
     oldResult.candidates.push(...Array.from({length:4},(_,i)=>candidate("KOSPI",String(200000+i),previousDate,"가상 상단 후보 "+(i+2))));
@@ -2784,11 +2797,53 @@ test("Extra verified rows can fill an empty allocation without changing the orig
   await page.getByLabel("후보 내 검색").fill("추가 통과");
   await expect(panel).toContainText("추가 통과 종목");
   await expect(panel).not.toContainText("가상 이전 후보");
+  await expect(page.locator(".scanner-compare-row")).toHaveCount(1);
+  await expect(page.locator(".scanner-selected-head")).toContainText("추가 통과 종목");
   await expect(page.locator(".scanner-no-candidate")).toHaveCount(0);
   await panel.getByRole("button",{name:"추가 통과 종목 배분 제외"}).click();
   await expect(page.locator(".profit-picks")).toContainText("현금 유지");
   await page.setViewportSize({width:320,height:844});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(calls.filter(c=>c.method==="POST")).toEqual([]);
+  expect([...pageErrors,...violations]).toEqual([]);
+});
+
+test("Budget list shows all six base and three extended rows with one shared detail selection",async({page})=>{
+  const {calls,pageErrors,violations}=await setup(page,{allocation:true,expandedPool:"nine"});
+  await page.route("**/api/stocks/*/chart?*",route=>fulfill(route,{bars:[]}));
+  await positiveSeedHistory(page);
+  await page.getByLabel("시드머니 (원)").fill("56700");
+  await page.getByLabel("분산 종목 수").selectOption("2");
+  const list=page.locator(".scanner-compare-panel");
+  const detail=page.locator(".scanner-selected-detail");
+  const head=detail.locator(".scanner-selected-head");
+  await expect(page.locator(".profit-pick")).toContainText("추가 통과 종목 · 2주");
+  await expect(list.locator(".scanner-compare-row")).toHaveCount(9);
+  await expect(list.locator(".scanner-compare-row").first()).toContainText("추가 통과 종목");
+  await expect(list.locator(".scanner-compare-row").first()).toContainText("배분 2주");
+  await expect(list.locator(".scanner-compare-rank")).toHaveText(["+","+","+","·","·","·","·","·","·"]);
+  await expect(list.locator(".scanner-s30-group-heading")).toContainText("6/18");
+  await list.getByRole("button",{name:/추가 관찰 B 선택/}).click();
+  await expect(head).toContainText("추가 관찰 B");
+  await page.locator(".profit-pick").click();
+  await expect(head).toContainText("추가 통과 종목");
+  await expect(head).toContainText("추가 후보");
+  await expect(detail.getByRole("tab",{name:"주가 예측"})).toHaveAttribute("aria-selected","true");
+  await expect(detail.getByRole("tab",{name:"AI 검토"})).toHaveCount(0);
+  await expect(detail.locator(".scanner-r03-recheck")).toHaveCount(0);
+  await detail.getByRole("tab",{name:"과거 검증"}).click();
+  await expect(detail.locator(".scanner-evidence-compact")).toContainText("20회");
+  await page.locator(".profit-compare > summary").click();
+  await page.locator(".profit-row").filter({hasText:"추가 관찰 A"}).click();
+  await expect(head).toContainText("추가 관찰 A");
+  await page.locator(".seed-portfolio > summary").click();
+  await page.locator(".seed-portfolio").getByRole("button",{name:"추가 통과 종목"}).click();
+  await expect(head).toContainText("추가 통과 종목");
+  await expect(detail.getByRole("tab",{name:"요약"})).toHaveAttribute("aria-selected","true");
+  await expect(detail).toContainText("가상 배분 2주");
+  await list.getByRole("button",{name:/가상 이전 후보 선택/}).click();
+  await expect(head).toContainText("표시 1번");
+  await expect(detail.getByRole("tab",{name:"AI 검토"})).toHaveCount(1);
   expect(calls.filter(c=>c.method==="POST")).toEqual([]);
   expect([...pageErrors,...violations]).toEqual([]);
 });

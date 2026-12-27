@@ -139,7 +139,7 @@ export function CandidateOutlook({rows,additional,fee,onOpen,screen,review,exclu
         {incomplete&&!waiting&&<button type="button" className="profit-more" onClick={reload}>저장 시세 다시 확인</button>}
         {missing.length>0&&<div className="profit-missing">
           <small>{days}일 추정은 유효 구간 {minimumBlocks}개가 필요해요. 최소 일봉 {requiredProfitBars(days)}개 · 시세 공백 제외</small>
-          <button type="button" className="profit-more" onClick={()=>onOpen(missing[0],days)}>{missing[0].name} {additional.has(missing[0]) ? "종목 분석" : "일봉 준비 화면"} ›</button>
+          <button type="button" className="profit-more" onClick={()=>onOpen(missing[0],days)}>{missing[0].name} {additional.has(missing[0]) ? "주가 예측" : "일봉 준비 화면"} ›</button>
         </div>}
         <details className="profit-guide"><summary>비교 기준과 한계</summary>
           {review&&<>

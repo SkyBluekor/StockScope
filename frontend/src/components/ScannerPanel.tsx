@@ -350,11 +350,16 @@ function effectiveAtIso(value: string) {
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
 }
 
+// Extended rows have no position in the original Scanner sample.
+function displayedEvidence(candidate: ScannerCandidate, rank: number | null) {
+  return rank === null ? scannerCandidateEvidence(candidate, null) : scannerCandidateEvidence(candidate, rank - 1);
+}
+
 function CandidateCompareRow({
   candidate, cap, fee, position, allocationReason, rank, selected, managedStock, holdingsLoading, holdingsReady,
   actionBusyKey, onSelect, onAddWatch, onRegisterHeld, aiStatusLabel,
 }: {
-  candidate: ScannerCandidate; cap: number | null; fee: number; position?:Position; allocationReason?:string; rank: number; selected: boolean;
+  candidate: ScannerCandidate; cap: number | null; fee: number; position?:Position; allocationReason?:string; rank: number | null; selected: boolean;
   aiReviewEnabled: boolean; aiReviewAvailable: boolean;
   managedStock: HoldingStock | null; holdingsLoading: boolean; holdingsReady: boolean;
   actionBusyKey: string | null; onSelect: () => void; onAddWatch: () => void;
@@ -362,7 +367,7 @@ function CandidateCompareRow({
 }) {
   const tone = candidateTone(candidate);
   const key = candidateKey(candidate);
-  const evidenceView = scannerCandidateEvidence(candidate, rank - 1);
+  const evidenceView = displayedEvidence(candidate, rank);
   const watchBusy = actionBusyKey === "watch:" + key;
   const heldBusy = actionBusyKey === "held:" + key;
   const isWatched = managedStock?.watch_enabled === true;
@@ -375,12 +380,12 @@ function CandidateCompareRow({
         aria-pressed={selected}
         aria-label={candidate.name + " 선택. " + evidenceView.orderLabel}
       >
-        <span className="scanner-compare-rank scanner-s30-order" title={evidenceView.orderLabel}>{candidate.priority?.strict_rank === false && (candidate.priority.tie_size ?? 0) > 1 ? "·" : rank}</span>
+        <span className="scanner-compare-rank scanner-s30-order" title={evidenceView.orderLabel}>{rank === null ? "+" : candidate.priority?.strict_rank === false && (candidate.priority.tie_size ?? 0) > 1 ? "·" : rank}</span>
         <span className="scanner-compare-stock">
           <strong>{candidate.name}</strong>
-          <small>{candidate.market}</small>
+          <small>{rank === null && "추가 후보 · "}{candidate.market}</small>
           {cap && candidate.current_price ? <small className="seed-quantity">{won(candidate.current_price)} · {position ? "배분 "+formatNumber(position.shares)+"주" : allocationReason ? "미배분 · "+allocationReason : "최대 "+purchase(cap, candidate.current_price, fee)?.shares.toLocaleString("ko-KR")+"주"}</small> : null}
-          {candidate.priority?.tie_size && candidate.priority.tie_size > 1 && candidate.priority.strict_rank === false
+          {rank !== null && candidate.priority?.tie_size && candidate.priority.tie_size > 1 && candidate.priority.strict_rank === false
             && <small className="scanner-s29-tie-label">표시 {rank}번 · 동률</small>}
         </span>
         <span className="scanner-compare-judgement">
@@ -449,7 +454,7 @@ function CandidateDetail({
   candidate: ScannerCandidate;
   cap: number | null; fee: number; position?:Position; allocationReason?:string;
   requestedForecast?: {days:Horizon};
-  rank: number;
+  rank: number | null;
   aiReviewEnabled: boolean;
   aiReviewAvailable: boolean;
   aiReviewFeatureStatus: string | null;
@@ -460,7 +465,7 @@ function CandidateDetail({
   onRefreshReviews: () => void;
   onAnalyze: () => void;
   onTrack?: () => void;
-  onRecheck: () => void;
+  onRecheck?: () => void;
   onAddWatch: () => void;
   actionBusy: boolean;
   onPrepareEvidence: () => void;
@@ -481,19 +486,19 @@ function CandidateDetail({
   const evidenceSummary = evidenceSummaryText(candidate);
   const canPrepareEvidence = evidencePreparationAvailable(candidate);
   const targetCap = targetCapExplanation(candidate);
-  const s29 = scannerCandidateEvidence(candidate, rank - 1);
+  const s29 = displayedEvidence(candidate, rank);
   const plan = cap && purchase(cap, candidate.current_price, fee);
   const [activeTab, setActiveTab] = useState<"forecast" | "summary" | "strategy" | "ai" | "history">("summary");
   useEffect(()=>{if (requestedForecast) setActiveTab("forecast");},[requestedForecast]);
   // Lives above tab panels so a manual quote survives tab switches, never stock switches.
   const { snapshot: quoteSnapshot, checkPrice } = useScannerQuote(candidate);
-  const tabs = [
+  const tabs = ([
     { id: "summary", label: "요약" },
     { id: "forecast", label: "주가 예측" },
     { id: "strategy", label: "전략·가격" },
     { id: "ai", label: "AI 검토" },
     { id: "history", label: "과거 검증" },
-  ] as const;
+  ] as const).filter(tab => rank !== null || tab.id !== "ai");
   const {state:manualJev} = useJevSetup();
   const aiTruth = scannerAiReviewStatus({
     candidate, result, enabled: aiReviewEnabled, available: aiReviewAvailable,
@@ -547,7 +552,7 @@ function CandidateDetail({
       <div className="scanner-ux3-tab-panel" role="tabpanel" id={"scanner-tab-panel-" + activeTab}
         aria-labelledby={"scanner-tab-" + activeTab} tabIndex={0}>
         {activeTab === "forecast" && <PriceOutlook basis={candidate} fee={fee} requested={requestedForecast}
-          prepare={days=>{onForecastPeriod(days);onPrepareEvidence();}} preparing={evidenceBusy} />}
+          prepare={rank === null ? undefined : days=>{onForecastPeriod(days);onPrepareEvidence();}} preparing={evidenceBusy} />}
         {activeTab === "summary" && (
           <div className="scanner-ux3-summary">
             {position ? <div className="seed-plan">
@@ -569,7 +574,7 @@ function CandidateDetail({
             />
             <div className="scanner-r03-reference-links">
               <button type="button" onClick={() => setActiveTab("history")}><small>과거 검증</small><strong>{evidenceAssessmentLabel(candidate)} ›</strong></button>
-              <button type="button" onClick={() => setActiveTab("ai")}><small>AI 보조 검토</small><strong>{storedReviewLoading ? "AI 기록 확인 중" : storedReviewError ? "AI 기록 확인 실패" : manualJev && !aiReviewAvailable ? (manualJev.model ? "내 의견 검토" : "Jev 연결 설정") : aiTruth.label} ›</strong></button>
+              {rank !== null && <button type="button" onClick={() => setActiveTab("ai")}><small>AI 보조 검토</small><strong>{storedReviewLoading ? "AI 기록 확인 중" : storedReviewError ? "AI 기록 확인 실패" : manualJev && !aiReviewAvailable ? (manualJev.model ? "내 의견 검토" : "Jev 연결 설정") : aiTruth.label} ›</strong></button>}
             </div>
             <ScannerPositionBoundaryCard
               candidate={candidate}
@@ -636,7 +641,7 @@ function CandidateDetail({
         <p>{candidate.strategy_description}</p>
       </section>
 
-      {candidate.priority && (
+      {rank !== null && candidate.priority && (
         <section className={`scanner-priority-card priority-${candidate.priority.tier.toLowerCase()}`}>
           <div className="scanner-priority-head">
             <div>
@@ -689,7 +694,7 @@ function CandidateDetail({
 
           </div>
         )}
-        {activeTab === "ai" && (
+        {activeTab === "ai" && rank !== null && (
           <ScannerAiReview candidate={candidate} result={result}
             sampleIndex={rank - 1}
             enabled={aiReviewEnabled} available={aiReviewAvailable}
@@ -819,7 +824,7 @@ function CandidateDetail({
               내 종목 관리 →
             </button>
           )}
-          <button type="button" className="scanner-ux5-secondary-action scanner-r03-recheck" disabled={evidenceBusy} onClick={onRecheck}>이 후보 최신 확정 일봉으로 다시 판단</button>
+          {onRecheck && <button type="button" className="scanner-ux5-secondary-action scanner-r03-recheck" disabled={evidenceBusy} onClick={onRecheck}>이 후보 최신 확정 일봉으로 다시 판단</button>}
         </div>
       </footer>
 
@@ -1755,7 +1760,7 @@ export default function ScannerPanel({
       return true;
     });
   }, [expansion,allCandidates,cap,allocationDate,budget.fee]);
-  // Additional rows participate in local comparisons only, never in frozen sample indexes.
+  // Base and extended candidates share selection, but only base rows have frozen sample indexes.
   const additionalSet = useMemo(()=>new Set(additional),[additional]);
   const comparisonPool = useMemo(()=>[...affordable,...additional],[affordable,additional]);
   const entries = useMemo(()=>new Set(comparisonPool.filter(isEntryCandidate)),[comparisonPool]);
@@ -1790,19 +1795,16 @@ export default function ScannerPanel({
   },[comparisonPool,category,entries,keyword]);
   const visible = useMemo(()=>!narrowed ? affordable : comparisonRows.filter(row=>!additionalSet.has(row)),
     [narrowed,affordable,comparisonRows,additionalSet]);
+  const visibleAdditional = comparisonRows.filter(row=>additionalSet.has(row))
+    .sort((a,b)=>Number(!!positionFor(b))-Number(!!positionFor(a)));
   function openComparison(row: ScannerCandidate, days?: Horizon) {
-    if (additionalSet.has(row)) {
-      persistBeforeNavigation();
-      onAnalyzeStock(stockItem(row),null);
-      return;
-    }
-    if (!visible.includes(row)) clearFilters();
+    if (!comparisonRows.includes(row)) clearFilters();
     selectCandidateForReview(row,days);
   }
   const extras = useMemo(() => cap && result?.exploration_rows
     ? result.exploration_rows.filter(row => purchase(cap, row.current_price, budget.fee)) : [], [result, cap, budget.fee]);
-  const selectedCandidate = visible.find(row => candidateKey(row) === selectedCandidateKey)
-    ?? (result?.candidate_recheck ? null : visible[0] ?? null);
+  const selectedCandidate = comparisonRows.find(row => candidateKey(row) === selectedCandidateKey)
+    ?? (result?.candidate_recheck ? null : comparisonRows[0] ?? null);
   const selectedSampleIndex = selectedCandidate ? allCandidates.indexOf(selectedCandidate) : -1;
   // Group visible ties, while keeping original sample indexes for all evidence and actions.
   const displayLayout = useMemo(() => {
@@ -1819,7 +1821,7 @@ export default function ScannerPanel({
   const selectedIsExtra = visible === allCandidates
     ? selectedSampleIndex >= displayLayout.visibleFeaturedCount
     : !!selectedCandidate && visible.indexOf(selectedCandidate) >= displayLayout.visibleFeaturedCount;
-  const selectedRank = selectedSampleIndex >= 0 ? selectedSampleIndex + 1 : 0;
+  const selectedRank = selectedSampleIndex >= 0 ? selectedSampleIndex + 1 : null;
   const [showAuxProgress, setShowAuxProgress] = useState(false);
 
   useEffect(() => {
@@ -1827,22 +1829,24 @@ export default function ScannerPanel({
       if (selectedCandidateKey != null) setSelectedCandidateKey(null);
       return;
     }
-    if (visible.length === 0) {
+    // Keep a restored extra selection until budget and holdings validation completes.
+    if (cap && !holdingsReady && expansion?.candidates.some(row=>candidateKey(row)===selectedCandidateKey)) return;
+    if (comparisonRows.length === 0) {
       if (selectedCandidateKey != null) setSelectedCandidateKey(null);
       return;
     }
     // For a recheck with a filtered-out target, do not silently switch to
     // another stock. A subsequent manual selection of a new stock is respected.
     if (result.candidate_recheck) {
-      if (selectedCandidateKey && !visible.some((candidate) => candidateKey(candidate) === selectedCandidateKey)) {
+      if (selectedCandidateKey && !comparisonRows.some((candidate) => candidateKey(candidate) === selectedCandidateKey)) {
         setSelectedCandidateKey(null);
       }
       return;
     }
-    if (!selectedCandidateKey || !visible.some((candidate) => candidateKey(candidate) === selectedCandidateKey)) {
-      setSelectedCandidateKey(candidateKey(visible[0]));
+    if (!selectedCandidateKey || !comparisonRows.some((candidate) => candidateKey(candidate) === selectedCandidateKey)) {
+      setSelectedCandidateKey(candidateKey(comparisonRows[0]));
     }
-  }, [result, visible, selectedCandidateKey]);
+  }, [result, comparisonRows, selectedCandidateKey, cap, holdingsReady, expansion]);
 
   return (
     <div className="scanner-workspace">
@@ -2188,8 +2192,8 @@ export default function ScannerPanel({
             featureStatus={aiReviewFeatureStatus}
             job={job}
             result={jobBusy ? null : result}
-            selectedCandidate={selectedCandidate}
-            review={selectedCandidate ? reviewFor(selectedCandidate, selectedRank - 1) : null}
+            selectedCandidate={selectedRank === null ? null : selectedCandidate}
+            review={selectedCandidate && selectedRank !== null ? reviewFor(selectedCandidate, selectedSampleIndex) : null}
             reviewLoading={storedReviewLoading}
             reviewError={storedReviewError}
           />
@@ -2390,7 +2394,7 @@ export default function ScannerPanel({
               <summary>추가 검토 {expansion.checked}개 · 예산 내 비교 후보 {additional.length}개</summary>
               <p>기본 목록 밖에서 진입 조건을 충족한 {expansion.ready}개를 3년간 검증했어요.
                 근거 약함 {expansion.weak}개 · 자료 부족 {expansion.insufficient}개 · 양호·보통 {expansion.candidates.length}개</p>
-              <p>거래대금순으로 {expansion.additional_scanned}개를 더 탐색했어요. 추가 후보를 누르면 종목 분석으로 이동해요.</p>
+              <p>거래대금순으로 {expansion.additional_scanned}개를 더 탐색했어요. 추가 후보는 아래 목록 맨 위에서 확인할 수 있어요.</p>
             </details>}
             {!result.exploration_rows && !expansion && <p className="seed-note">{result.partial_data
               ? "시장 자료가 부족해 기본 후보만 확인했어요."
@@ -2417,19 +2421,17 @@ export default function ScannerPanel({
             <CandidateOutlook key={completedAt} rows={comparisonRows} additional={additionalSet} fee={budget.fee} screen={screen} review={review}
               excluded={excluded} onExclude={toggleExcluded}
               onOpen={openComparison}/>}
-          {!visible.length && comparisonRows.length ? (
-            <p className="seed-note">추가 후보는 위 수익성 비교에서 종목을 눌러 분석할 수 있어요.</p>
-          ) : comparisonPool.length > 0 && !comparisonRows.length ? (
+          {comparisonPool.length > 0 && !comparisonRows.length ? (
             <section className="scanner-no-candidate" role="status">
               <strong>{keyword.trim() ? "일치하는 후보가 없어요." : "이 조건에 맞는 후보가 없어요."}</strong>
               <button type="button" onClick={clearFilters}>전체 후보 보기</button>
             </section>
-          ) : cap !== null && !affordable.length && allCandidates.length > 0 ? (
+          ) : cap !== null && !comparisonPool.length && allCandidates.length > 0 ? (
             <section className="scanner-no-candidate" role="status">
               <strong>{invalid ? "시드머니를 확인하세요." : "종목당 한도로 한 주를 살 수 있는 기본 후보가 없어요."}</strong>
               {!invalid && <p>시드머니를 늘리거나 분산 종목 수를 줄여 보세요. 종가가 없는 후보는 제외했어요.</p>}
             </section>
-          ) : result.candidates.length === 0 ? (
+          ) : !comparisonPool.length && result.candidates.length === 0 ? (
             <section className="scanner-no-candidate" role="status" aria-live="polite">
               <strong>{noAnalyzedData ? "아직 시장 데이터 준비가 필요합니다." : "현재는 관망이 정상 결과입니다."}</strong>
               <p>{emptyCandidateMessage(result, noAnalyzedData)}</p>
@@ -2458,6 +2460,17 @@ export default function ScannerPanel({
                   <span>순서</span><span>종목</span><span>당시 조건 · 위험</span><span>내 종목</span>
                 </div>
                 <div className={"scanner-compare-list" + (revealJobId && job?.job_id === revealJobId ? " scanner-motion-reveal" : "")}>
+                  {visibleAdditional.map(candidate => (
+                    <CandidateCompareRow key={candidateKey(candidate)} candidate={candidate} rank={null}
+                      cap={cap} fee={budget.fee} position={positionFor(candidate)} allocationReason={allocationReason(candidate)}
+                      selected={selectedCandidate === candidate} aiStatusLabel="" aiReviewEnabled={false} aiReviewAvailable={false}
+                      managedStock={managedStockMap.get(candidateKey(candidate)) ?? null}
+                      holdingsLoading={holdingsLoading} holdingsReady={holdingsReady} actionBusyKey={holdingActionBusyKey}
+                      onSelect={() => selectCandidateForReview(candidate)}
+                      onAddWatch={() => void addCandidateToWatch(candidate)}
+                      onRegisterHeld={() => openHoldingRegistration(candidate)}
+                    />
+                  ))}
                   {displayLayout.featured.map((group) => (
                     <Fragment key={group.key}>
                       {group.tie && (
@@ -2581,18 +2594,18 @@ export default function ScannerPanel({
                   aiReviewAvailable={aiReviewAvailable}
                   aiReviewFeatureStatus={aiReviewFeatureStatus}
                   result={result}
-                  storedReview={reviewFor(selectedCandidate, selectedRank - 1)}
+                  storedReview={selectedRank === null ? null : reviewFor(selectedCandidate, selectedSampleIndex)}
                   storedReviewLoading={storedReviewLoading}
                   storedReviewError={storedReviewError}
                   onRefreshReviews={() => setReviewRefresh(value => value + 1)}
                   onAnalyze={() => analyzeCandidate(selectedCandidate)}
-                  onTrack={onTrackCandidate ? () => {
+                  onTrack={selectedRank !== null && onTrackCandidate ? () => {
                     persistBeforeNavigation();
                     onTrackCandidate({market:selectedCandidate.market,code:selectedCandidate.code,date:selectedCandidate.data_date});
                   } : undefined}
                   onAddWatch={() => void addCandidateToWatch(selectedCandidate)}
                   actionBusy={Boolean(holdingActionBusyKey)}
-                  onRecheck={() => void runScanner(true, false, null, {
+                  onRecheck={selectedRank === null ? undefined : () => void runScanner(true, false, null, {
                     market: selectedCandidate.market,
                     code: selectedCandidate.code,
                     name: selectedCandidate.name,

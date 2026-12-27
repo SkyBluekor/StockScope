@@ -169,6 +169,9 @@
   padding:1px 0;
   grid-template-columns:repeat(5,minmax(0,1fr));
 }
+.app-shell .scanner-selected-detail .scanner-ux3-tabs:has(> button:nth-child(4):last-child) {
+  grid-template-columns:repeat(4,minmax(0,1fr));
+}
 .app-shell .scanner-selected-detail .scanner-ux3-tabs button {
   display:flex;
   justify-content:center;

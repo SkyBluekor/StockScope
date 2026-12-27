@@ -36,12 +36,12 @@ function historyText(candidate: ScannerCandidate): string {
   return "과거 검증 상태 확인 필요";
 }
 
-export function scannerCandidateEvidence(candidate: ScannerCandidate, displayIndex: number): CandidateEvidenceView {
+export function scannerCandidateEvidence(candidate: ScannerCandidate, displayIndex: number | null): CandidateEvidenceView {
   const p = candidate.priority;
-  const rank = displayIndex + 1;
-  const tied = typeof p?.tie_size === "number" && Number.isInteger(p.tie_size) && p.tie_size > 1
+  const rank = displayIndex === null ? null : displayIndex + 1;
+  const tied = rank !== null && typeof p?.tie_size === "number" && Number.isInteger(p.tie_size) && p.tie_size > 1
     && p?.strict_rank === false;
-  const orderLabel = tied
+  const orderLabel = rank === null ? "추가 후보 · 확장 탐색" : tied
     ? `동률 ${p!.tie_size}개 · 표시 ${rank}번`
     : `표시 ${rank}번 · 수익률 순위 아님`;
   const tieExplanation = tied
