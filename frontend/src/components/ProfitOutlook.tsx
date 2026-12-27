@@ -50,6 +50,7 @@ export function ProfitSummary({view,days,fee}:{view:ProfitView|null;days:Horizon
 
 type Props={
   rows:ScannerCandidate[];
+  additional:Set<ScannerCandidate>;
   fee:number;
   screen:ReturnType<typeof useCandidateScreen>;
   review:ReturnType<typeof screenAllocation>|null;
@@ -66,7 +67,7 @@ function Evidence({row}:{row:ScannerCandidate}){
     {history.exit_counts && <> · 손절 {history.exit_counts.stop} / 1차 목표 {history.exit_counts.target1}건</>}</small>;
 }
 
-export function CandidateOutlook({rows,fee,onOpen,screen,review,excluded,onExclude}:Props) {
+export function CandidateOutlook({rows,additional,fee,onOpen,screen,review,excluded,onExclude}:Props) {
   const [days,setDays]=useState<Horizon>(5);
   const [disclosure,setDisclosure]=useState<string>();
   const {expanded,setExpanded,findings,storageError,reload}=screen;
@@ -90,7 +91,7 @@ export function CandidateOutlook({rows,fee,onOpen,screen,review,excluded,onExclu
         const data=findings.get(row);
         if(!data||typeof data==="string")return null;
         return <button className="profit-pick" type="button" key={row.code} onClick={()=>onOpen(row,5)}>
-          <strong>{row.name} · {shares}주</strong>
+          <strong>{additional.has(row) && "추가 · "}{row.name} · {shares}주</strong>
           <span>5일 {rate(data[5]!.estimate!.expected!)}</span><span>10일 {rate(data[10]!.estimate!.expected!)} ›</span>
         </button>;
       })}
@@ -113,7 +114,7 @@ export function CandidateOutlook({rows,fee,onOpen,screen,review,excluded,onExclu
           const reason=review?.reasons.get(row);
           return <div key={row.market+row.code} className="profit-item">
             <button type="button" className="profit-row" onClick={()=>onOpen(row,days)}>
-              <span>{row.name}<small>{row.code} · {compactCandidateStatus(row)}</small></span>
+              <span>{row.name}<small>{additional.has(row) && "추가 · "}{row.code} · {compactCandidateStatus(row)}</small></span>
               {result?.estimate ? <>
                 <b>{probability(result.estimate.probability)}</b>
                 <span className={result.estimate.expected===undefined?"":result.estimate.expected<0.005?"profit-loss":"profit-plus"}>
@@ -138,7 +139,7 @@ export function CandidateOutlook({rows,fee,onOpen,screen,review,excluded,onExclu
         {incomplete&&!waiting&&<button type="button" className="profit-more" onClick={reload}>저장 시세 다시 확인</button>}
         {missing.length>0&&<div className="profit-missing">
           <small>{days}일 추정은 유효 구간 {minimumBlocks}개가 필요해요. 최소 일봉 {requiredProfitBars(days)}개 · 시세 공백 제외</small>
-          <button type="button" className="profit-more" onClick={()=>onOpen(missing[0],days)}>{missing[0].name} 일봉 준비 화면 ›</button>
+          <button type="button" className="profit-more" onClick={()=>onOpen(missing[0],days)}>{missing[0].name} {additional.has(missing[0]) ? "종목 분석" : "일봉 준비 화면"} ›</button>
         </div>}
         <details className="profit-guide"><summary>비교 기준과 한계</summary>
           {review&&<>

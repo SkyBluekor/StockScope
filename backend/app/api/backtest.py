@@ -128,6 +128,7 @@ class ScannerRequest(BaseModel):
     known_data_date: str | None = None
     candidate_limit: int = Field(default=5, ge=1, le=10)
     force_refresh: bool = False
+    expand_review: bool = False
     allow_large_sync: bool = False
     horizon_intent: str | None = None
     # Default preserves the old Scanner execution contract. This explicit
@@ -672,11 +673,14 @@ async def _run_scanner_job(
                 },
             })
 
+        expand = payload.expand_review and payload.recheck_candidate is None
+        if expand:
+            service.expand_review = True
         result = await service.run(
             market_scope=payload.market_scope,
             as_of_date=resolved_as_of_date,
             candidate_limit=payload.candidate_limit,
-            force_refresh=payload.force_refresh,
+            force_refresh=payload.force_refresh or expand,
             allow_large_sync=payload.allow_large_sync,
             progress=update_progress,
             selection_policy_pin=selection_policy_pin,
@@ -788,6 +792,9 @@ async def _run_scanner_job(
         exploration = getattr(service, "exploration_rows", None)
         if isinstance(result, dict) and isinstance(exploration, list):
             result = {**result, "exploration_rows": exploration}
+        if expand and isinstance(result, dict) and not result.get("partial_data"):
+            result = {**result, "expanded_review": getattr(service, "expanded_review", None)
+                      or {"failed": True, "candidates": []}}
         backtest_jobs.complete(job_id, result)
 
 

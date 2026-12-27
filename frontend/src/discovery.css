@@ -107,3 +107,11 @@
   .app-shell .scanner-workspace .seed-search .scanner-run-button {min-width:0;flex:1;}
   .budget-results > .seed-extra {padding:8px 10px;}
 }
+.budget-results .expand-scan,.expanded-summary summary {
+  display:flex;align-items:center;gap:6px;cursor:pointer;font-size:13px;font-weight:650;
+  color:var(--accent-primary);padding:9px 12px;border-radius:9px;background:var(--accent-primary-soft);
+}
+.budget-results .expand-scan {flex:0 1 auto;border:1px solid var(--border-subtle);}
+.expanded-summary summary::after {content:"＋";margin-left:auto;}
+.expanded-summary[open] summary::after {content:"−";}
+.expanded-summary p {margin:6px 12px;}

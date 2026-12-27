@@ -59,3 +59,60 @@ def test_budget_exploration_keeps_unreturned_eligible_rows_separate():
     assert "보류" in extras[0]["action_label"]
     assert all("priority" not in row and "quick_current" not in row for row in extras)
     assert quick == before
+
+
+def test_extended_review_does_not_change_the_frozen_sample(tmp_path, monkeypatch):
+    import sqlite3
+
+    helper = runpy.run_path(str(Path(__file__).parent / "test_p0_02_offline_scanner_replay.py"),
+                            run_name="expanded_fixture")
+    as_of = date(2026, 10, 21)
+    db = helper["_db"](tmp_path / "market.db", complete=True, as_of=as_of)
+    with sqlite3.connect(db) as con:
+        con.execute("""INSERT INTO stock_daily SELECT market,bas_dd,'101010',
+                       replace(row_json,'005930','101010') FROM stock_daily""")
+    monkeypatch.setattr(StockScannerService, "CACHE_ROOT", tmp_path / "cache")
+    monkeypatch.setattr(StockScannerService, "QUICK_LIMIT_PER_MARKET", 1)
+    monkeypatch.setattr(scanner_module, "write_scanner_reproducibility_audit", lambda **_: {"written": False})
+    scanner = ObservedStockScannerService(OfflineKrx(as_of), market_store=HistoricalMarketStore(db))
+    progress = []
+    kw = dict(market_scope="ALL", as_of_date=as_of.isoformat(), force_refresh=True, progress=progress.append)
+    with prohibit_external_connections() as blocked:
+        baseline = asyncio.run(scanner.run(**kw))
+        assert scanner.expanded_review is None
+        ledger = scanner.decision_ledger
+        scanner.expand_review = True
+        progress.clear()
+        result = asyncio.run(scanner.run(**kw))
+    assert not blocked
+    assert scanner.expanded_review["additional_scanned"] == 2
+    assert scanner.decision_ledger == ledger and ledger is not None
+    assert progress[-1]["stage"] == "scanner_complete"
+    assert "expanded_review" not in result
+    for key in ("candidates", "more_candidates", "summary", "input_fingerprint"):
+        assert result[key] == baseline[key]
+
+
+def test_extended_review_only_includes_unique_ready_verified_strategies(monkeypatch):
+    scanner = ObservedStockScannerService(OfflineKrx(date(2026, 10, 21)))
+    scanner._review_context = {}
+    scanner._quick_inputs = []
+    base = dict(market="KOSPI", name="fixture", latest_date="20261021", current_price=4250,
+                quick_current={"status": "READY", "total": 6, "passed": 6})
+    quick = [dict(base, code=str(100000 + i)) for i in range(6)]
+    scanner._quick_results = quick + [quick[1], dict(base, code="100006", latest_date="20261020"),
+                                     dict(base, code="100007", quick_current={"status": "BLOCKED"})]
+    result = {"requested_as_of": "2026-10-21", "candidates": quick[:1], "more_candidates": []}
+
+    async def evidence(self, *, candidates, **_):
+        assert [r["code"] for r in candidates] == [r["code"] for r in quick[1:]]
+        for r, status in zip(candidates, ["GOOD", "FAIR", "WEAK", "INSUFFICIENT", "GOOD"]):
+            r["historical_evidence"] = dict(status=status, verified=r["code"] != "100005",
+                                            sample_sufficient=status != "INSUFFICIENT")
+
+    monkeypatch.setattr(StockScannerService, "_attach_three_year_historical_evidence", evidence)
+    asyncio.run(scanner._expand(result, None))
+    review = scanner.expanded_review
+    assert [r["code"] for r in review["candidates"]] == ["100001", "100002"]
+    assert (review["checked"], review["ready"], review["weak"], review["insufficient"]) == (6, 5, 1, 2)
+    assert all("internal_rank" not in row and "priority" not in row for row in review["candidates"])

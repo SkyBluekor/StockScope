@@ -1,15 +1,20 @@
 """Per-job observation adapter for the pinned Scanner.
 
 Delegates all decisions to the unchanged production implementation. No global
-monkeypatch, reread, rerank, cache mutation or new provider request. Only the
-actual rows passed through the filtering/evaluation calls are recorded.
+monkeypatch or new provider request. Optional local exploration runs on
+separate objects after the baseline decision ledger has been frozen.
 """
 from __future__ import annotations
 
+import asyncio
+from datetime import date, timedelta
+import time
 import logging
 import math
 from typing import Any
 
+from app.backtest.candidate_priority import build_candidate_priority
+from app.backtest.jobs import BacktestJobCancelled
 from app.backtest.scanner import StockScannerService
 from app.prospective.decision_ledger import build_decision_ledger
 
@@ -34,7 +39,8 @@ class _ObservedStore:
         return rows
 
 
-def _exploration_rows(scanner: StockScannerService, quick_results: list[dict], result: dict) -> list[dict]:
+def _exploration_rows(scanner: StockScannerService, quick_results: list[dict], result: dict,
+                      ready: list[dict] | None = None) -> list[dict]:
     """Small display-only projection outside the returned sample, in quick-score order."""
     returned = {(row["market"], row["code"])
                 for row in result["candidates"] + result["more_candidates"]}
@@ -55,6 +61,11 @@ def _exploration_rows(scanner: StockScannerService, quick_results: list[dict], r
         if (not candidate or candidate["candidate_state"] not in {"READY", "WATCH", "VALIDATION"}
                 or candidate["data_date"] != result["requested_as_of"]):
             continue
+        returned.add((item["market"], item["code"]))
+        if (ready is not None and candidate["candidate_state"] == "READY"
+                and candidate["action"] == "ENTRY_CANDIDATE"
+                and build_candidate_priority(candidate)["tier"] == "READY"):
+            ready.append(candidate)
         rows.append({key: candidate[key] for key in (
             "market", "code", "name", "data_date", "current_price", "action_label",
             "strategy_easy_name",
@@ -65,9 +76,75 @@ def _exploration_rows(scanner: StockScannerService, quick_results: list[dict], r
 class ObservedStockScannerService(StockScannerService):
     """A new instance per job; do not run two jobs on the same instance."""
 
+    expand_review = False
+
+    async def _next_pool(self, progress) -> tuple[list[dict], int]:
+        """One more turnover-sorted batch per market, using only the same local snapshot."""
+        if self.sector_prefetcher is not None:
+            return [], 0  # Never fetch more provider inputs or silently drop a required one.
+        seen = {(market, row["code"]) for market, row in self._quick_inputs}
+        pool = []
+        attempted = 0
+        for market, context in self._review_context.items():
+            rows = [row for scope, row, reason in self._population
+                    if scope == market and reason is None and (market, row["code"]) not in seen]
+            rows.sort(key=lambda r: (float(r.get("trade_value") or 0), float(r.get("market_cap") or 0)),
+                      reverse=True)
+            rows = rows[:self.QUICK_LIMIT_PER_MARKET]
+            if not rows:
+                continue
+            end = context["latest_date"]
+            start = date.fromisoformat(end) - timedelta(days=self.FAST_HISTORY_CALENDAR_DAYS)
+            series = self.market_store.stock_series_many(
+                market, [str(row["code"]) for row in rows], self._compact(start), end)
+            for i, row in enumerate(rows):
+                if i % 10 == 0:
+                    await asyncio.sleep(0)
+                    self._emit(progress, stage="scanner_quick_filter", message=f"{market} 추가 종목 확인 중",
+                               current=i, total=len(rows), details={"overall_percent": 99})
+                attempted += 1
+                history = series.get(str(row["code"]))
+                if history is None:
+                    continue
+                item = StockScannerService._quick_current_candidate(
+                    self, market=market, row=row, stock_rows=list(history.rows.values()), **context)
+                if item is not None:
+                    pool.append(item)
+        return pool, attempted
+
+    async def _expand(self, result, progress):
+        extra, attempted = await self._next_pool(progress)
+        ready = []
+        rows = _exploration_rows(self, self._quick_results + extra, result, ready)
+
+        def report(payload):
+            self._emit(progress, **{**payload, "message": "추가 후보의 3년 전략 검증 중",
+                                    "details": {**payload["details"], "overall_percent": 99}})
+
+        # Call the base implementation directly. Never register a second set of
+        # candidates with the observer, assign baseline ranks or change the sample.
+        await StockScannerService._attach_three_year_historical_evidence(
+            self, candidates=ready, progress=report, started_at=time.perf_counter())
+        passed = []
+        weak = 0
+        for candidate in ready:
+            evidence = candidate.get("historical_evidence") or {}
+            if evidence.get("verified") and evidence.get("status") == "WEAK":
+                weak += 1
+            elif (evidence.get("verified") and evidence.get("sample_sufficient")
+                  and evidence.get("status") in {"GOOD", "FAIR"}):
+                passed.append({k: v for k, v in candidate.items()
+                               if not k.startswith("_") and k != "internal_rank"})
+        self.exploration_rows = rows
+        self.expanded_review = {"additional_scanned": attempted, "checked": len(rows),
+                                "ready": len(ready), "weak": weak,
+                                "insufficient": len(ready) - weak - len(passed), "candidates": passed}
+
     async def run(self, **kwargs: Any) -> dict[str, Any]:
         self.decision_ledger = None
         self.exploration_rows = None
+        self.expanded_review = None
+        self._review_context = {}
         self._population = []
         self._quick_inputs = []
         self._quick_results = []
@@ -80,8 +157,21 @@ class ObservedStockScannerService(StockScannerService):
         self._observed_store = observed
         self.market_store = observed
         try:
+            progress = kwargs.get("progress")
+            completion = []
+
+            def defer_completion(payload):
+                if payload["stage"] == "scanner_complete":
+                    completion.append(payload)
+                else:
+                    progress(payload)
+
+            if self.expand_review and progress:
+                kwargs["progress"] = defer_completion
             result = await super().run(**kwargs)
             if result.get("partial_data") or result.get("scanner_cache_hit") or self._observation_invalid:
+                for payload in completion:
+                    progress(payload)
                 return result
             try:
                 # Read rank assigned by the real ranking function; this is
@@ -96,14 +186,25 @@ class ObservedStockScannerService(StockScannerService):
             except (ValueError, TypeError, KeyError, OverflowError):
                 _log.warning("Scanner comparison evidence unavailable", exc_info=False)
             if self.decision_ledger is not None:
-                try:
-                    self.exploration_rows = _exploration_rows(self, self._quick_results, result)
-                except (ValueError, TypeError, KeyError, OverflowError):
-                    _log.warning("Price exploration unavailable", exc_info=False)
+                if self.expand_review:
+                    try:
+                        await self._expand(result, progress)
+                    except BacktestJobCancelled:
+                        raise
+                    except Exception:
+                        _log.warning("Extended review unavailable", exc_info=False)
+                if self.exploration_rows is None:
+                    try:
+                        self.exploration_rows = _exploration_rows(self, self._quick_results, result)
+                    except (ValueError, TypeError, KeyError, OverflowError):
+                        _log.warning("Price exploration unavailable", exc_info=False)
+            for payload in completion:
+                progress(payload)
             return result
         finally:
             self.market_store = original
             self._observed_store = None
+            self._review_context = {}
             # Preserve only the frozen projection; do not retain whole histories.
             self._population = self._quick_inputs = self._quick_results = []
             self._deep_inputs = self._deep_results = self._actionable = []
@@ -129,6 +230,9 @@ class ObservedStockScannerService(StockScannerService):
     def _quick_current_candidate(self, **kwargs):
         candidate = super()._quick_current_candidate(**kwargs)
         if getattr(self, "_observed_store", None) is not None:
+            if self.expand_review:
+                self._review_context.setdefault(kwargs["market"], {
+                    key: kwargs[key] for key in ("latest_date", "index_rows", "selection_policy_pin")})
             self._quick_inputs.append((kwargs["market"], kwargs["row"]))
             if candidate is not None:
                 self._quick_results.append(candidate)

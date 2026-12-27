@@ -3103,6 +3103,15 @@ export type ExplorationRow = Pick<ScannerCandidate,
 
 export type ScannerResponse = {
   exploration_rows?: ExplorationRow[];
+  expanded_review?: {failed:true; candidates:[]} | {
+    failed?:false;
+    additional_scanned:number;
+    checked:number;
+    ready:number;
+    weak:number;
+    insufficient:number;
+    candidates:ScannerCandidate[];
+  };
   candidate_recheck?: ScannerCandidateRecheck;
   input_fingerprint?: {
     id?: string | null;
@@ -3249,6 +3258,7 @@ export type ScannerResponse = {
 };
 
 export type ScannerRequest = {
+  expand_review?: boolean;
   recheck_candidate?: ScannerRecheckCandidate;
   market_scope?: "ALL" | "KOSPI" | "KOSDAQ";
   as_of_date?: string;

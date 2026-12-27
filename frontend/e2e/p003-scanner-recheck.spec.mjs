@@ -63,7 +63,7 @@ function fulfill(route,data,status=200) {
   return route.fulfill({status,contentType:"application/json",
     headers:{"cache-control":"no-store"},body:JSON.stringify(data)});
 }
-async function setup(page,{matched=false,additional=false,verifiedHistory=false,richList=false,seed=false,allocation=false,legacyPolicy=false,featureResponse=null}={}) {
+async function setup(page,{matched=false,additional=false,verifiedHistory=false,richList=false,seed=false,allocation=false,expandedPool=false,legacyPolicy=false,featureResponse=null}={}) {
   const calls=[],violations=[],pageErrors=[];
   page.on("pageerror",error=>pageErrors.push(String(error)));
   page.on("console",msg=>{if(msg.type()==="error")pageErrors.push("console: "+msg.text());});
@@ -88,6 +88,13 @@ async function setup(page,{matched=false,additional=false,verifiedHistory=false,
         risk:{status:"READY",available:true,reference_only:false,invalidation_price:11000,
           target1_price:14000,target2_price:15000}
       }}];
+  }
+  if(expandedPool){
+    const row=oldResult.candidates[0];
+    const history={verified:true,sample_sufficient:true,status:"GOOD",sample_count:20,win_rate_pct:55};
+    oldResult.expanded_review={checked:110,additional_scanned:320,ready:3,weak:1,insufficient:1,
+      candidates:[{...row,name:"추가 통과 종목",priority:undefined,historical_evidence:history}]};
+    oldResult.candidates=[{...row,code:"233333",historical_evidence:{...history,status:"WEAK"}}];
   }
   if(richList){
     oldResult.candidates.push(...Array.from({length:4},(_,i)=>candidate("KOSPI",String(200000+i),previousDate,"가상 상단 후보 "+(i+2))));
@@ -2385,6 +2392,7 @@ test("seed budget filters original and extended rows and preserves sample order"
   await input.fill("123456");
   await page.locator(".scanner-run-button").click();
   await expect.poll(()=>calls.find(c=>c.path==="/api/backtest/scanner/jobs")?.body.force_refresh).toBe(false);
+  expect(calls.find(c=>c.path==="/api/backtest/scanner/jobs").body.expand_review).toBe(true);
   expect(JSON.stringify(calls)).not.toContain("123456");
   expect([...pageErrors,...violations]).toEqual([]);
 });
@@ -2760,4 +2768,27 @@ test("Budget screen holds cash on failed reads, recovers, excludes manually and 
   await panel.getByRole("button",{name:/일봉 준비 화면/}).click();
   await expect(page.getByRole("button",{name:"3년 일봉 준비 및 재분석"})).toBeVisible();
   expect([...pageErrors.filter(e=>!e.startsWith("console: ")),...violations]).toEqual([]);
+});
+
+test("Extra verified rows can fill an empty allocation without changing the original candidate",async({page})=>{
+  const {calls,violations,pageErrors}=await setup(page,{allocation:true,expandedPool:true});
+  await positiveSeedHistory(page);
+  await page.route("**/api/stocks/233333/chart?*",route=>fulfill(route,{bars:[]}));
+  await page.getByRole("button",{name:"10만",exact:true}).click();
+  await expect(page.locator(".expanded-summary")).toContainText("추가 검토 110개 · 예산 내 비교 후보 1개");
+  await expect(page.locator(".profit-pick")).toContainText("추가 · 추가 통과 종목 · 8주");
+  await expect(page.locator(".scanner-selected-head")).toContainText("가상 이전 후보");
+  const panel=page.locator(".profit-compare");
+  await panel.locator("summary").first().click();
+  await expect(panel).toContainText("전략 근거 약함");
+  await page.getByLabel("후보 내 검색").fill("추가 통과");
+  await expect(panel).toContainText("추가 통과 종목");
+  await expect(panel).not.toContainText("가상 이전 후보");
+  await expect(page.locator(".scanner-no-candidate")).toHaveCount(0);
+  await panel.getByRole("button",{name:"추가 통과 종목 배분 제외"}).click();
+  await expect(page.locator(".profit-picks")).toContainText("현금 유지");
+  await page.setViewportSize({width:320,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  expect(calls.filter(c=>c.method==="POST")).toEqual([]);
+  expect([...pageErrors,...violations]).toEqual([]);
 });
