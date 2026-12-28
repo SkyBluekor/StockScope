@@ -109,3 +109,35 @@ export function strongGroups(readings: Reading[], members: Membership) {
   }).filter(g=>g.n>=3 && g.up*3>=g.n*2 && g.median>0)
     .sort((a,b)=>b.median-a.median || b.n-a.n);
 }
+
+type Signal = {
+  code:string; price:number; received:string; trade_time:boolean; strategy:string;
+  high:number; volume:number; liquidity:number|null; excess:number|null; sector:number|null; peers:number;
+  ma20:number; rsi:number; atr:number; risk:string[]; missing:string[]; positive:string[]; crossing:boolean;
+};
+type Market = {regime:string; up:number; down:number; flat:number; ratio:number|null; change:number; momentum:number};
+export type Review = {rows:Signal[]; markets:Record<string,Market>};
+export type Check = ReturnType<typeof compareNow>;
+
+export function diagnose(c:Check,review:Review|undefined,expired:boolean,fee:number){
+  const {stock,candidate}=c.source;
+  const signal=review?.rows.find(r=>r.code===stock.code && r.price===c.price &&
+    Date.parse(r.received)===Date.parse(c.quote.received_at) && r.strategy===stock.strategy?.toLowerCase());
+  const market=review?.markets[stock.market];
+  const risk=candidate?.entry_risk_guide?.risk;
+  const ev=candidate?.historical_evidence;
+  const stop=risk?.invalidation_price,target=risk?.target1_price;
+  const cost=c.price*fee/100;
+  const ratio=stop && stop>0 && target && target>c.price && c.price>stop?
+    (target-c.price-cost)/(c.price-stop+cost):null;
+  const hold=expired?"시세 만료 · 새로고침":c.group>1?c.label:!review?"전략 재계산 중":
+    !signal?"당일 시세·과거 일봉 연결 미확인":signal.risk[0] ||
+    (!market || !["RANGE","TREND_UP","TREND_DOWN"].includes(market.regime)?"시장 방향 미확인":
+      candidate?.action!=="ENTRY_CANDIDATE"?"기존 진입 근거 미확인":
+      candidate.priority?.tier!=="READY"?"기존 우선 검토 조건 미충족":
+      !risk?.available || risk.reference_only!==false || risk.status!=="READY" || ratio==null || !Number.isFinite(ratio)?"손절·목표 기준 확인 필요":
+      ratio<1?"목표까지 남은 이익이 손실폭보다 작음":
+      !ev?.sample_sufficient || !ev.verified || !["FAIR","GOOD"].includes(ev.status)?"과거 근거 부족":
+      !Number.isFinite(ev.expectancy_pct) || ev.expectancy_pct==null || ev.expectancy_pct<=0?"과거 기대수익 미확인 또는 0 이하":"");
+  return {signal,ratio,hold};
+}

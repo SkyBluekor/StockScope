@@ -3101,6 +3101,7 @@ export type ScannerRecheckCandidate = {
 
 export type ExplorationRow = Pick<ScannerCandidate,
   "market" | "code" | "name" | "data_date" | "current_price" | "action_label" | "strategy_easy_name"> & {
+  strategy?: string;
   price_check?: {
     rule: Pick<ConcreteEntryRiskGuide["price_rule"],"kind"|"range_low"|"range_high"|"trigger_price"|"reference_price"> | null;
     stop: number | null; target: number | null; blocked: boolean;

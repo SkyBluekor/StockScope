@@ -502,9 +502,67 @@ def saved_gainers(as_of: date | None = None, scope: Literal["ALL","KOSPI","KOSDA
 
 @router.get("/market/current-themes")
 def live_theme_membership():
-    from app.market.current_themes import current_themes
+    import sqlite3
+    from app.market.current_themes import current_themes, rotation
 
     settings = get_settings()
     if not settings.kis_app_key or not settings.kis_app_secret:
         return {"fetched_on": None, "members": {}}
-    return current_themes()
+    data = current_themes()
+    try:
+        leaders = rotation(_screen_store(), data["members"], date.fromisoformat(_today_kst_iso()))
+    except (sqlite3.Error, ValueError, KeyError, TypeError, AttributeError):
+        leaders = []
+    return {**data, "leaders": leaders}
+
+
+def _screen_store():
+    from app.backtest.market_store import HistoricalMarketStore
+    return _market_store_path() or Path(os.getenv("STOCKSCOPE_MARKET_DB") or HistoricalMarketStore._default_db)
+
+
+@router.get("/market/screen-study")
+def screen_comparison(market: Literal["KOSPI", "KOSDAQ"], horizon: Literal["1", "5"] = "5",
+                      cost_bp: int = Query(30, ge=0, le=500), slip_bp: int = Query(5, ge=0, le=500)):
+    import sqlite3
+    from app.core.config import PROJECT_ROOT
+    from app.market.screen_study import study
+
+    ledger = Path(os.getenv("STOCKSCOPE_SIM_DB") or PROJECT_ROOT / "backend/runtime/simulation/simulation.db")
+    try:
+        return study(ledger, _screen_store(), market, date.fromisoformat(_today_kst_iso()),
+                     int(horizon), cost_bp, slip_bp)
+    except (sqlite3.Error, ValueError, TypeError, AttributeError) as exc:
+        raise HTTPException(status_code=503, detail="저장 기록 조회 실패") from exc
+
+
+@router.get("/market/live-review")
+def live_review(row: list[str] = Query(min_length=1, max_length=18)):
+    import re
+    from app.market.live_review import review
+    from app.strategy.models import StrategyName
+
+    requests = []
+    seen = set()
+    for entry in row:
+        match = re.fullmatch(r"(KOSPI|KOSDAQ),([0-9]{6}),([a-z_]{1,40}),([0-9]{8})", entry)
+        if (not match or match[2] in seen or match[3] not in
+                {item.value for item in StrategyName if item != StrategyName.NO_TRADE}):
+            raise HTTPException(status_code=422, detail="탐색 후보 형식 오류")
+        seen.add(match[2])
+        requests.append(match.groups())
+    try:
+        return review(_screen_store(), requests)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="현재가 재평가 자료 미확인") from exc
+
+
+@router.get("/market/minutes/{code}")
+def review_minutes(code: str):
+    from app.market.live_review import frames
+    if len(code) != 6 or not code.isascii() or not code.isdigit():
+        raise HTTPException(status_code=422, detail="종목 코드 오류")
+    try:
+        return frames(code)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="분봉 미확인") from exc

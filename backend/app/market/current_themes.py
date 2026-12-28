@@ -56,3 +56,81 @@ def current_themes() -> dict:
         result = {"fetched_on": today if members else None, "members": members}
         _cached = today, monotonic() + (21600 if members else 300), result
         return result
+
+
+def rotation(path, members, today):
+    """Use current constituents for discovery only. Two disjoint five-day windows."""
+    from collections import defaultdict
+    from contextlib import closing
+    import json
+    from math import prod, isfinite
+    from statistics import median
+    from .gainers import _read
+    from .screen_study import series_days, gap
+
+    leaders = []
+    if not members or not path.is_file():
+        return leaders
+    with closing(_read(path)) as db:
+        for market in ("KOSPI", "KOSDAQ"):
+            days = series_days(db, market, today.strftime("%Y%m%d"), 10)
+            if len(days) != 10 or gap(days):
+                continue
+            # Never bridge a missing market session and present it as current.
+            if days[-1] != today.strftime("%Y%m%d") and gap(days + [today.isoformat()]):
+                continue
+            history = defaultdict(dict)
+            total = [0.0, 0.0]
+            for i, day in enumerate(days):
+                for code, raw in db.execute(
+                    "SELECT stock_code,row_json FROM stock_daily WHERE market=? AND bas_dd=?",
+                    (market, day),
+                ):
+                    try:
+                        row = json.loads(raw)
+                        if row.get("code", code) != code or str(row.get("date", day)).replace("-", "") != day:
+                            continue
+                        turnover = float(row["trade_value"])
+                        if not isfinite(turnover) or turnover <= 0:
+                            continue
+                        total[i//5] += turnover
+                        if code in members:
+                            rate = float(row["change_rate"])
+                            if -100 < rate < 100:
+                                history[code][day] = (rate, turnover)
+                    except (AttributeError, KeyError, ValueError, TypeError):
+                        continue
+            if min(total) <= 0:
+                continue
+            index = [float(json.loads(row[0])["change_rate"]) for row in db.execute(
+                "SELECT row_json FROM main_index_daily WHERE market=? AND bas_dd BETWEEN ? AND ? ORDER BY bas_dd",
+                (market, days[0], days[-1]))]
+            if len(index) != 10 or not all(-100 < x < 100 for x in index):
+                continue
+
+            def windows(rates):
+                return [100*(prod(1+x/100 for x in rates[i:i+5])-1) for i in (0,5)]
+
+            prior, recent = windows(index)
+            groups = defaultdict(list)
+            for code, records in history.items():
+                if len(records) != 10:
+                    continue
+                old, new = windows([v[0] for v in records.values()])
+                values = [v[1] for v in records.values()]
+                for theme in set(members[code]):
+                    groups[theme].append((code, old, new, sum(values[:5]), sum(values[5:])))
+            for theme, items in groups.items():
+                rising = sum(row[2] > 0 for row in items)
+                if len(items) < 3 or rising*2 <= len(items):
+                    continue
+                excess = median(r[2] for r in items)-recent
+                previous = median(r[1] for r in items)-prior
+                share = sum(r[4] for r in items)/total[1] - sum(r[3] for r in items)/total[0]
+                if excess <= 0 or share <= 0:
+                    continue
+                leaders.append(dict(name=theme, market=market, day=days[-1], up=rising, n=len(items),
+                                    excess=round(excess, 2), share=round(share*100, 3),
+                                    phase="강세 지속" if previous > 0 else "강세 전환",
+                                    codes=[r[0] for r in sorted(items, key=lambda r:(-r[2],r[0]))]))
+    return sorted(leaders, key=lambda item:(-item["excess"], item["market"], item["name"]))

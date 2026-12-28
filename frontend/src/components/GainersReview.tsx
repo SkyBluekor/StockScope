@@ -1,3 +1,4 @@
+import {ScreenStudy} from "./ScreenStudy";
 import {useEffect,useState} from "react";
 import type {JevDartLiveResponse} from "../services/jevApi";
 
@@ -117,6 +118,6 @@ export function GainersReview(){
   const [open,setOpen]=useState(false);
   return <details className="gainer-panel panel" onToggle={e=>setOpen(e.currentTarget.open)}>
     <summary>추천 성적 · 시장 대비 상승률과 놓친 상위 10종목</summary>
-    {open && <GainersList/>}
+    {open && <><ScreenStudy/><GainersList/></>}
   </details>;
 }

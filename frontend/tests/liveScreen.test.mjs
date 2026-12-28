@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {screenPool, usableQuote, compareNow, reviewHint, strongGroups} from "../src/components/liveScreen.ts";
+import {diagnose, screenPool, usableQuote, compareNow, reviewHint, strongGroups} from "../src/components/liveScreen.ts";
 import {holdingPlanAction} from "../src/components/holdingPlanAction.ts";
 
 const candidate={code:"000001",market:"KOSPI",current_price:12000,risk:{warning:false},
@@ -58,4 +58,27 @@ test("near-stop, confirmed-close policy, each target and conflicts remain distin
   assert.match(next("21601").title,/1차 목표/);
   assert.match(next("22184").title,/2차 목표/);
   assert.equal(holdingPlanAction(plan,"20900",true).title,"판단 보류");
+});
+
+test("price and theme cannot override an expired, mismatched, weak or poor reward setup",()=>{
+  const stock={...candidate,strategy:"breakout",priority:{tier:"READY"},
+    historical_evidence:{sample_sufficient:true,verified:true,status:"GOOD",expectancy_pct:1},
+    entry_risk_guide:{...candidate.entry_risk_guide,risk:{...candidate.entry_risk_guide.risk,
+      status:"READY",available:true,reference_only:false}}};
+  const c=compareNow({source:{stock,candidate:stock},quote},null,.3);
+  const signal={code:stock.code,price:c.price,received:quote.received_at,strategy:"breakout",risk:[]};
+  const review={rows:[signal],markets:{KOSPI:{regime:"RANGE"}}};
+  const reason=()=>diagnose(c,review,false,.3).hold;
+  assert.equal(reason(),"");
+  assert.match(diagnose(c,review,true,.3).hold,/만료/);
+  signal.price++;
+  assert.match(reason(),/연결 미확인/);
+  signal.price--;
+  signal.risk=["돌파 실패"];
+  assert.equal(reason(),"돌파 실패");
+  signal.risk=[];
+  stock.historical_evidence.expectancy_pct=-1;
+  assert.match(reason(),/기대수익/);
+  stock.entry_risk_guide.risk.target1_price=11100;
+  assert.match(reason(),/손실폭/);
 });

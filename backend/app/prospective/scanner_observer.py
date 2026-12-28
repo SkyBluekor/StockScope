@@ -72,7 +72,7 @@ def _exploration_rows(scanner: StockScannerService, quick_results: list[dict], r
         risk = guide.get("risk") or {}
         rows.append({key: candidate[key] for key in (
             "market", "code", "name", "data_date", "current_price", "action_label",
-            "strategy_easy_name",
+            "strategy_easy_name", "strategy",
         )} | {
             "price_check": {
                 "rule": {key: rule.get(key) for key in (

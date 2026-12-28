@@ -3090,6 +3090,13 @@ test("Gainers history only fetches filings on demand and changes as-of date",asy
   await page.route("**/api/macro/reference-diagnostic**",r=>fulfill(r,{reference_diagnostic:{horizons:[],source:{current_observation_date:null}}}));
   await page.route("**/api/market/history?**",r=>fulfill(r,{kospi:[],kosdaq:[]}));
   let reports=0, filings=0;
+  let studies=0;
+  await page.route("**/api/market/screen-study?*",r=>{
+    studies++;
+    const params=new URL(r.request().url()).searchParams;
+    return fulfill(r,params.get("market")==="KOSPI"?{status:"READY",delta:-0.3,samples:2,better:0,worse:1,metrics:{},
+      first:"20261001",last:"20261020",blocks:[],loss:{},versions:1}:{status:"INSUFFICIENT"});
+  });
   await page.route("**/api/market/gainers?*",route=>{
     reports++;
     const day=new URL(route.request().url()).searchParams.get("as_of")||"2026-10-22";
@@ -3126,11 +3133,26 @@ test("Gainers history only fetches filings on demand and changes as-of date",asy
   await expect(card).toContainText("목록 밖");
   await expect(card).not.toContainText("합성 공시");
   expect(filings).toBe(1);
+  expect(studies).toBe(0);
+  await card.getByText(/추천 필터 검증/).click();
+  await expect(card).toContainText("기존 대비 -0.30%p");
+  await card.getByLabel("검증 시장").selectOption("KOSDAQ");
+  await expect(card).toContainText("이후 확정 시세가 부족합니다");
+  await expect(card).not.toContainText("기존 대비 -0.30%p");
 });
 
 test("Live search uses after-market prices and keeps stale, mismatched and unaffordable rows out",async({page})=>{
   const {calls,pageErrors}=await setup(page,{seed:true,allocation:true});
   let stale=false;
+  let received="";
+  let frameCalls=0;
+  await page.route("**/api/market/live-review?*",r=>fulfill(r,{markets:{KOSPI:{regime:"UNKNOWN"}},
+    rows:[{code:"145720",price:11500,strategy:"breakout",received,positive:[],missing:[],risk:["20일 고점을 넘었다가 다시 밀림"],rsi:54.2}]}));
+  await page.route("**/api/market/minutes/145720",r=>{
+    frameCalls++;
+    return fulfill(r,{status:"READY",as_of:"2026-12-28T16:23:00+09:00",
+      bars:[{size:5,status:"CLOSED",end:"16:20",change:1.2,elapsed:3},{size:60,status:"PENDING",elapsed:43}]});
+  });
   const seen=[];
   await page.route("**/api/market/current-themes",r=>fulfill(r,{fetched_on:"2026-12-28",members:{"145720":["가상 테마"],"012345":["가상 테마"],"233333":["가상 테마"]}}));
   await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"AFTER_MARKET",quote_polling_allowed:true,market_active:true}));
@@ -3138,9 +3160,11 @@ test("Live search uses after-market prices and keeps stale, mismatched and unaff
     const url=new URL(r.request().url());
     const ticker=url.pathname.split("/").pop(),market=url.searchParams.get("market");
     seen.push(ticker);
+    const stamp=new Date(Date.now()-(stale?60000:0)).toISOString();
+    if(ticker==="145720") received=stamp;
     return fulfill(r,{market,ticker,resource_key:market+":"+ticker,provider:"KIS",environment:"real",venue:"INTEGRATED",
       mode:"SNAPSHOT",change_rate:ticker==="145720"?"-1.1":"2.4",accumulated_volume:"250",current_price:ticker==="145720"?"11500":ticker==="233333"?"3210":"9000",
-      received_at:new Date(Date.now()-(stale?60000:0)).toISOString(),delivery:{cache_age_ms:0}});
+      received_at:stamp,delivery:{cache_age_ms:0}});
   });
   await page.getByRole("button",{name:"현재가로 찾기"}).click();
   const live=page.getByRole("region",{name:"현재가 탐색"});
@@ -3149,6 +3173,14 @@ test("Live search uses after-market prices and keeps stale, mismatched and unaff
   expect(await live.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(2);
   await page.setViewportSize({width:1280,height:800});
   await expect(live).toContainText("11,500원");
+  await expect(live).toContainText("지금은 진입 보류");
+  await expect(live).toContainText("20일 고점을 넘었다가 다시 밀림");
+  await live.locator("article summary").first().click();
+  await expect(live).toContainText("RSI(14) 54.2");
+  expect(frameCalls).toBe(0);
+  await live.getByRole("button",{name:"분봉 확인"}).click();
+  await expect(live).toContainText("16:20 마감 1.2%");
+  await expect(live).toContainText("첫 봉 대기");
   await expect(live).toContainText("가상 테마 +2.40% · 2/3 상승");
   await expect(live).toContainText("전일 대비 0/1 상승");
   await live.getByRole("button",{name:/가상 테마/}).click();
