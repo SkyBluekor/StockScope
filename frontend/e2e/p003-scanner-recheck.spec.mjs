@@ -2947,7 +2947,7 @@ test("Portfolio live repricing matches the quote and does not apply or overwrite
   price="11050";
   await page.getByRole("button",{name:"시세 재평가"}).click();
   await expect(card.locator(".holding-next")).toContainText("손절까지 50원 (0.45%)");
-  await expect(card.locator(".holding-next")).toContainText("감시 주문 확인");
+  await expect(card.locator(".holding-next")).toContainText("가격 알림 확인");
   await expect(card.locator(".holding-next")).toContainText("물타기 보류");
   await expect(page.locator(".holdings-decision-cell").first()).toContainText("손절가 근접");
   stale=true; price="13610";
@@ -3049,25 +3049,24 @@ test("Action overview reprices both holdings, gates stale quotes and opens close
   }],more:false}));
   await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
   await expect(page.locator(".portfolio-snapshot")).toBeVisible();
-  expect(secondCalls).toBe(0);
-  await page.locator(".portfolio-overview > summary").click();
+  await expect.poll(()=>secondCalls).toBeGreaterThan(0);
   const view=page.getByRole("region",{name:"보유종목 통합 대응"});
   const total=view.locator(".holdings-summary");
   await expect(view).toContainText("손절가 근접");
   await expect(total).toContainText("-5,000원");
   await expect(view).toContainText("물타기 보류");
   price=10900;
-  await view.getByRole("button",{name:"대응 현황 새로고침"}).click();
+  await view.getByRole("button",{name:"시세 갱신"}).click();
   await expect(view).toContainText("손절가 도달");
   await expect(total).toContainText("-7,000원");
   await view.screenshot({path:info.outputPath("actions.png")});
   price=13700;
   await expect(view).toContainText("1차 목표 도달",{timeout:11000});
   await page.setViewportSize({width:390,height:844});
-  await expect(view.getByRole("button",{name:"대응 현황 새로고침"})).toBeVisible();
+  await expect(view.getByRole("button",{name:"시세 갱신"})).toBeVisible();
   expect(await view.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(2);
   stale=true;
-  await view.getByRole("button",{name:"대응 현황 새로고침"}).click();
+  await view.getByRole("button",{name:"시세 갱신"}).click();
   await expect(view).toContainText("오래된 시세");
   await expect(total).not.toContainText("원금140,000원");
   await view.getByRole("button",{name:"저장 종가"}).click();
@@ -3166,7 +3165,7 @@ test("Live search uses after-market prices and keeps stale, mismatched and unaff
       mode:"SNAPSHOT",change_rate:ticker==="145720"?"-1.1":"2.4",accumulated_volume:"250",current_price:ticker==="145720"?"11500":ticker==="233333"?"3210":"9000",
       received_at:stamp,delivery:{cache_age_ms:0}});
   });
-  await page.getByRole("button",{name:"현재가로 찾기"}).click();
+  await page.getByRole("button",{name:"최신 시세로 찾기"}).click();
   const live=page.getByRole("region",{name:"현재가 탐색"});
   await expect(live).toContainText("애프터마켓 · KIS 통합 3/3개 확인");
   await page.setViewportSize({width:390,height:844});
@@ -3175,12 +3174,14 @@ test("Live search uses after-market prices and keeps stale, mismatched and unaff
   await expect(live).toContainText("11,500원");
   await expect(live).toContainText("지금은 진입 보류");
   await expect(live).toContainText("20일 고점을 넘었다가 다시 밀림");
-  await live.locator("article summary").first().click();
+  await live.locator(".live-open").filter({hasText:"11,500원"}).click();
+  await live.locator("dialog summary").first().click();
   await expect(live).toContainText("RSI(14) 54.2");
   expect(frameCalls).toBe(0);
   await live.getByRole("button",{name:"분봉 확인"}).click();
   await expect(live).toContainText("16:20 마감 1.2%");
   await expect(live).toContainText("첫 봉 대기");
+  await live.getByRole("button",{name:/닫기/}).click();
   await expect(live).toContainText("가상 테마 +2.40% · 2/3 상승");
   await expect(live).toContainText("전일 대비 0/1 상승");
   await live.getByRole("button",{name:/가상 테마/}).click();
@@ -3189,20 +3190,121 @@ test("Live search uses after-market prices and keeps stale, mismatched and unaff
   await expect(live).toContainText("가격 조건 충족 1개");
   await expect(live).not.toContainText("12,000원");
   expect([...seen].sort()).toEqual(["012345","145720","233333"]);
-  await live.getByRole("button",{name:/대기·확인/}).click();
+  await live.locator(".live-open").filter({hasText:"11,500원"}).click();
   await expect(live).toContainText("3,210원");
   await live.getByRole("button",{name:"Jev 검토"}).first().click();
   await expect(live).toContainText("시세 전송 없음");
+  await live.getByRole("button",{name:/닫기/}).click();
   expect(calls.some(c=>c.path.includes("/stock-choice/preview"))).toBe(true);
   expect(calls.some(c=>c.method==="POST"&&c.path.includes("/jev/"))).toBe(false);
   await page.getByLabel("시드머니 (원)").fill("10000");
   await expect(live).not.toContainText("11,500원");
   await page.getByLabel("시드머니 (원)").fill("");
   stale=true;
-  await live.getByRole("button",{name:"현재가 새로고침"}).click();
+  await live.getByRole("button",{name:"최신 시세로 찾기"}).click();
   await expect(live).toContainText("시세 미확인 3개 제외");
-  await expect(live).not.toContainText("11,500원");
+  await expect(live.locator(".live-open")).toHaveCount(0);
+  await expect(live).toContainText("이전 11,500원");
   await live.getByRole("button",{name:"확정 일봉"}).click();
   await expect(page.locator(".scanner-selected-detail")).toContainText("12,000원");
+  expect(pageErrors).toEqual([]);
+});
+
+test("Closed holdings keep the last snapshot across a session check and require a matching confirmed close",async({page},info)=>{
+  await page.clock.install({time:new Date("2026-12-28T23:50:36+09:00")});
+  const {pageErrors}=await setup(page);
+  const {stock,writes}=await mockHoldingDetail(page,()=>"complete");
+  const pos={...stock.positions[0],quantity:"1",average_price:"20700",cost_basis:"20700"};
+  const s={...stock,positions:[pos]};
+  let confirmed=false,fail=false,quote;
+  const plan={position_id:pos.position_id,plan_id:"plan",version:1,status:"ACTIVE",applied_at:"2026-12-23T12:00:00+09:00",
+    confirmation_policy:"EOD_CONFIRMED",stop_price:"20183",target1_price:"21601",target2_price:"22184"};
+  function valuation(price,day){
+    const aggregate={available:true,position_count:1,potential_overlap:false,cost_basis:pos.cost_basis,
+      market_value:String(price),unrealized_pnl:String(price-20700)};
+    return {...s,valuation:{available:true,market_date:day,price:String(price)},positions:[{...pos,...aggregate}],aggregate};
+  }
+  await page.route("**/api/holdings/stocks",r=>fulfill(r,[s]));
+  await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"CLOSED",market_active:false,quote_polling_allowed:false}));
+  await page.route("**/api/holdings/stocks/*/workspace-context",r=>{
+    const status={status:"AVAILABLE"}, day=confirmed?"2026-12-28":"2026-12-24";
+    const performance=valuation(confirmed?20100:20750,day);
+    const management={position_id:pos.position_id,account_id:pos.account_id,active_plan:plan,
+      proposal:{state:"UNAVAILABLE"},management_state:confirmed?"STOP_BREACHED":"WITHIN_PLAN"};
+    return fulfill(r,{stock:s,context_identity:{stock_id:s.stock_id,market_confirmed_date:day,
+      positions:[{position_id:pos.position_id,active_plan_id:"plan",active_plan_version:1}]},
+      source_status:{ledger:{status:"VALID"},performance:status,management:status,decision:status,recovery:status,watch:status},
+      current_state:{analysis_current_use_allowed:true,review_conditions:[]},
+      data_contract:{resources:{analysis_result:{status:"VALID"},ledger:{status:"VALID"}},actions:[]},
+      performance,management:{...s,valuation:performance.valuation,positions:[management]},
+      positions:[{position:pos,management,decision:null,watch:null,recovery:null,review_conditions:[]}]});
+  });
+  await page.route("**/api/quotes/stocks/*?*",async r=>{
+    if(fail)return fulfill(r,{detail:"failed"},503);
+    const received_at=await page.evaluate(()=>new Date().toISOString());
+    quote={provider:"KIS",venue:"INTEGRATED",price:"20100",received_at,age_ms:0,freshness_seconds:15};
+    return fulfill(r,{...s,...quote,resource_key:s.market+":"+s.ticker,environment:"real",mode:"SNAPSHOT",
+      current_price:"20100",delivery:{cache_age_ms:0}});
+  });
+  await page.route("**/api/holdings/stocks/*/performance/live",r=>fulfill(r,{...s,available:true,
+    state:"FRESH",quote,performance:valuation(20100,null)}));
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
+  const view=page.getByRole("region",{name:"보유종목 통합 대응"});
+  await expect(view).toContainText("매도 준비");
+  await expect(view).toContainText("손절가보다 83원 낮음");
+  await expect(view).toContainText("손절가 20,183원");
+  await expect(view).toContainText("-600원");
+  await expect(view).not.toContainText("종가가 손절가 이하");
+  await page.clock.fastForward(61000);
+  await expect(view).toContainText("20,100원");
+  await expect(view).not.toContainText("20,750원");
+  await page.setViewportSize({width:390,height:844});
+  expect(await view.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(2);
+  await view.screenshot({path:info.outputPath("mobile-holding.png")});
+  await view.getByRole("button",{name:/관리 계획 보기/}).click();
+  await expect(page.getByRole("button",{name:"관리 계획",exact:true})).toHaveAttribute("aria-pressed","true");
+  confirmed=true;
+  await view.getByRole("button",{name:"시세 갱신"}).click();
+  await expect(view).toContainText("매도 검토 · 종가가 손절가 이하");
+  await expect(view).toContainText("변동 없음");
+  fail=true;
+  await view.getByRole("button",{name:"시세 갱신"}).click();
+  await expect(view).toContainText("갱신 필요 · 판단 보류");
+  await expect(view).toContainText("20,100원");
+  await expect(view).not.toContainText("종가가 손절가 이하");
+  expect(writes).toEqual([]);
+  expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
+});
+
+test("Closed search distinguishes the stored cohort from last prices and preserves filters after detail",async({page},info)=>{
+  const {pageErrors,calls}=await setup(page,{seed:true,allocation:true});
+  await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"CLOSED",market_active:false,quote_polling_allowed:false}));
+  await page.route("**/api/quotes/stocks/*?*",r=>{
+    const url=new URL(r.request().url());
+    const ticker=url.pathname.split("/").pop(),market=url.searchParams.get("market");
+    return fulfill(r,{market,ticker,resource_key:market+":"+ticker,provider:"KIS",environment:"real",venue:"INTEGRATED",
+      mode:"SNAPSHOT",change_rate:"-1.1",accumulated_volume:"250",current_price:"11500",
+      received_at:new Date().toISOString(),delivery:{cache_age_ms:0}});
+  });
+  await page.setViewportSize({width:390,height:844});
+  await page.getByRole("button",{name:"최신 시세로 찾기"}).click();
+  const live=page.getByRole("region",{name:"현재가 탐색"});
+  await expect(live).toContainText("장 마감 · 마지막 조회가 기준");
+  await expect(live.locator(".live-open")).toHaveCount(3);
+  await expect(live).toContainText("검토 0");
+  await live.getByRole("button",{name:/^대기 /}).click();
+  await live.screenshot({path:info.outputPath("mobile-search.png")});
+  await live.locator(".live-open").first().click();
+  const dialog=page.getByRole("dialog");
+  await expect(dialog).toContainText("예산 내 최대");
+  expect(await dialog.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(2);
+  await dialog.getByRole("button",{name:/닫기/}).click();
+  await expect(live.getByRole("button",{name:/^대기 /})).toHaveAttribute("aria-pressed","true");
+  expect(calls.some(c=>c.path.includes("/live-review")||c.path.includes("/minutes/"))).toBe(false);
+  await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"UNKNOWN"}));
+  await live.getByRole("button",{name:"최신 시세로 찾기"}).click();
+  await expect(live).toContainText("장 상태 미확인 · 시세 재시도");
+  await expect(live).toContainText("이전 11,500원");
+  await expect(live.locator(".live-open")).toHaveCount(0);
   expect(pageErrors).toEqual([]);
 });

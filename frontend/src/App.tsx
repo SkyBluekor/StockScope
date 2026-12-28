@@ -304,7 +304,7 @@ export default function App() {
   const [watchBands,setWatchBands]=useState<WatchBand[]>([]);
   const [alertTarget,setAlertTarget]=useState<AlertTarget|null>(null);
   const [alertJump,setAlertJump]=useState(0);
-  const [holdingTarget, setHoldingTarget] = useState<{ market:"KOSPI" | "KOSDAQ"; ticker:string; name:string } | null>(null);
+  const [holdingTarget, setHoldingTarget] = useState<{ openPlan?:boolean; perspective?:"held"|"watch"; market:"KOSPI" | "KOSDAQ"; ticker:string; name:string } | null>(null);
   const [trackTarget, setTrackTarget] = useState<{market:string; code:string; date:string} | null>(null);
   const primaryNavRef = useRef<HTMLElement | null>(null);
   useEffect(() => {
@@ -990,7 +990,7 @@ const strategyName: Record<string, string> = {
     window.scrollTo({ top: 0, behavior: "auto" });
   }
 
-  function openHoldingsForStock(target: { market: "KOSPI" | "KOSDAQ"; ticker: string; name: string }) {
+  function openHoldingsForStock(target: { openPlan?:boolean; perspective?:"held"|"watch"; market: "KOSPI" | "KOSDAQ"; ticker: string; name: string }) {
     try {
       window.sessionStorage.setItem("stockscope-holdings-target", JSON.stringify(target));
     } catch {

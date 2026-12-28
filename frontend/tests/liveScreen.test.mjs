@@ -82,3 +82,18 @@ test("price and theme cannot override an expired, mismatched, weak or poor rewar
   stock.entry_risk_guide.risk.target1_price=11100;
   assert.match(reason(),/손실폭/);
 });
+
+test("stop observation, confirmed breach and recovery lead to different actions",()=>{
+  const plan={stop_price:"20183",target1_price:"21601",target2_price:"22184",confirmation_policy:"EOD_CONFIRMED"};
+  const review=(price,confirmedPrice)=>holdingPlanAction(plan,price,false,{closed:true,confirmedPrice});
+  assert.match(review("20100").reason,/83원 낮음.*매도 검토.*관망/);
+  assert.match(review("20100").title,/매도 준비/);
+  assert.match(review("20100","20183").title,/매도 검토/);
+  assert.match(review("20100","20750").reason,/종가는 손절가 위/);
+  assert.match(review("21200","20100").title,/종가가 손절가 이하/);
+  assert.match(review("21200").title,/보유 유지/);
+  assert.match(review("21700","21601").title,/분할 매도/);
+  assert.match(review("22300","21601").title,/1차 목표 확인.*분할 매도/);
+  assert.match(review("22300","22184").title,/잔여분 매도/);
+  assert.equal(holdingPlanAction({...plan,stop_price:"0"},"20100",false).title,"판단 보류");
+});

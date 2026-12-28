@@ -25,6 +25,7 @@ import {
   type ScannerFreshnessResponse,
   type ScannerDataPlan,
   type ScannerResponse,
+  type ExplorationRow,
   type ScannerEvidenceDataPlan,
   type StockSearchItem,
 } from "../services/api";
@@ -107,7 +108,7 @@ type Props = {
   aiReviewAvailable: boolean;
   aiReviewFeatureStatus: string | null;
   onAnalyzeStock: (item: StockSearchItem, evidence?: ScannerOriginEvidence | null) => void;
-  onOpenHoldings?: (target: { market: "KOSPI" | "KOSDAQ"; ticker: string; name: string }) => void;
+  onOpenHoldings?: (target: { openPlan?:boolean; perspective?:"held"|"watch"; market: "KOSPI" | "KOSDAQ"; ticker: string; name: string }) => void;
 };
 
 const evidencePreparationStageLabel: Record<string, string> = {
@@ -162,7 +163,7 @@ function formatLocalTime(value: number | null | undefined) {
   return new Intl.DateTimeFormat("ko-KR", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(value));
 }
 
-function evidenceKey(candidate: ScannerCandidate) {
+function evidenceKey(candidate: ExplorationRow) {
   return `${candidate.market}-${candidate.code}`;
 }
 
@@ -173,7 +174,7 @@ function candidateTone(candidate: ScannerCandidate) {
   return "muted";
 }
 
-function candidateKey(candidate: ScannerCandidate) {
+function candidateKey(candidate: ExplorationRow) {
   return evidenceKey(candidate);
 }
 
@@ -859,6 +860,7 @@ export default function ScannerPanel({
   const [result, setResult] = useState<ScannerResponse | null>(initialSession?.result ?? null);
   const [live,setLive]=useState(false);
   const [liveRequest,setLiveRequest]=useState(0);
+  const [optionsOpen,setOptionsOpen]=useState(false);
   const [liveNote,setLiveNote]=useState("");
   const [workspaceTab, setWorkspaceTab] = useState<"analysis" | "history">("analysis");
   // Only a newly completed foreground job animates. Restored results stay still.
@@ -890,7 +892,7 @@ export default function ScannerPanel({
   const [holdingsLoading, setHoldingsLoading] = useState(false);
   const [holdingsReady, setHoldingsReady] = useState(false);
   const [holdingActionBusyKey, setHoldingActionBusyKey] = useState<string | null>(null);
-  const [holdingNotice, setHoldingNotice] = useState<{ message: string; candidate: ScannerCandidate } | null>(null);
+  const [holdingNotice, setHoldingNotice] = useState<{ message: string; candidate: ExplorationRow } | null>(null);
   const [holdingError, setHoldingError] = useState<string | null>(null);
   const [holdingDialogCandidate, setHoldingDialogCandidate] = useState<ScannerCandidate | null>(null);
   const [holdingQuantity, setHoldingQuantity] = useState("1");
@@ -1512,7 +1514,7 @@ export default function ScannerPanel({
     });
   }
 
-  async function addCandidateToWatch(candidate: ScannerCandidate) {
+  async function addCandidateToWatch(candidate: ExplorationRow) {
     const key = candidateKey(candidate);
     const existing = managedStockMap.get(key);
     if (!holdingsReady || existing?.watch_enabled || holdingActionBusyKey) return;
@@ -1598,7 +1600,7 @@ export default function ScannerPanel({
     }
   }
 
-  function openCandidateInHoldings(candidate: ScannerCandidate) {
+  function openCandidateInHoldings(candidate: ExplorationRow) {
     onOpenHoldings?.({
       market: candidate.market,
       ticker: candidate.code,
@@ -1872,7 +1874,7 @@ export default function ScannerPanel({
         </div>
       </section>}
 
-      <section className="scanner-control-card seed-search">
+      <section className="scanner-control-card seed-search" data-compact-live={live && !full} data-options={optionsOpen}>
         <div>
           <div className="reading-title"><h1>종목 찾기</h1><ReadingSwitch/></div>
           {marketScanRequest?.scope === scope && <small role="status"> · 시장 기준일 {formatDate(marketScanRequest.referenceDate)} · 실행 시 최신 확정 일봉 확인</small>}
@@ -1890,8 +1892,10 @@ export default function ScannerPanel({
           ))}
         </div>
         <div className="scanner-control-actions">
+          {live && !full && <button className="screen-options" aria-expanded={optionsOpen}
+            onClick={()=>setOptionsOpen(v=>!v)}><TabIcon name="strategy"/>조건 · {scope==="ALL"?"전체":scope}</button>}
           <button type="button" className="scanner-run-button" onClick={() => void runScanner(false)} disabled={busy || invalid}>
-            {dataPlanBusy ? "시장 데이터 확인 중..." : evidenceJobStage ? "3년 검증 데이터 준비 중..." : jobBusy && String(job?.stage || "").startsWith("scanner_prepare") ? "최신 시세 확인 중..." : jobBusy ? "후보 찾는 중..." : result ? "후보 다시 찾기" : "후보 찾기"}
+            {dataPlanBusy ? "시장 데이터 확인 중..." : evidenceJobStage ? "3년 검증 데이터 준비 중..." : jobBusy && String(job?.stage || "").startsWith("scanner_prepare") ? "최신 시세 확인 중..." : jobBusy ? "후보 찾는 중..." : result ? "후보 다시 찾기" : "최신 시세로 찾기"}
           </button>
 
           {!busy && result && workspaceTab === "analysis" && <button type="button" className="mobile-list-jump"
@@ -1899,7 +1903,7 @@ export default function ScannerPanel({
           {jobBusy && <button type="button" className="scanner-cancel-button" onClick={() => void cancel()}>중지</button>}
         </div>
         {controls(busy,live && !busy)}
-        <details className="horizon-options" open={full || !!jevSetup?.enabled || horizonChoice!=="LEGACY_UNSPECIFIED" || result?.strategy_selection_policy?.policy_source==="LEGACY_CURRENT_10_FALLBACK"}>
+        <details className="horizon-options" open={full || (!live && (!!jevSetup?.enabled || horizonChoice!=="LEGACY_UNSPECIFIED" || result?.strategy_selection_policy?.policy_source==="LEGACY_CURRENT_10_FALLBACK"))}>
           <summary>AI 검토 설정{horizonChoice!=="LEGACY_UNSPECIFIED" && " · "+horizonChoiceLabel(horizonChoice)}</summary>
           <div className="scanner-horizon-control">
           <label htmlFor="scanner-horizon-choice">AI 검토 기간</label>
@@ -2219,7 +2223,13 @@ export default function ScannerPanel({
 
       {result && !result.candidate_recheck && !busy && workspaceTab==="analysis" &&
         <LiveScanner key={result.generated_at+":"+completedAt+":"+liveRequest} setNote={setLiveNote} note={liveNote} scan={result} cap={cap} fee={budget.fee} invalid={invalid}
-          live={live} setLive={setLive}
+          live={live} setLive={setLive} managed={managedStockMap} holdingsReady={holdingsReady}
+          adding={!!holdingActionBusyKey} addWatch={addCandidateToWatch}
+          notice={holdingError ?? holdingNotice?.message} openHolding={stock=>{
+            persistBeforeNavigation();
+            const held=managedStockMap.get(candidateKey(stock))?.is_held;
+            onOpenHoldings?.({market:stock.market,ticker:stock.code,name:stock.name,openPlan:held,perspective:held?"held":"watch"});
+          }}
           analyze={row=>{persistBeforeNavigation();onAnalyzeStock(stockItem(row),null);}}
           review={index=><ScannerAiReview candidate={allCandidates[index]} result={result} sampleIndex={index}
             enabled={aiReviewEnabled} available={aiReviewAvailable} featureStatus={aiReviewFeatureStatus}
@@ -2240,7 +2250,7 @@ export default function ScannerPanel({
             </div>
             <div className="scanner-ux2-result-actions">
               {!result.candidate_recheck && <button type="button" className="scanner-freshness-check-button"
-                disabled={busy || invalid} onClick={()=>{setLiveNote("");setLive(true);setLiveRequest(n=>n+1);}}>현재가로 찾기</button>}
+                disabled={busy || invalid} onClick={()=>{setLiveNote("");setLive(true);setLiveRequest(n=>n+1);}}>최신 시세로 찾기</button>}
               {needsFreshnessCheck && (
                 <button type="button" className="scanner-freshness-check-button" onClick={() => void runScanner(false)} disabled={busy || invalid}>
                   최신 확정 시세 확인

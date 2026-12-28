@@ -141,3 +141,14 @@ export function diagnose(c:Check,review:Review|undefined,expired:boolean,fee:num
       !Number.isFinite(ev.expectancy_pct) || ev.expectancy_pct==null || ev.expectancy_pct<=0?"과거 기대수익 미확인 또는 0 이하":"");
   return {signal,ratio,hold};
 }
+
+// The clock closing freezes a snapshot. Its price remains useful for the
+// budget, never for promoting a prior entry or treating a close as confirmed.
+export function closedVerdict(check:Check) {
+  return {signal:undefined,ratio:null,hold:check.group>1?String(check.label):"가격대 충족 · 다음 거래 때 재확인"};
+}
+export function mostFrequent(reasons:string[]) {
+  const counts=new Map<string,number>();
+  for(const reason of reasons) if(reason) counts.set(reason,(counts.get(reason)??0)+1);
+  return [...counts].sort((a,b)=>b[1]-a[1])[0];
+}

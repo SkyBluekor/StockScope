@@ -147,3 +147,26 @@
 .holding-next span { font-size:.9rem; word-break:keep-all }
 .gainer-panel .review-card { display:grid; gap:5px; margin:12px 0; padding:12px; border-radius:9px; background:#769edb10 }
 .gainer-panel .review-card summary { font-size:.9rem; cursor:pointer }
+
+/* Account-specific action and price, with the ledger behind a disclosure. */
+.action-overview .ao-row {grid-template-columns:minmax(90px,1fr) 1fr 1fr minmax(270px,2.5fr);padding:12px 0}
+.ao-guidance {background:var(--bg-hover);border-left:3px solid var(--accent-primary);padding:10px 14px;border-radius:10px}
+.ao-guidance[data-level="0"] {border-color:#f08078;background:color-mix(in srgb,#e0605a 10%,transparent)}
+.ao-guidance[data-level="0"]>strong {color:var(--text-primary)}
+.ao-guidance[data-level="2"] {border-color:#3ec7ab}
+.ao-actions .ao-guidance .ao-links {display:flex;align-items:baseline;gap:12px;margin:7px 0 0;flex-wrap:wrap;font-size:14px}
+.ao-links details[open] {flex-basis:100%}
+.ao-more>summary {padding:10px 0 3px;cursor:pointer;font-size:13px;color:var(--text-secondary)}
+.ao-more .holdings-summary {margin:10px 0}
+.action-overview .ao-row[data-stale="true"]>div:not(.ao-actions) {opacity:.65}
+.action-overview .ao-status {margin:5px 0}
+.action-overview .ao-status .ao-warning {margin:0}
+.ao-heading h2 {display:flex;gap:7px;align-items:center}
+@media(max-width:850px){
+  .action-overview .ao-row {grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+  .action-overview .ao-actions {grid-column:1/-1;padding:0}
+  .action-overview .ao-heading h2 {width:auto;font-size:16px}
+  .action-overview .ao-heading button,.action-overview .ao-row button {min-height:38px}
+  .action-overview .ao-more .holdings-summary {grid-template-columns:1fr 1fr}
+  .ao-guidance {padding:9px 11px}
+}
