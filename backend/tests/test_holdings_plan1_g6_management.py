@@ -121,3 +121,23 @@ def test_missing_price_keeps_plan_and_future_revision_rejected(tmp_path):
     with pytest.raises(HoldingsManagementError) as exc:
         s.apply_analysis_plan(position_id=opened.position.id,analysis_revision_id=future.id,applied_at=T2)
     assert exc.value.code=="HOLD_PLAN_REVISION_FROM_FUTURE"
+
+
+def test_exit_review_keeps_original_plan_and_only_real_sells(tmp_path):
+    from app.holdings.exit_review import exit_reviews
+    from app.holdings.read_only_catalog import ReadOnlyHoldingsCatalog
+
+    catalog, life, _, opened, mdb = _env(tmp_path)
+    service = HoldingManagementService(catalog, market_store_db=mdb)
+    rev = _rev(catalog, opened.stock_id, "r1", "90")
+    service.apply_analysis_plan(position_id=opened.position.id, analysis_revision_id=rev.id, applied_at=T1)
+    life.record_sell(position_id=opened.position.id, quantity="3", unit_price="85", effective_at=T2)
+    life.record_sell(position_id=opened.position.id, quantity="7", unit_price="102", effective_at=T3)
+    readonly = ReadOnlyHoldingsCatalog(catalog.db_path)
+    with readonly.connection() as db:
+        result = exit_reviews(db, 1, 0)
+        assert result["more"] and result["items"][0]["pnl"]=="14"
+    with readonly.connection() as db:
+        second = exit_reviews(db, 1, 1)["items"][0]
+        assert second["pnl"]=="-45" and second["plan"]["stop_price"]=="90"
+        assert second["remaining"]=="7"

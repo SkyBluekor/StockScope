@@ -779,6 +779,7 @@ export default function ScannerAiReview(props: Props) {
         setChoiceSubmitError(true);
       }
     } finally {
+      void jev.refresh();
       if (authoredSelection.current === selection) setChoiceSubmitting(false);
     }
   }

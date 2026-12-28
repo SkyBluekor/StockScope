@@ -795,6 +795,8 @@ export function startJevSyntheticDemo() {
 }
 
 export type JevSetup = {
+  activity?: {requests:number; successes:number; last_success:string|null; last_request:string|null;
+    last_status:"VALID"|"UNKNOWN_BILLING"|"RESERVED"|null} | null;
   key_configured: boolean;
   storage: string;
   enabled: boolean;

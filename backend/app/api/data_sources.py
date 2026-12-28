@@ -482,3 +482,19 @@ async def stock_strategy_analysis(
         )
     except (ProviderError, ValueError) as exc:
         _raise_provider_error(exc)
+
+
+@router.get("/market/gainers")
+def saved_gainers(as_of: date | None = None, scope: Literal["ALL","KOSPI","KOSDAQ"] = "ALL"):
+    import sqlite3
+    from app.backtest.market_store import HistoricalMarketStore
+    from app.core.config import PROJECT_ROOT
+    from app.market.gainers import gainers
+
+    today = date.fromisoformat(_today_kst_iso())
+    market = _market_store_path() or Path(os.getenv("STOCKSCOPE_MARKET_DB") or HistoricalMarketStore._default_db)
+    simulation = Path(os.getenv("STOCKSCOPE_SIM_DB") or PROJECT_ROOT / "backend/runtime/simulation/simulation.db")
+    try:
+        return gainers(market, simulation, min(as_of or today, today), scope)
+    except (sqlite3.Error, ValueError, TypeError, AttributeError) as exc:
+        raise HTTPException(status_code=503, detail="저장 시세 형식 또는 조회 상태를 확인하세요.") from exc

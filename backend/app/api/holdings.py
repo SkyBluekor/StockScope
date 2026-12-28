@@ -67,6 +67,7 @@ from app.holdings.lifecycle import (
 from app.holdings.performance import HoldingsPerformanceError, HoldingPerformanceService
 from app.holdings.management import HoldingsManagementError, HoldingManagementService
 from app.holdings.recovery import HoldingRecoveryService, HoldingsRecoveryError
+from app.holdings.exit_review import exit_reviews
 from app.holdings.read_only_catalog import ReadOnlyHoldingsCatalog
 from app.holdings.workspace_query import (
     HoldingsWorkspaceQueryError,
@@ -667,6 +668,19 @@ def list_stocks(saved_only: bool = False) -> list[dict[str, Any]]:
         return [_stock_payload(catalog, stock) for stock in targets]
     except (HoldingsCatalogError, HoldingsAnalysisHistoryError) as error:
         _raise_holdings_error(error)
+
+
+@router.get("/exit-reviews")
+def holding_exit_reviews(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)):
+    raw = os.getenv("STOCKSCOPE_HOLDINGS_DB")
+    catalog = ReadOnlyHoldingsCatalog(Path(raw) if raw else DEFAULT_HOLDINGS_DB)
+    try:
+        with catalog.connection() as db:
+            return exit_reviews(db, limit, offset)
+    except HoldingsCatalogError as error:
+        _raise_holdings_error(error)
+    except sqlite3.Error as error:
+        raise HTTPException(status_code=409, detail="매도 내역과 당시 관리 계획을 확인할 수 없습니다.") from error
 
 
 @router.get("/stocks/{stock_id}")

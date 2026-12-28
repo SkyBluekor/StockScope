@@ -2584,6 +2584,7 @@ test("Jev setup connects separately from a paid opinion, and never activates aut
       enabled=true;
     }
     return fulfill(route,{enabled,managed:false,key_configured:true,paid_model_calls:0,model,
+      activity:{requests:paid,successes:paid,last_request:null,last_success:null,last_status:null},
       storage:enabled?"READY":"CHOICE_MIGRATION_REQUIRED"});
   });
   await page.route(choice+"models/verify",route=>{
@@ -2617,6 +2618,7 @@ test("Jev setup connects separately from a paid opinion, and never activates aut
   expect(verified+paid).toBe(0);
   await dialog.getByRole("button",{name:"저장소 준비 및 모델 확인"}).click();
   await expect(dialog).toContainText("jev-1.16.0");
+  await expect(dialog).toContainText("요청 기록 0건");
   await page.screenshot({path:info.outputPath("connected.png")});
   await dialog.getByRole("button",{name:"닫기"}).click();
   await page.getByRole("tab",{name:"AI 검토"}).click();
@@ -2987,4 +2989,129 @@ test("Portfolio add dialogs separate watch and held records and confirm watch re
   expect(changes).toMatchObject([["watch",{ticker:"000002"}],["held",{ticker:"000002",quantity:"3",average_price:"7100"}],
     ["stocks/"+stock.stock_id+"/watch",{enabled:false}]]);
   expect(writes).toEqual([]);
+});
+
+test("Action overview reprices both holdings, gates stale quotes and opens closed sales",async({page},info)=>{
+  const {pageErrors}=await setup(page);
+  const {stock,writes}=await mockHoldingDetail(page,()=>"complete");
+  let price=11100, stale=false, secondCalls=0;
+  const stock2={...stock,stock_id:"r05-second",ticker:"000002",name:"모의 두번째",
+    positions:[{...stock.positions[0],position_id:"r05-position2",quantity:"2",average_price:"10000",cost_basis:"20000"}]};
+  const stocks=[stock,stock2], moments={};
+  const status={status:"AVAILABLE"};
+  function valuation(item,n,live){
+    const pos=item.positions[0], value=n*Number(pos.quantity);
+    const aggregate={available:true,position_count:1,potential_overlap:false,cost_basis:pos.cost_basis,
+      market_value:String(value),unrealized_pnl:String(value-Number(pos.cost_basis))};
+    return {...item,valuation:{available:true,market_date:live?null:"2026-12-02",price:String(n)},
+      positions:[{...pos,...aggregate}],aggregate};
+  }
+  await page.route("**/api/holdings/stocks",r=>fulfill(r,stocks));
+  await page.route("**/api/holdings/stocks/*/workspace-context",r=>{
+    const s=stocks.find(i=>r.request().url().includes(i.stock_id));
+    const pos=s.positions[0], performance=valuation(s,12500,false);
+    const active_plan={position_id:pos.position_id,status:"ACTIVE",plan_id:pos.position_id+"-plan",version:1,
+      stop_price:"11000",target1_price:"13500",target2_price:"15000"};
+    const management={position_id:pos.position_id,active_plan,proposal:{state:"UNAVAILABLE"},management_state:"WITHIN_PLAN"};
+    return fulfill(r,{stock:s,context_identity:{stock_id:s.stock_id,market_confirmed_date:"2026-12-02",
+        positions:[{position_id:pos.position_id,active_plan_id:active_plan.plan_id,active_plan_version:1}]},
+      source_status:{ledger:{status:"VALID"},performance:status,management:status,decision:status,recovery:status,watch:status},
+      current_state:{analysis_current_use_allowed:true,review_conditions:[]},
+      data_contract:{resources:{analysis_result:{status:"VALID"},ledger:{status:"VALID"}},actions:[]},
+      performance,management:{...s,valuation:performance.valuation,positions:[management]},
+      positions:[{position:pos,management,decision:null,watch:null,recovery:null,review_conditions:[]}]});
+  });
+  await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"REGULAR",quote_polling_allowed:true,checked_at:new Date().toISOString()}));
+  await page.route("**/api/quotes/stocks/*?*",r=>{
+    const s=stocks.find(i=>r.request().url().includes(i.ticker));
+    if(s===stock2)secondCalls++;
+    const value=s===stock?price:12000;
+    const received_at=new Date().toISOString();
+    moments[s.ticker]={provider:"KIS",venue:"INTEGRATED",price:String(value),received_at,age_ms:0,freshness_seconds:15};
+    return fulfill(r,{...s,resource_key:s.market+":"+s.ticker,environment:"real",mode:"SNAPSHOT",
+      provider:"KIS",venue:"INTEGRATED",current_price:String(value),received_at});
+  });
+  await page.route("**/api/holdings/stocks/*/performance/live",r=>{
+    const s=stocks.find(i=>r.request().url().includes(i.stock_id));
+    const quote=moments[s.ticker];
+    return fulfill(r,{...s,available:true,state:stale&&s===stock2?"STALE":"FRESH",quote,
+      performance:valuation(s,Number(quote.price),true)});
+  });
+  await page.route("**/api/holdings/exit-reviews?*",r=>fulfill(r,{items:[{
+    id:"review-1",name:"이전 보유",kind:"RECONCILED",at:"2026-11-12T15:00:00+09:00",quantity:"2",average:"5000",
+    remaining:"0",pnl:null,price:null,plan:{stop_price:"4600",plan_version:1}
+  }],more:false}));
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
+  await expect(page.locator(".portfolio-snapshot")).toBeVisible();
+  expect(secondCalls).toBe(0);
+  await page.locator(".portfolio-overview > summary").click();
+  const view=page.getByRole("region",{name:"보유종목 통합 대응"});
+  const total=view.locator(".holdings-summary");
+  await expect(view).toContainText("손절가 근접");
+  await expect(total).toContainText("-5,000원");
+  await expect(view).toContainText("물타기 보류");
+  price=10900;
+  await view.getByRole("button",{name:"대응 현황 새로고침"}).click();
+  await expect(view).toContainText("손절가 도달");
+  await expect(total).toContainText("-7,000원");
+  await view.screenshot({path:info.outputPath("actions.png")});
+  price=13700;
+  await expect(view).toContainText("1차 목표 도달",{timeout:11000});
+  await page.setViewportSize({width:390,height:844});
+  await expect(view.getByRole("button",{name:"대응 현황 새로고침"})).toBeVisible();
+  expect(await view.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(2);
+  stale=true;
+  await view.getByRole("button",{name:"대응 현황 새로고침"}).click();
+  await expect(view).toContainText("오래된 시세");
+  await expect(total).not.toContainText("원금140,000원");
+  await view.getByRole("button",{name:"저장 종가"}).click();
+  await expect(total).toContainText("+10,000원");
+  await page.getByRole("button",{name:"매도 복기"}).click();
+  const review=page.getByRole("dialog",{name:"매도 복기"});
+  await review.getByText(/이전 보유/).click();
+  await expect(review).toContainText("손익 미확인");
+  await review.getByLabel("실제 매도 평균가").fill("4500");
+  await review.getByRole("button",{name:"이 브라우저에 저장"}).click();
+  await expect(review).toContainText("-1,000원");
+  await expect(review).toContainText("총 200원");
+  expect(writes).toEqual([]);
+  expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
+});
+
+test("Gainers history only fetches filings on demand and changes as-of date",async({page})=>{
+  await setup(page);
+  await page.route("**/api/market/dashboard**",r=>fulfill(r,{detail:"offline"},503));
+  await page.route("**/api/macro/reference-diagnostic**",r=>fulfill(r,{reference_diagnostic:{horizons:[],source:{current_observation_date:null}}}));
+  await page.route("**/api/market/history?**",r=>fulfill(r,{kospi:[],kosdaq:[]}));
+  let reports=0, filings=0;
+  await page.route("**/api/market/gainers?*",route=>{
+    reports++;
+    const day=new URL(route.request().url()).searchParams.get("as_of")||"2026-10-22";
+    return fulfill(route,{status:"READY",date:day,previous:"2026-10-21",rows:[{
+      market:"KOSPI",code:"000007",name:"가상 상승 종목",rate:12.4,intraday:6,excess:11.3,
+      price:8500,volume_ratio:2.3,candidate:day==="2026-10-22"
+    }]});
+  });
+  await page.route("**/api/dart/stocks/000007/disclosures?*",route=>{
+    filings++;
+    const params=new URL(route.request().url()).searchParams;
+    expect(params.get("begin_date")).toBe("2026-10-21");
+    expect(params.get("end_date")).toBe("2026-10-22");
+    return fulfill(route,{stock_code:"000007",rows:[{report_name:"합성 공시",receipt_no:"00000001",receipt_date:"20261022"}]});
+  });
+  await page.getByRole("button",{name:"오늘",exact:true}).click();
+  const card=page.locator(".gainer-panel");
+  await expect(card).toBeVisible();
+  expect(reports).toBe(0);
+  await card.locator(":scope > summary").click();
+  await expect(card).toContainText("후보 포함");
+  await card.locator(".gainer-item summary").click();
+  await expect(card).toContainText("2.30배");
+  expect(filings).toBe(0);
+  await card.getByRole("button",{name:"관련 공시 조회"}).click();
+  await expect(card.getByRole("link",{name:"합성 공시"})).toBeVisible();
+  await card.getByRole("button",{name:"이전 저장일"}).click();
+  await expect(card).toContainText("목록 밖");
+  await expect(card).not.toContainText("합성 공시");
+  expect(filings).toBe(1);
 });

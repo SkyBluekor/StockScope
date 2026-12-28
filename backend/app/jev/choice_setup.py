@@ -54,6 +54,22 @@ def enabled(path: Path) -> bool:
     return override if override is not None else _storage(path)[1]
 
 
+def review_activity(path: Path) -> dict | None:
+    # A reservation does not prove provider execution or billing. Never expose notes or keys.
+    try:
+        with closing(_connect(path, readonly=True)) as db:
+            row = db.execute("""
+                SELECT COUNT(*) AS requests, COUNT(CASE WHEN status='VALID' THEN 1 END) AS successes,
+                       MAX(CASE WHEN status='VALID' THEN completed_at END) AS last_success,
+                       MAX(requested_at) AS last_request,
+                       (SELECT status FROM jev_stock_choice_review ORDER BY requested_at DESC,rowid DESC LIMIT 1) AS last_status
+                FROM jev_stock_choice_review
+            """).fetchone()
+            return dict(row)
+    except (sqlite3.Error, StockChoiceStorageError):
+        return None
+
+
 def setup_status(path: Path) -> dict[str, object]:
     storage, opted_in = _storage(path)
     override = _override()
@@ -63,6 +79,7 @@ def setup_status(path: Path) -> dict[str, object]:
                        else (None, None))
     return {"key_configured": configured, "storage": storage, "enabled": on,
             "managed": override is not None, "model": model, "model_expires_at": deadline,
+            "activity": review_activity(path) if storage == "READY" else None,
             "paid_model_calls": 0}
 
 

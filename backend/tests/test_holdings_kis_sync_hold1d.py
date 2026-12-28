@@ -482,3 +482,15 @@ def test_schema_unchanged_and_sync_has_no_trade_or_analysis_dependency(env):
     assert "record_correction(" not in source
     assert "current_price" not in source
     assert "app.backtest" not in source
+
+
+def test_exit_review_does_not_invent_broker_fills(env):
+    from app.holdings.exit_review import exit_reviews
+    catalog, market_db = env
+    _service(catalog, market_db, _balance(_holding())).sync()
+    _service(catalog, market_db, _balance(_holding(quantity="8"))).sync()
+    _service(catalog, market_db, _balance()).sync()
+    with catalog.connection() as db:
+        rows = exit_reviews(db, 20, 0)["items"]
+    assert {row["quantity"] for row in rows} == {"8","2"}
+    assert all(r["kind"]=="RECONCILED" and r["price"] is None and r["pnl"] is None for r in rows)

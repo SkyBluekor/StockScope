@@ -1,3 +1,4 @@
+import { GainersReview } from "./GainersReview";
 import TabIcon from "./TabIcon";
 import { ReadingSwitch, MoreInfo } from "./ReadingMode";
 import type { IndexPoint, MarketDashboard } from "../services/api";
@@ -188,6 +189,7 @@ export default function MarketOverviewWorkspace({
       </section>
       <TodayInvestmentOverview commonDate={commonDate} marketLoading={loading}
         onOpenPerformance={onOpenPerformance} onOpenHolding={onOpenHolding} onOpenHoldings={()=>onNavigate("holdings")} onMarketReload={onReload}/>
+      <GainersReview/>
 
       {loading && <div className="market-r02-state" role="status">{dashboard ? "갱신 중 · 마지막 조회 결과" : "시장 자료 조회 중"}</div>}
       {error && (

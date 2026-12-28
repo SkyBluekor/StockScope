@@ -62,6 +62,8 @@ export function JevSetupProvider({children}:{children:ReactNode}) {
       setBusy(false);
     }
   }
+  const activity = state?.activity;
+  const at = (time:string|null) => time ? new Date(time).toLocaleString("ko-KR",{timeZone:"Asia/Seoul"}) : "없음";
   const needsStorage = ["CHOICE_MIGRATION_REQUIRED","CHOICE_B4_MIGRATION_REQUIRED"].includes(state?.storage ?? "");
   const storageMissing = state?.storage === "CHOICE_DB_NOT_FOUND" || state?.storage === "CHOICE_PROSPECTIVE_SCHEMA_REQUIRED";
   const blocked = !state || !state.key_configured || (state.managed && !state.enabled)
@@ -72,12 +74,18 @@ export function JevSetupProvider({children}:{children:ReactNode}) {
       <header><h2 id="jev-setup-title"><TabIcon name="ai"/>Jev AI 연결</h2>
         <button type="button" aria-label="닫기" onClick={()=>dialog.current?.close()}>×</button>
       </header>
-      <p>직접 쓴 투자 의견에서 먼저 확인할 점을 찾아요.</p>
+      <p>수동 검토 전용 · 탐색과 시세 갱신은 AI를 호출하지 않아요.</p>
       <dl>
         <div><dt>API 키</dt><dd>{!state ? "확인 실패" : state.key_configured ? "설정됨" : "없음"}</dd></div>
         <div><dt>의견 저장소</dt><dd>{!state ? "확인 실패" : needsStorage ? "초기 설정 필요" : state.storage==="READY" ? "준비됨" : "확인 필요"}</dd></div>
         <div><dt>TypeSafe 모델</dt><dd>{state?.model ?? (expired ? "확인 만료" : "연결 전")}</dd></div>
+        <div><dt>이 PC의 의견 검토</dt><dd>{activity ? "요청 기록 "+activity.requests+"건 · 응답 확인 "+activity.successes+"건" : "기록 확인 불가"}</dd></div>
+        {activity && <><div><dt>마지막 요청 기록</dt><dd>{at(activity.last_request)}</dd></div>
+          <div><dt>마지막 응답 확인</dt><dd>{at(activity.last_success)}</dd></div></>}
       </dl>
+      {activity?.last_status==="UNKNOWN_BILLING" && <p role="alert">최근 요청은 결과·과금 여부를 확인할 수 없습니다. 중복 전송 전 제공처에서 확인하세요.</p>}
+      {activity?.last_status==="RESERVED" && <p>최근 요청은 응답이 확인되지 않았습니다.</p>}
+      <small>모델 연결 확인과 저장 결과 재사용은 새 검토에 포함되지 않아요. 이 기록으로 제공처 청구액은 확인할 수 없어요.</small>
       {error && <p role="alert">{error}</p>}
       {!state ? <p>백엔드를 업데이트한 뒤 다시 실행하세요.</p>
         : !state.key_configured ? <p>{jevProblem("JEV_API_KEY_MISSING")} 키는 브라우저에 입력하지 마세요.</p>
@@ -85,7 +93,7 @@ export function JevSetupProvider({children}:{children:ReactNode}) {
         : storageMissing ? <p>추천 저장소가 없어요. 종목 찾기를 실행해 저장된 후보를 먼저 만드세요.</p>
         : blocked ? <p>저장소 버전과 파일 접근 권한을 확인하세요.</p>
         : expired ? <p role="status">모델 확인 후 1시간이 지났어요. 키는 설정돼 있어요. 모델만 다시 확인하면 됩니다.</p>
-        : state.model ? <p role="status">연결 확인 완료. {state.model_expires_at && <>모델 확인은 {new Date(state.model_expires_at).toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul",hour:"2-digit",minute:"2-digit"})} (한국 시간)까지 유효해요. </>}종목 찾기에서 검토 기간을 정하고 후보의 ‘AI 검토’를 열어 주세요.</p>
+        : state.model ? <p role="status">연결 확인 완료. {state.model_expires_at && <>모델 확인은 {new Date(state.model_expires_at).toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul",hour:"2-digit",minute:"2-digit"})} (한국 시간)까지 유효해요. </>}종목 찾기 → 기간 선택 → 기존 후보의 AI 검토 → 의견 작성 후 전송 승인</p>
         : <p>{needsStorage && "먼저 로컬 DB를 백업하고 의견 저장소를 준비해요. "}키로 모델 목록만 확인해요. 유료 검토는 전송 내용을 보고 한 건씩 승인해요.</p>}
       <footer>
         {state?.enabled && !state.managed && state.storage==="READY" &&
@@ -105,6 +113,6 @@ export function JevSetupButton({fallback}:{fallback:ReactNode}) {
   return <button type="button" className={"jev-mode-toggle jev-connect"+(state.model ? " on":"")}
     aria-haspopup="dialog" aria-label="Jev AI 연결 설정" onClick={open}>
     <TabIcon name="ai"/><span>Jev AI</span>
-    <b className="jev-mode-state">{state.model ? "연결됨" : state.model_expires_at ? "재확인" : state.key_configured ? "연결" : "설정"}</b>
+    <b className="jev-mode-state">{state.model ? "연결됨 · 수동" : state.model_expires_at ? "재확인" : state.key_configured ? "연결" : "설정"}</b>
   </button>;
 }

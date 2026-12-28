@@ -191,6 +191,10 @@ def test_real_capture_full_route_fake_transport_one_call_persisted_reloaded(tmp_
         repeat = client.post("/api/simulation/jev/stock-choice/reviews", json=post_body)
         assert repeat.status_code == 200
         assert repeat.json()["reused"] is True
+        from app.jev.choice_setup import review_activity
+        history = review_activity(db)
+        assert history["successes"] == history["requests"] == 1
+        assert history["last_success"] and history["last_status"] == "VALID"
         assert len(calls) == 1
         saved = client.get("/api/simulation/jev/stock-choice/preview",
                            params=params).json()["latest_review"]

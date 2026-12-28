@@ -46,7 +46,7 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
     }).catch(()=>{if(active)setCaptureError("저장 추천 조회 실패");});
     return()=>{active=false;controller.abort();};
   },[refresh,commonDate]);
-  const held=stocks?.filter(s=>s.positions.some(p=>p.status==="OPEN"&&["MANUAL","BROKER"].includes(p.account_kind)&&p.broker_environment!=="VIRTUAL"))??[];
+  const held=stocks?.filter(s=>s.positions.some(p=>p.status==="OPEN"&&["MANUAL","BROKER"].includes(p.account_kind)&&p.broker_environment?.toUpperCase()!=="VIRTUAL"))??[];
   const latest=captures?.[0];
   const report=last?.report,s=report?.status==="READY"?report.summary:undefined,a=report?.assumptions;
   const mismatch=!!a&&normalize(commonDate)!==normalize(a.cutoff);
@@ -170,7 +170,7 @@ export default function TodayInvestmentOverview({commonDate,marketLoading,onOpen
       </details>
     </div>
     {message&&<p role="status">{message}</p>}{error&&<p role="alert">{error}</p>}
-    {details&&stocks&&held.length>0&&<HoldingsActionOverview stocks={held} refreshKey={refresh} onSelect={id=>{
+    {details&&stocks&&held.length>0&&<HoldingsActionOverview stocks={stocks} refreshKey={refresh} onSelect={id=>{
       const stock=held.find(s=>s.stock_id===id);
       if(stock&&(stock.market==="KOSPI"||stock.market==="KOSDAQ"))onOpenHolding({market:stock.market,ticker:stock.ticker,name:stock.name});else onOpenHoldings();
     }}/>}
