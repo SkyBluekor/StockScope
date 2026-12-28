@@ -739,6 +739,7 @@ class PositionLifecycleService:
         corrected_average_price: Decimal | int | str,
         effective_at: str,
         note: str,
+        removal_snapshot: dict[str, str | None] | None = None,
     ) -> PositionLifecycleResult:
         correction_note = (note or "").strip()
         if not correction_note:
@@ -774,6 +775,19 @@ class PositionLifecycleService:
                 self._assert_event_order(conn, position_id, effective_dt)
 
                 before_quantity, before_average, _ = self._position_values(position)
+                if removal_snapshot is not None:
+                    # A sync or edit in another tab must not retire a changed record.
+                    active = conn.execute(
+                        "SELECT id FROM holding_management_plan WHERE position_id=? AND status='ACTIVE'",
+                        (position_id,),
+                    ).fetchone()
+                    if (after_quantity != 0 or after_average != before_average
+                            or removal_snapshot.get("quantity") != _decimal_text(before_quantity)
+                            or removal_snapshot.get("average_price") != _decimal_text(before_average)
+                            or removal_snapshot.get("active_plan_id") != (active["id"] if active else None)):
+                        raise HoldingsLifecycleError(
+                            "HOLD_POSITION_CONFLICT", "보유 수량·평단 또는 계획이 바뀌었습니다. 다시 조회해 주세요.",
+                        )
                 after_cost = (
                     Decimal("0")
                     if after_quantity == 0

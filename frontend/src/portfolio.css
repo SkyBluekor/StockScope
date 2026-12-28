@@ -1,0 +1,85 @@
+/* Selected stock workspace. Keep the list independent of the detail tab. */
+.app-shell .portfolio {gap:12px;}
+.portfolio [hidden] {display:none!important}
+.portfolio .holdings-main-grid {grid-template-columns:minmax(285px,31fr) minmax(0,69fr); gap:16px}
+.portfolio :is(.holdings-list-pane,.holdings-detail-pane) {border:1px solid var(--border-subtle);border-radius:16px;padding:16px;min-width:0;overflow-wrap:anywhere}
+.portfolio .holdings-left-column {position:sticky;top:90px}
+.portfolio .holdings-detail-pane {scroll-margin-top:110px}
+.portfolio .holdings-stock-table-wrap {max-height:62vh;scrollbar-gutter:auto;}
+.portfolio .holdings-stock-table {min-width:0;width:100%;table-layout:fixed}
+.portfolio .holdings-stock-table :is(td,th) {text-align:left;white-space:normal;padding:12px 8px;width:auto;min-width:0}
+.portfolio .holdings-stock-table :is(td,th):first-child {width:45%}
+.portfolio .holdings-stock-table :is(td,th):nth-child(n+4),
+.portfolio .holdings-stock-table.perspective-all :is(td,th):nth-child(2) {display:none}
+.portfolio .holdings-stock-table.perspective-all :is(td,th):first-child {width:55%}
+.portfolio .holdings-stock-table :is(button,strong,small) {min-width:0;white-space:normal;text-overflow:clip;overflow-wrap:anywhere;word-break:keep-all}
+.portfolio .holdings-stock-table .selected td:first-child {box-shadow:inset 3px 0 var(--accent-primary)}
+.portfolio .holdings-stock-table .selected td {background:var(--accent-primary-soft)}
+.portfolio :is(.holdings-page-head,.holdings-detail-head,.holdings-actions,.portfolio-add,.portfolio-line,.portfolio-pick) {display:flex;flex-wrap:wrap;align-items:center;gap:8px}
+.portfolio .portfolio-line {justify-content:space-between}
+.portfolio :is(.holdings-page-head,.holdings-detail-head) {justify-content:space-between;min-width:0}
+.portfolio .holdings-actions {margin:0;min-width:0;justify-content:flex-start}
+.portfolio :is(.portfolio-add,.holdings-actions,.portfolio-line,.portfolio-nav) button {
+ display:inline-flex;align-items:center;justify-content:center;gap:5px;min-height:35px;padding:7px 11px;
+ border:1px solid var(--border-subtle);border-radius:9px;color:var(--text-secondary);background:var(--bg-surface);font-weight:650;font-size:13px;cursor:pointer;white-space:normal}
+.portfolio :is(.portfolio-add,.holdings-actions,.portfolio-line,.portfolio-nav) button:hover {background:var(--accent-primary-soft);color:var(--accent-primary)}
+.portfolio .portfolio-add .holdings-primary {background:var(--accent-primary);color:var(--bg-surface)}
+.portfolio .portfolio-nav {display:flex;padding:4px;gap:4px;background:var(--bg-hover);border-radius:12px;margin:12px 0}
+.portfolio .portfolio-nav button {flex:1 1 0;min-width:0;min-height:40px;font-size:14px;background:transparent;border-color:transparent}
+.portfolio .portfolio-nav button[aria-pressed=true],.portfolio .portfolio-pick button[aria-pressed=true] {background:var(--accent-primary-soft);color:var(--accent-primary);border-color:color-mix(in srgb,var(--accent-primary) 32%,transparent)}
+.portfolio .portfolio-line .portfolio-remove {color:var(--negative,#ce575d)}
+.portfolio .portfolio-accounts>strong {display:block;margin:8px 0;padding:10px 12px;border-left:3px solid #e3ac44;background:var(--bg-hover);font-size:14px;border-radius:5px}
+.portfolio .portfolio-pick button {font-weight:600;text-align:left}
+.portfolio button:disabled {opacity:.6;cursor:default}
+.portfolio .portfolio-snapshot {margin:12px 0 6px}
+.portfolio .portfolio-snapshot .portfolio-line {margin:14px 0 7px}
+.portfolio-tiles {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;font-variant-numeric:tabular-nums}
+.portfolio-tiles>div {display:grid;gap:6px;padding:15px;align-content:start;border-radius:12px;background:var(--bg-hover)}
+.portfolio-tiles strong {font-size:clamp(16px,3.2cqw,23px);letter-spacing:-.035em}
+.portfolio-tiles.levels>div {border:1px solid var(--border-subtle);background:transparent}
+.portfolio-tiles .gain {color:var(--positive,#13997b)}
+.portfolio-tiles .loss {color:var(--negative,#d36065)}
+.portfolio-snapshot small {font-size:13px;color:var(--text-secondary)}
+.portfolio-snapshot>small {display:block;text-align:right;margin-top:5px}
+.portfolio-overview>summary,.portfolio-breakdown>summary,.portfolio-context>summary {cursor:pointer;color:var(--text-secondary);padding:10px 3px;font-size:14px;font-weight:600}
+.portfolio-overview>summary {padding:3px}
+.portfolio .holdings-position-management {padding:0;margin:8px 0;border:0;gap:8px}
+.portfolio .holdings-analysis-disclosure {margin-top:6px}
+.portfolio .portfolio-history:empty {display:none}
+.portfolio .holding-decision-panel {margin:8px 0 0;padding:12px;background:var(--bg-hover);border:1px solid var(--border-subtle);border-radius:12px}
+.portfolio .portfolio-plan .holdings-block-title>div {display:grid;gap:5px}
+.portfolio .portfolio-line .portfolio-remove:hover {background:var(--bg-hover);color:var(--negative,#ce575d)}
+.portfolio .holding-decision-heading span {display:none}
+.portfolio .holding-decision-heading h3 {font-size:16px}
+.portfolio .holdings-dialog {max-height:90dvh;overflow:auto}
+.portfolio .holdings-dialog [role=alert] {color:var(--negative,#ce575d)}
+@container holdings-detail (max-width:560px) {
+ .portfolio .portfolio-nav button {flex-direction:column;font-size:12px;padding:6px 1px;white-space:nowrap}
+ .portfolio .portfolio-nav {gap:0;padding:2px}
+ .portfolio .portfolio-tiles>div {padding:10px 6px}
+ .portfolio .portfolio-tiles {gap:5px}
+ .portfolio .portfolio-tiles strong {font-size:clamp(13px,4.6cqw,17px)}
+ .portfolio .portfolio-snapshot small {font-size:12px}
+ .portfolio .holdings-actions button {font-size:12px;padding:6px}
+}
+@media(max-width:940px){
+ .portfolio .holdings-main-grid {grid-template-columns:minmax(0,1fr);gap:10px}
+ .portfolio .holdings-left-column {position:static}
+ .portfolio .holdings-stock-table-wrap {max-height:26vh}
+ .portfolio :is(.holdings-list-pane,.holdings-detail-pane) {padding:11px}
+ .portfolio .holdings-list-pane .holdings-section-head {display:none}
+ .portfolio .holdings-stock-table :is(th,td) {padding:7px}
+ .portfolio .portfolio-add {gap:4px}
+ .portfolio .portfolio-add button {font-size:12px;padding:6px}
+ .portfolio .holdings-detail-head {flex-direction:column;align-items:flex-start}
+}
+@media(max-width:600px) {
+ .portfolio .holdings-detail-head,.portfolio .holdings-page-head {gap:8px;margin:0;padding:0 0 8px}
+ .portfolio .holdings-actions {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;width:100%}
+ .portfolio .holdings-actions button {width:100%}
+ .portfolio .holdings-type-line {margin-top:3px}
+ .portfolio .holdings-stock-title h2 {font-size:18px}
+ .portfolio .holdings-stock-title {flex-wrap:wrap}
+ .portfolio .holdings-stock-table-wrap {max-height:21vh}
+ .portfolio .portfolio-line {gap:5px}
+}

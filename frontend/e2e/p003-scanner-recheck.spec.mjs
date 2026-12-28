@@ -952,6 +952,7 @@ test("UX-03 holdings workspace distinguishes failed list lookup from confirmed z
   const list=page.locator(".holdings-list-pane");
   await expect(list.getByRole("alert")).toContainText("내 종목 목록 조회 실패");
   await expect(list.getByText("아직 등록한 종목이 없습니다.",{exact:true})).toHaveCount(0);
+  await page.locator(".portfolio-overview > summary").click();
   await expect(page.getByRole("region",{name:"내 종목 요약"}).locator("strong").first()).toHaveText("—");
   fail=false;
   await list.getByRole("button",{name:"목록 다시 조회"}).click();
@@ -1528,11 +1529,18 @@ async function mockHoldingDetail(page, getMode) {
     if(req.method()!=="GET"){writes.push(path);return fulfill(route,{detail:"blocked"},405);}
     const mode=getMode();
     const overlap=mode==="overlap";
-    const selectedStock=overlap?{...stock,positions:[pos,broker]}:stock;
+    const brokerOnly=mode==="brokerOnly";
+    const selectedStock=overlap?{...stock,positions:[pos,broker]}:brokerOnly?{...stock,positions:[broker]}:stock;
     if(path==="/api/holdings/stocks")return fulfill(route,[selectedStock]);
     if(path==="/api/holdings/stocks/"+stock.stock_id+"/workspace-context"){
       const missing=mode==="missing";
-      return fulfill(route,{context_version:"HOLDINGS_WORKSPACE_CONTEXT_V1",checked_at:"2026-12-02T16:00:00+09:00",stock:selectedStock,context_identity:{stock_id:stock.stock_id,market:stock.market,ticker:stock.ticker,market_confirmed_date:valuation.market_date},source_status:missing?{...source_status,performance:status("UNAVAILABLE"),management:status("UNAVAILABLE")}:source_status,current_state:{held:true,analysis_status:"VALID",analysis_current_use_allowed:true,valuation,attention_required:false,review_conditions:[]},data_contract:{resources:{analysis_result:{status:"VALID"},ledger:{status:"VALID",open_position_count:1}},actions:[]},performance:missing?null:overlap?{...performance,positions:[pnl,brokerPnl],aggregate:{available:false,mode:"POTENTIAL_OVERLAP",position_count:2,potential_overlap:true}}:performance,management:missing?null:overlap?{...management,positions:[mgmt,brokerMgmt]}:management,positions:[{position:pos,performance:missing?null:pnl,management:missing?null:mgmt,decision:null,recovery:null,recovery_status:status("AVAILABLE"),watch:null,review_conditions:[]},...(overlap?[{position:broker,performance:brokerPnl,management:brokerMgmt,decision:null,recovery:null,recovery_status:status("AVAILABLE"),watch:null,review_conditions:[]}]:[])]});
+      const context={context_version:"HOLDINGS_WORKSPACE_CONTEXT_V1",checked_at:"2026-12-02T16:00:00+09:00",stock:selectedStock,context_identity:{stock_id:stock.stock_id,market:stock.market,ticker:stock.ticker,market_confirmed_date:valuation.market_date},source_status:missing?{...source_status,performance:status("UNAVAILABLE"),management:status("UNAVAILABLE")}:source_status,current_state:{held:true,analysis_status:"VALID",analysis_current_use_allowed:true,valuation,attention_required:false,review_conditions:[]},data_contract:{resources:{analysis_result:{status:"VALID"},ledger:{status:"VALID",open_position_count:1}},actions:[]},performance:missing?null:overlap?{...performance,positions:[pnl,brokerPnl],aggregate:{available:false,mode:"POTENTIAL_OVERLAP",position_count:2,potential_overlap:true}}:performance,management:missing?null:overlap?{...management,positions:[mgmt,brokerMgmt]}:management,positions:[{position:pos,performance:missing?null:pnl,management:missing?null:mgmt,decision:null,recovery:null,recovery_status:status("AVAILABLE"),watch:null,review_conditions:[]},...(overlap?[{position:broker,performance:brokerPnl,management:brokerMgmt,decision:null,recovery:null,recovery_status:status("AVAILABLE"),watch:null,review_conditions:[]}]:[])]};
+      if(brokerOnly) {
+        context.positions=[{...context.positions[0],position:broker,management:brokerMgmt,performance:brokerPnl}];
+        context.management={...management,positions:[brokerMgmt]};
+        context.performance={...performance,positions:[brokerPnl]};
+      }
+      return fulfill(route,context);
     }
     if(path==="/api/holdings/stocks/"+stock.stock_id+"/timeline")return fulfill(route,[]);
     if(path.startsWith("/api/holdings/") || path.startsWith("/api/stocks/") || path.includes("/data-contract") || path.includes("/market-session") || path.includes("/quote") || path.startsWith("/api/watch/"))return fulfill(route,{detail:"합성 보조 데이터 미확인"},503);
@@ -1549,16 +1557,22 @@ test("UX-R05 Holdings separates actual recorded quantities, valuation and applie
   const detail=page.locator(".holdings-detail-pane");
   const pnlBlock=detail.locator(".holdings-pnl-block");
   const managementBlock=detail.locator(".holdings-management-block");
+  const tab=(name)=>detail.locator(".portfolio-nav").getByRole("button",{name,exact:true});
+  await detail.locator(".portfolio-breakdown > summary").click();
   await expect(detail.locator(".holdings-position-quickbar")).toContainText("10주");
   await expect(detail.locator(".holdings-position-quickbar")).toContainText("12,000원");
   await expect(pnlBlock).toContainText("2026.12.02 확정 종가 기준");
   await expect(pnlBlock).toContainText("+5,000원");
   await expect(pnlBlock).toContainText("+4.17%");
   await expect(pnlBlock).toContainText("미확인");
+  await tab("관리 계획").click();
+  await expect(detail.getByRole("button",{name:"현재 판단 업데이트"})).toBeVisible();
+  await expect(managementBlock).toBeVisible();
   await expect(managementBlock.locator(".holdings-management-plan-grid")).toContainText("11,000원");
   await expect(managementBlock.locator(".holdings-management-plan-grid")).not.toContainText("11,800원");
   await expect(managementBlock.locator(".holdings-management-proposal")).toContainText("11,800원");
   await expect(managementBlock.locator(".holdings-management-proposal")).toContainText("현재 적용할 수 없는 제안입니다.");
+  await tab("요약").click();
   const disclosure=detail.locator(".holdings-analysis-disclosure");
   await expect(disclosure).not.toHaveAttribute("open","");
   await disclosure.locator("summary").click();
@@ -1570,6 +1584,8 @@ test("UX-R05 Holdings separates actual recorded quantities, valuation and applie
     for(const width of [1920,1440,1280,1024,768,390]){
       await page.setViewportSize({width,height:900});
       for(const [key,target] of [["pnl",pnlBlock],["plan",managementBlock]]){
+        await tab(key==="plan"?"관리 계획":"요약").click();
+        await expect(target).toBeVisible();
         expect(await target.evaluate(el=>el.scrollWidth-el.clientWidth),theme+" "+width+" "+key).toBeLessThanOrEqual(2);
         await target.scrollIntoViewIfNeeded();
         await page.screenshot({path:test.info().outputPath("ux-r05-holdings-"+key+"-"+theme+"-"+width+".png"),animations:"disabled"});
@@ -1578,6 +1594,7 @@ test("UX-R05 Holdings separates actual recorded quantities, valuation and applie
   }
   mode="overlap";
   await page.reload();
+  await detail.locator(".portfolio-breakdown > summary").click();
   await expect(detail.locator(".holdings-position-quickbar")).toContainText("기록 수량 합");
   await expect(detail.locator(".holdings-position-quickbar")).toContainText("15주");
   await expect(detail.locator(".holdings-position-quickbar")).toContainText("실제 잔고 합계 미검증");
@@ -2846,4 +2863,128 @@ test("Budget list shows all six base and three extended rows with one shared det
   await expect(detail.getByRole("tab",{name:"AI 검토"})).toHaveCount(1);
   expect(calls.filter(c=>c.method==="POST")).toEqual([]);
   expect([...pageErrors,...violations]).toEqual([]);
+});
+
+test("Portfolio sync separates the broker record and confirms only the manual correction",async({page},info)=>{
+  const {pageErrors}=await setup(page);
+  let mode="complete";
+  const {writes}=await mockHoldingDetail(page,()=>mode);
+  const corrections=[];
+  await page.route("**/api/holdings/kis/sync",route=>{mode="overlap";return fulfill(route,{holding_count:1});});
+  await page.route("**/api/holdings/manual/*/correction",route=>{
+    corrections.push([new URL(route.request().url()).pathname,route.request().postDataJSON()]);
+    if(corrections.length===1) return fulfill(route,{detail:"동시 변경"},409);
+    mode="brokerOnly";
+    return fulfill(route,{created:true});
+  });
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
+  const card=page.locator(".portfolio-snapshot");
+  await expect(card).toContainText("11,000원");
+  await expect(card).toContainText("5,000원");
+  await page.screenshot({path:info.outputPath("overview.png")});
+  await page.getByRole("button",{name:"잔고 동기화",exact:true}).click();
+  const accounts=page.locator(".portfolio-accounts");
+  await expect(accounts).toContainText("겹칠 수 있어요");
+  await expect(card).toContainText("5주");
+  await expect(card).not.toContainText("15주");
+  await expect(accounts.getByRole("button",{name:"수동 기록 제거"})).toHaveCount(0);
+  await page.screenshot({path:info.outputPath("sync.png")});
+  await accounts.getByRole("button",{name:"수동 기록 확인"}).click();
+  await expect(card).toContainText("10주");
+  await expect(card).toContainText("적용 계획 · v1");
+  for(const width of [1280,390,320]){
+    await page.setViewportSize({width,height:900});
+    await page.screenshot({path:info.outputPath("hold-"+width+".png")});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  }
+  await accounts.getByRole("button",{name:"수동 기록 제거"}).click();
+  const dialog=page.getByRole("dialog",{name:"보유 기록 제거"});
+  await expect(dialog).toContainText("합성 수동 계좌");
+  await dialog.getByRole("button",{name:"취소"}).click();
+  expect(corrections).toEqual([]);
+  await accounts.getByRole("button",{name:"수동 기록 제거"}).click();
+  await dialog.getByRole("button",{name:"선택 기록만 제거"}).click();
+  await expect(dialog.getByRole("alert")).toBeVisible();
+  expect(corrections).toHaveLength(1);
+  expect(corrections[0][0]).toBe("/api/holdings/manual/r05-position/correction");
+  expect(corrections[0][1]).toMatchObject({quantity:"0",removal_snapshot:{quantity:"10",average_price:"12000",active_plan_id:"r05-plan"}});
+  await dialog.getByRole("button",{name:"선택 기록만 제거"}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(accounts).not.toContainText("겹칠 수 있어요");
+  await expect(accounts.locator(".portfolio-pick button")).toHaveCount(1);
+  await expect(accounts).toContainText("증권사 연동");
+  await expect(card).toContainText("5주");
+  await expect(card).not.toContainText("11,000원");
+  expect(corrections[1][0]).toBe(corrections[0][0]);
+  expect(writes).toEqual([]);
+  expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
+});
+
+test("Portfolio live repricing matches the quote and does not apply or overwrite a saved plan",async({page})=>{
+  await setup(page);
+  const {writes,stock}=await mockHoldingDetail(page,()=>"complete");
+  let price="13600", stale=false;
+  let received_at=new Date().toISOString();
+  const identification={stock_id:stock.stock_id,ticker:stock.ticker,market:stock.market};
+  const live=()=>({...identification,available:true,state:stale?"STALE":"FRESH",quote:{price,received_at}});
+  await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"REGULAR",quote_polling_allowed:true,checked_at:received_at}));
+  await page.route("**/api/quotes/stocks/000001?*",r=>{
+    received_at=new Date().toISOString();
+    return fulfill(r,{...identification,resource_key:stock.market+":"+stock.ticker,mode:"SNAPSHOT",provider:"KIS",venue:"INTEGRATED",current_price:price,received_at});
+  });
+  await page.route("**/api/holdings/stocks/*/performance/live",r=>fulfill(r,{...live(),
+    performance:{...identification,valuation:{available:true,price},aggregate:{available:true},positions:[
+      {...stock.positions[0],unrealized_pnl:"16000",unrealized_return_pct:"13.33"}]}}));
+  await page.route("**/api/holdings/stocks/*/management/live-proximity",r=>fulfill(r,{...live(),positions:[
+    {position_id:"r05-position",active_plan_id:"r05-plan",plan_version:1,distances:{
+      stop:{amount:"-2600"},target1:{amount:"-100"},target2:{amount:"1400"}}}]}));
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
+  const card=page.locator(".portfolio-snapshot");
+  await expect(card).toContainText("1차 목표 도달");
+  await expect(card).toContainText("+16,000원");
+  stale=true; price="13610";
+  await page.getByRole("button",{name:"시세 재평가"}).click();
+  await expect(card).toContainText("확정 종가");
+  await expect(card).not.toContainText("1차 목표 도달");
+  await expect(card).toContainText("+5,000원");
+  expect(writes).toEqual([]);
+});
+
+test("Portfolio add dialogs separate watch and held records and confirm watch removal",async({page})=>{
+  await setup(page);
+  const {stock,writes}=await mockHoldingDetail(page,()=>"complete");
+  const changes=[];
+  await page.route("**/api/stocks/search?*",r=>fulfill(r,{rows:[{market:"KOSPI",code:"000002",name:"가상 둘째"}]}));
+  for(const path of ["held","watch","stocks/"+stock.stock_id+"/watch"]){
+    await page.route("**/api/holdings/"+path,r=>{
+      changes.push([path,r.request().postDataJSON()]);
+      return fulfill(r,{stock,created:true});
+    });
+  }
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
+  await expect(page.locator(".portfolio-snapshot")).toBeVisible();
+  const dialog=page.getByRole("dialog",{name:"종목 추가"});
+  for(const type of ["관심","보유"]){
+    await page.locator(".portfolio-add").getByRole("button",{name:type+" 추가"}).click();
+    await dialog.getByLabel("추가할 종목 검색").fill("둘째");
+    await dialog.getByRole("button",{name:/가상 둘째/}).click();
+    await expect(dialog.getByRole("button",{name:type,exact:true})).toHaveAttribute("aria-pressed","true");
+    if(type==="보유"){
+      await expect(dialog.getByLabel("신규 보유 수량",{exact:true})).toHaveValue("");
+      await dialog.getByLabel("신규 보유 수량",{exact:true}).fill("3");
+      await dialog.getByLabel("신규 평균단가",{exact:true}).fill("7100");
+      await dialog.getByRole("button",{name:"기존 보유 등록"}).click();
+    }else{
+      await expect(dialog.getByLabel("신규 평균단가",{exact:true})).toHaveCount(0);
+      await dialog.getByRole("button",{name:"관심 추가"}).click();
+    }
+    await expect(dialog).toHaveCount(0);
+  }
+  await page.locator(".holdings-actions").getByRole("button",{name:"관심 해제"}).click();
+  expect(changes).toHaveLength(2);
+  await page.getByRole("dialog",{name:"목록에서 제거"}).getByRole("button",{name:"제거",exact:true}).click();
+  await expect.poll(()=>changes.length).toBe(3);
+  expect(changes).toMatchObject([["watch",{ticker:"000002"}],["held",{ticker:"000002",quantity:"3",average_price:"7100"}],
+    ["stocks/"+stock.stock_id+"/watch",{enabled:false}]]);
+  expect(writes).toEqual([]);
 });

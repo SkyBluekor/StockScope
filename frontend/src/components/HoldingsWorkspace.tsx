@@ -1,4 +1,5 @@
-import { AlertBell, type AlertTarget } from "./PriceAlerts";
+import { accountLabel, editable, HoldingSnapshot } from "./HoldingSnapshot";
+import { AlertBell, type WatchBand, type AlertTarget } from "./PriceAlerts";
 import { ReadingSwitch, MoreInfo, useFullExplanation } from "./ReadingMode";
 import TabIcon from "./TabIcon";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -52,7 +53,9 @@ import {
 } from "../services/holdingsApi";
 import "../holdings.css";
 
+type PortfolioTab = "summary"|"plan"|"positions"|"chart"|"history";
 type Props = {
+  watchBands?: WatchBand[];
   target?: HoldingsNavigationTarget | null;
   onAlerts?: (stock:AlertTarget)=>void;
   onTracking?: () => void;
@@ -782,7 +785,7 @@ function timelineDescription(item: HoldingTimelineItem) {
   }
 }
 
-export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, onTracking }: Props) {
+export default function HoldingsWorkspace({ watchBands, target, onAlerts, onAnalyzeStock, onTracking }: Props) {
   const full = useFullExplanation();
   const [stocks, setStocks] = useState<HoldingStock[]>([]);
   const [overviewRefreshKey, setOverviewRefreshKey] = useState(0);
@@ -833,13 +836,18 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  const [view,setView] = useState<PortfolioTab>("summary");
+  const [accountChoice,setAccountChoice]=useState("");
+  const [retiring,setRetiring]=useState<HoldingPosition|null>(null);
+  const [retireBusy,setRetireBusy]=useState(false);
+  const [watchBusy,setWatchBusy]=useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<HoldingStock | null>(null);
   const [addQuery, setAddQuery] = useState("");
   const [addResults, setAddResults] = useState<StockSearchItem[]>([]);
   const [addSearching, setAddSearching] = useState(false);
   const [addSelectedStock, setAddSelectedStock] = useState<StockSearchItem | null>(null);
-  const [addMode, setAddMode] = useState<"held" | null>(null);
+  const [addMode, setAddMode] = useState<"held" | "watch" | null>(null);
   const [addQuantity, setAddQuantity] = useState("1");
   const [addAveragePrice, setAddAveragePrice] = useState("");
   const [addReferencePrice, setAddReferencePrice] = useState("");
@@ -1045,6 +1053,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
     selectedStockId,
     selectedQuote?.received_at,
     management,
+    livePerformanceRefreshKey,
   ]);
 
   selectedStockIdRef.current = selectedStockId;
@@ -1140,6 +1149,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
       setTimeline(rows);
       setPerformance(context.performance);
       setManagement(context.management);
+      setLivePerformanceRefreshKey(key=>key+1);
     } catch (loadError) {
       if (isAbortError(loadError)) return;
       if (requestId !== detailRequestIdRef.current || selectedStockIdRef.current !== stockId) return;
@@ -1175,6 +1185,10 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
   }, [stockFilter, timelineFilter, query, selectedStockId]);
 
   useEffect(() => {
+    setView("summary");
+    setAccountChoice("");
+    setRetiring(null);
+    closeQuickEdit();
     setShowMissingConditions(false);
     setShowPreviousPlan(false);
     setHistoryRecovery(null);
@@ -1440,12 +1454,24 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
         await loadSelected(currentStockId);
         setLivePerformanceRefreshKey((value) => value + 1);
       }
+      switchView("summary");
+      setAccountChoice("");
       setMessage(`잔고 동기화 완료 · 확인 ${result.holding_count}종목`);
     } catch (syncError) {
       setError(readableError(syncError, "한국투자증권 잔고 동기화에 실패했습니다."));
     } finally {
       setSyncingKis(false);
     }
+  }
+
+  function beginAdd(mode:"held"|"watch") {
+    setError(null);
+    setMessage(null);
+    setAddMode(mode);
+    setAddSelectedStock(null);
+    setAddQuery("");
+    setAddResults([]);
+    setAddOpen(true);
   }
 
   function closeAddDialog() {
@@ -1461,29 +1487,16 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
     setAddEffectiveAt(localDateTimeValue());
   }
 
-  async function selectAddStock(item: StockSearchItem) {
+  function selectAddStock(item: StockSearchItem) {
     setAddSelectedStock(item);
-    setAddMode(null);
-    setAddQuantity("1");
+    setAddQuantity("");
+    setAddAveragePrice("");
     setAddEffectiveAt(localDateTimeValue());
     setAddQuery("");
     setAddResults([]);
     setError(null);
-
-    const existing = stocks.find(
-      (stock) => stock.market === item.market && stock.ticker === item.code,
-    );
-    let reference = existing?.current_analysis?.reference_price ?? "";
-    if (!reference && existing) {
-      try {
-        const chart = await getHoldingChart(existing.stock_id, "1m");
-        reference = chart.bars.length > 0 ? chart.bars[chart.bars.length - 1]?.close ?? "" : "";
-      } catch {
-        reference = "";
-      }
-    }
-    setAddReferencePrice(reference);
-    setAddAveragePrice(reference);
+    const existing=stocks.find(stock=>stock.market===item.market && stock.ticker===item.code);
+    setAddReferencePrice(existing?.current_analysis?.reference_price ?? "");
   }
 
   function openExistingHoldingRegistration() {
@@ -1506,9 +1519,9 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
       analysis_as_of_date: detail.current_analysis?.market_date ?? null,
     });
     setAddMode("held");
-    setAddQuantity("1");
+    setAddQuantity("");
     setAddReferencePrice(referencePrice);
-    setAddAveragePrice(referencePrice);
+    setAddAveragePrice("");
     setAddEffectiveAt(localDateTimeValue());
     setAddQuery("");
     setAddResults([]);
@@ -1517,7 +1530,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
   }
 
   async function addSelectedAsWatch() {
-    if (!addSelectedStock) return;
+    if (!addSelectedStock || addBusy) return;
     setAddBusy(true);
     setError(null);
     try {
@@ -1532,8 +1545,11 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
       setAddMode(null);
       setAddQuery("");
       setAddResults([]);
+      setQuery("");
+      setStockFilter("watch");
+      setView("summary");
       await reloadStocks(stockId);
-      setSelectedStockId(stockId);
+      if (selectedStockIdRef.current===stockId) await loadSelected(stockId);
       setMessage(result.created ? "관심 종목에 추가했습니다." : "이미 등록된 종목을 관심 상태로 변경했습니다.");
     } catch (addError) {
       setError(readableError(addError, "관심 종목을 추가하지 못했습니다."));
@@ -1555,7 +1571,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
   }
 
   async function addSelectedAsHeld() {
-    if (!addSelectedStock) return;
+    if (!addSelectedStock || addBusy) return;
     if (quantityNumber(addQuantity) <= 0) {
       setError("보유 수량은 0보다 커야 합니다.");
       return;
@@ -1582,8 +1598,11 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
       setAddMode(null);
       setAddQuery("");
       setAddResults([]);
+      setQuery("");
+      setStockFilter("held");
+      setView("summary");
       await reloadStocks(stockId);
-      setSelectedStockId(stockId);
+      if (selectedStockIdRef.current===stockId) await loadSelected(stockId);
       setMessage(`${addSelectedStock.name}을(를) ${quantity(addQuantity)}주 기존 보유 상태로 등록했습니다.`);
     } catch (addError) {
       setError(readableError(addError, "기존 보유 상태를 등록하지 못했습니다."));
@@ -1595,6 +1614,8 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
   async function changeWatch(stock: HoldingStock, enabled: boolean, removedFromList = false) {
     setError(null);
     setMessage(null);
+    if (watchBusy) return;
+    setWatchBusy(true);
     try {
       await setWatchEnabled(stock.stock_id, enabled);
       setRemoveTarget(null);
@@ -1612,7 +1633,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
       );
     } catch (watchError) {
       setError(readableError(watchError, "관심 상태를 변경하지 못했습니다."));
-    }
+    } finally { setWatchBusy(false); }
   }
 
   function requestListWatchChange(stock: HoldingStock) {
@@ -1620,10 +1641,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
       void changeWatch(stock, true);
       return;
     }
-    if (stock.is_held) {
-      void changeWatch(stock, false);
-      return;
-    }
+    setError(null);
     setRemoveTarget(stock);
   }
 
@@ -1654,6 +1672,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
       return;
     }
     const value = field === "quantity" ? position.quantity : position.average_price;
+    setView("positions");
     setQuickEditPositionId(position.position_id);
     setQuickEditField(field);
     setQuickEditValue(value ?? "");
@@ -1727,6 +1746,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
     }
 
     const next = quantityNumber(quickEditValue);
+    if (!quickEditValue.trim() || !Number.isFinite(Number(quickEditValue))) { setError("수정할 숫자를 입력해주세요."); return; }
     if (quickEditField === "quantity" && next < 0) {
       setError("보유 수량은 0 이상이어야 합니다.");
       return;
@@ -1922,11 +1942,23 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
     }
   }
 
+  const freshQuote = selectedQuote && selectedQuoteState==="FRESH" && selectedQuote.ticker===detail?.ticker
+    && selectedQuote.market===detail?.market && selectedMarketSession?.quote_polling_allowed
+    && !marketSessionIsPaused(selectedMarketSession.phase) ? selectedQuote : null;
+  function currentSnapshot(value:LiveHoldingPerformanceResponse|LiveHoldingManagementProximityResponse|null) {
+    return Boolean(freshQuote && value?.available && value.state==="FRESH" && value.quote &&
+      value.stock_id===detail?.stock_id && value.ticker===freshQuote.ticker &&
+      Date.parse(value.quote.received_at)===Date.parse(freshQuote.received_at) &&
+      Number(value.quote.price)===Number(freshQuote.current_price));
+  }
+  const currentProximity = currentSnapshot(liveManagementProximity) ? liveManagementProximity : null;
   const liveManagementByPosition = useMemo(
     () => new Map(
-      (liveManagementProximity?.positions ?? []).map((item) => [item.position_id, item]),
+      (currentProximity?.positions ?? []).filter(item=>management?.positions.some(p=>
+        p.position_id===item.position_id && p.active_plan && p.active_plan.plan_id===item.active_plan_id &&
+        p.active_plan.version===item.plan_version)).map((item) => [item.position_id, item]),
     ),
-    [liveManagementProximity],
+    [currentProximity,management],
   );
   const liveManagementQuoteTime = quoteReceivedTime(liveManagementProximity?.quote?.received_at);
 
@@ -1939,7 +1971,10 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
   },[navigationTarget,detail]);
   const selectedAnalysis = detail?.current_analysis ?? null;
   const usingLivePerformance = Boolean(
-    livePerformance?.available && livePerformance.performance,
+    currentSnapshot(livePerformance) && livePerformance?.performance &&
+    livePerformance.performance.positions.length === detail?.positions.length &&
+    detail.positions.every(p => livePerformance.performance?.positions.some(item =>
+      item.position_id === p.position_id && item.quantity === p.quantity && item.average_price === p.average_price)),
   );
   const displayedPerformance = usingLivePerformance
     ? livePerformance?.performance ?? performance
@@ -1991,6 +2026,43 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
         ? "held"
         : "watch";
 
+  const account = detail?.positions.find(p=>p.position_id===accountChoice)
+    ?? detail?.positions.find(p=>p.account_kind==="BROKER") ?? detail?.positions[0];
+  const selectedPlan = management?.positions.find(p=>p.position_id===account?.position_id);
+  const multi = (detail?.positions.length ?? 0)>1;
+  const overlap = multi && detail?.positions.some(editable) && detail.positions.some(p=>p.account_kind==="BROKER");
+  const existingAdd = stocks.find(s=>s.market===addSelectedStock?.market && s.ticker===addSelectedStock?.code);
+  const heldView=detailPerspective==="held";
+  const page = !heldView && view==="positions" ? "summary" : view;
+  const blocked = Boolean(loadingDetail || stockListError || selectedDetailError || syncingKis || refreshingAnalysis || retireBusy);
+  function switchView(next:PortfolioTab) {
+    setView(next);
+    closeQuickEdit();
+  }
+  async function retirePosition() {
+    if (!detail || !retiring || !editable(retiring) || blocked || retiring!==account || !selectedPlan ||
+        detail.stock_id!==selectedStockIdRef.current) return;
+    setRetireBusy(true);
+    setError(null);
+    try {
+      await recordManualCorrection(retiring.position_id,{
+        quantity:"0",average_price:retiring.average_price,effective_at:toIso(localDateTimeValue()),
+        note:"수동 보유 기록 제거 · 수량 0주 정정",
+        removal_snapshot:{quantity:retiring.quantity,average_price:retiring.average_price,
+          active_plan_id:selectedPlan.active_plan?.plan_id??null}
+      });
+      setRetiring(null);
+      setAccountChoice("");
+      switchView("summary");
+      if (!multi && detail.watch_enabled) setStockFilter("watch");
+      await reloadStocks(detail.stock_id);
+      if (selectedStockIdRef.current===detail.stock_id) await loadSelected(detail.stock_id);
+      setMessage(detail.name+" · 선택한 기록을 0주로 정정했어요. 기존 내역은 보존됩니다.");
+    } catch (err) {
+      setError(readableError(err,"보유 기록을 정리하지 못했습니다."));
+    } finally { setRetireBusy(false); }
+  }
+
   async function verifySelectedAnalysisInput() {
     if (!detail) return;
     setVerifyingAnalysisInput(true);
@@ -2033,12 +2105,15 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
   }
 
   return (
-    <div className="holdings-workspace">
+    <div className="holdings-workspace portfolio" data-view={page}>
       <section className="holdings-page-head">
         <div className="reading-title"><h1>내 종목 관리</h1><ReadingSwitch/></div>
-        <button type="button" className="holdings-secondary" onClick={() => setAddOpen(true)}>
-          + 종목 추가
-        </button>
+        <div className="portfolio-add">
+          <button className="holdings-secondary" onClick={()=>beginAdd("watch")}><TabIcon name="watch"/> 관심 추가</button>
+          <button className="holdings-primary" onClick={()=>beginAdd("held")}><TabIcon name="holdings"/> 보유 추가</button>
+          <button className="holdings-secondary" onClick={syncKis} disabled={syncingKis || retireBusy}>
+            {syncingKis ? "동기화 중" : "잔고 동기화"}</button>
+        </div>
       </section>
 
           <div className="holdings-filter-row">
@@ -2068,6 +2143,8 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
         <button onClick={() => {navigationTargetConsumedRef.current=true;setMissingTarget(false);}}>목록 보기</button>
       </div>}
       {stockListLoaded && stockListError && <p className="holdings-summary-stale" role="status">이전 목록 기준 요약 · 최신 조회 실패</p>}
+      <details className="portfolio-overview" open={full}>
+        <summary>전체 현황 · 분석 필요 {stockListLoaded?summary.pending:"—"}개</summary>
       <section className="holdings-summary" data-compact={!full} aria-label="내 종목 요약">
         {full && <>
         <div><span>관심 종목</span><strong>{stockListLoaded ? summary.watched : "—"}</strong></div>
@@ -2078,12 +2155,6 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
         <div><span>최근 분석일</span><strong className="date">{compactDate(summary.latest)}</strong></div>
       </section>
 
-      {(message || error) && (
-        <div className={`holdings-notice ${error ? "error" : ""}`} role="status">
-          {error ?? message}
-        </div>
-      )}
-
       {stockFilter !== "watch" && stockListLoaded && !stockListError && !loadingStocks && <HoldingsActionOverview
         stocks={stocks} refreshKey={overviewRefreshKey}
         onSelect={(stockId) => {
@@ -2092,6 +2163,8 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
         }}
       />}
 
+      </details>
+      {(message || error) && <div className={`holdings-notice ${error ? "error" : ""}`} role="status">{error ?? message}</div>}
       <section className="holdings-main-grid">
         <div className="holdings-left-column">
         <div className="holdings-list-pane">
@@ -2115,7 +2188,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
             <div className="holdings-empty">
               <strong>아직 등록한 종목이 없습니다.</strong>
               <span>관심 있거나 보유한 종목을 추가해보세요.</span>
-              <button className="holdings-primary" type="button" onClick={() => setAddOpen(true)}>종목 추가</button>
+              <button className="holdings-primary" type="button" onClick={()=>beginAdd(stockFilter==="held"?"held":"watch")}>종목 추가</button>
             </div>
           ) : (
             <div className="holdings-stock-table-wrap" role="region" aria-label="내 종목 목록 표" tabIndex={0}>
@@ -2159,7 +2232,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                         <td>
                           <button type="button" className="holdings-select-stock" aria-pressed={selectedStockId === stock.stock_id} onClick={(event) => { event.stopPropagation(); setSelectedStockId(stock.stock_id); }}>
                             <strong>{stock.name}</strong>
-                            <small>{stock.ticker} · {stock.market}</small>
+                            <small>{stock.ticker} · {stockFilter==="all" ? (stock.is_held ? (stock.watch_enabled?"보유·관심":"보유") : "관심") : stock.market}</small>
                           </button>
                         </td>
 
@@ -2263,7 +2336,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                         : "검색어나 필터를 바꿔 다시 확인해주세요."}
                   </span>
                   {stockFilter !== "all" && (
-                    <button className="holdings-secondary small" type="button" onClick={() => setAddOpen(true)}>
+                    <button className="holdings-secondary small" type="button" onClick={()=>beginAdd(stockFilter==="held"?"held":"watch")}>
                       종목 추가
                     </button>
                   )}
@@ -2287,7 +2360,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
             <div className="holdings-empty detail">왼쪽에서 종목을 선택해주세요.</div>
           ) : loadingDetail && !detail ? (
             <div className="holdings-empty detail">종목 정보를 불러오는 중입니다.</div>
-          ) : detail ? (
+          ) : detail && detail.stock_id === selectedStockId ? (
             <>
               <div className="holdings-detail-head">
                 <div>
@@ -2309,11 +2382,11 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                   )}
                   {onAnalyzeStock && (
                     <button className="holdings-text-button" type="button" onClick={openSelectedStockAnalysis}>
-                      종목 분석 보기 · 재판단 비교
+                      종목 분석 보기
                     </button>
                   )}
-                  <button className="holdings-secondary" type="button" onClick={refreshSelected} disabled={refreshingAnalysis}>
-                    {refreshingAnalysis ? "분석 확인 중" : "분석 새로고침"}
+                  <button className="holdings-secondary" type="button" onClick={refreshSelected} disabled={blocked || preparingHistory}>
+                    {refreshingAnalysis ? "분석 확인 중" : "확정 일봉 재분석"}
                   </button>
                   {detailPerspective === "watch" ? (
                     <>
@@ -2333,9 +2406,8 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                       )}
                     </>
                   ) : (
-                    <button className="holdings-secondary" type="button" onClick={syncKis} disabled={syncingKis}>
-                      {syncingKis ? "동기화 중" : "잔고 동기화"}
-                    </button>
+                    <button className="holdings-secondary" type="button" aria-label={detail.watch_enabled?"관심 해제":"관심 등록"} disabled={watchBusy} onClick={()=>requestListWatchChange(detail)}>
+                      {detail.watch_enabled?"관심 해제":"관심 추가"}</button>
                   )}
                 </div>
               </div>
@@ -2348,10 +2420,52 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                 error={selectedQuoteError}
                 marketSession={selectedMarketSession}
                 marketSessionLoading={selectedMarketSessionLoading}
-                onRefresh={refreshSelectedQuote}
+                refreshLabel="시세 재평가"
+                onRefresh={()=>{refreshSelectedQuote();setLivePerformanceRefreshKey(key=>key+1);}}
               />
 
-              {detail.is_held && (
+              <div className="portfolio-nav" role="group" aria-label="종목 관리 메뉴">
+                <button aria-pressed={page==="summary"} onClick={()=>switchView("summary")}><TabIcon name="summary"/>요약</button>
+                <button aria-pressed={page==="plan"} onClick={()=>switchView("plan")}><TabIcon name="strategy"/>{heldView?"관리 계획":"진입 기준"}</button>
+                {heldView && <button aria-pressed={page==="positions"} onClick={()=>switchView("positions")}><TabIcon name="portfolio"/>보유 수정</button>}
+                <button aria-pressed={page==="chart"} onClick={()=>switchView("chart")}><TabIcon name="analysis"/>차트</button>
+                <button aria-pressed={page==="history"} onClick={()=>switchView("history")}><TabIcon name="history"/>기록</button>
+              </div>
+              {heldView && account && page!=="chart" && page!=="history" && <div className="portfolio-accounts">
+                {overlap && <strong role="status">수동·증권사 기록이 겹칠 수 있어요. 같은 보유분이면 수동 기록만 정리하세요.</strong>}
+                <div className="portfolio-line">
+                  <div className="portfolio-pick" role="group" aria-label="관리할 보유 기록">
+                    {detail.positions.map(p=><button key={p.position_id} aria-pressed={p===account} onClick={()=>{
+                      setAccountChoice(p.position_id); closeQuickEdit();
+                    }}>{accountLabel(p)} · {quantity(p.quantity)}주 · {money(p.average_price)}</button>)}
+                  </div>
+                  {editable(account) && <button className="portfolio-remove" disabled={blocked || !selectedPlan || !account.average_price}
+                    onClick={()=>{setError(null);setRetiring(account);}}>{account.account_kind==="MANUAL"?"수동 기록 제거":"모의 기록 제거"}</button>}
+                  {overlap && !editable(account) && <button onClick={()=>setAccountChoice(detail.positions.find(editable)!.position_id)}>수동 기록 확인</button>}
+                </div>
+                {!selectedPlan && !loadingDetail && <small>계획 확인 후 정리 가능 · <button onClick={()=>void loadSelected(detail.stock_id)}>다시 조회</button></small>}
+              </div>}
+              {page==="summary" && (!heldView || account) && <HoldingSnapshot stock={detail}
+                position={heldView?account:undefined} managed={selectedPlan} performance={displayedPerformance}
+                liveTime={usingLivePerformance?livePerformance?.quote?.received_at:undefined} proximity={currentProximity}
+                watchBand={watchBands?.find(r=>r.stock_id===detail.stock_id)} price={freshQuote?.current_price}
+                onPlan={()=>switchView("plan")} onBand={onAlerts?()=>onAlerts({stock_id:detail.stock_id,name:detail.name,
+                  is_held:detail.is_held,watch_enabled:detail.watch_enabled,mode:"watch",reference:selectedAnalysis?.reference_price}):undefined}/>}
+                {heldView && page==="plan" && <HoldingDecisionPanel key={account?.position_id}
+                  positions={account ? [account] : []}
+                  data={workspaceDecisionData}
+                  management={management}
+                  status={workspaceContext?.source_status.decision}
+                  loading={blocked}
+                  onContextChanged={async () => {
+                    setOverviewRefreshKey(key => key + 1);
+                    if (selectedStockIdRef.current===detail.stock_id) await loadSelected(detail.stock_id);
+                  }}
+                />}
+
+              <details className="portfolio-context" open={full} hidden={page!=="plan"}>
+                <summary>데이터와 감시 상태</summary>
+              {detail.is_held && heldView && (
                 <HoldingProtectionOverview
                   stock={detail}
                   context={workspaceContext}
@@ -2396,6 +2510,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                 </div>
               </div>
 
+              </details>
               {historyRecovery?.stockId === detail.stock_id && (
                 <div className={`holdings-history-recovery ${historyRecovery.exhausted ? "exhausted" : ""}`} role="status">
                   <div>
@@ -2441,7 +2556,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                 </div>
               )}
 
-              {detailPerspective === "watch" && (
+              {page==="plan" && detailPerspective === "watch" && (
                 <section className="holdings-watch-overview" aria-label="관심 종목 현재 판단">
                   <div className="holdings-watch-overview-head">
                     <div>
@@ -2472,6 +2587,8 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
 
               {detailPerspective === "held" && (
                 <div className="holdings-position-management" ref={holdingOverviewRef}>
+                  <details className="portfolio-breakdown" hidden={page!=="summary"} open={full}>
+                    <summary>보유 수량 · 손익 상세{multi?" · 계좌별":""}</summary>
                   <div className="holdings-position-quickbar" aria-label="보유 빠른 관리">
                     {detail.positions.length === 0 ? (
                       <>
@@ -2534,7 +2651,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                         <button
                           type="button"
                           className="holdings-text-button holdings-nowrap-action"
-                          onClick={() => document.getElementById("holdings-position-details")?.scrollIntoView({ behavior: "smooth", block: "start" })}
+                          onClick={()=>switchView("positions")}
                         >
                           계좌별 보유 보기
                         </button>
@@ -2652,7 +2769,8 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                   )}
 
 
-                {workspaceContext && (
+                  </details>
+                {page==="history" && workspaceContext && (
                   <details
                     key={detail.stock_id + "-context"}
                     className="holdings-secondary-details"
@@ -2698,19 +2816,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                   </details>
                 )}
 
-                <HoldingDecisionPanel
-                  positions={detail.positions}
-                  data={workspaceDecisionData}
-                  management={management}
-                  status={workspaceContext?.source_status.decision}
-                  loading={loadingDetail}
-                  onContextChanged={async () => {
-                    setOverviewRefreshKey(key => key + 1);
-                    await loadSelected(detail.stock_id);
-                  }}
-                />
-
-                <details
+                {page==="history" && <details
                   key={detail.stock_id + "-recovery"}
                   className="holdings-secondary-details"
                   open={Boolean(
@@ -2730,8 +2836,10 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                       await loadSelected(detail.stock_id);
                     }}
                   />
-                </details>
+                </details>}
 
+                {page==="plan" && <details className="portfolio-context" open={full}>
+                  <summary>실시간 감시 상세</summary>
                 <HoldingWatchStatus
                   positions={detail.positions}
                   statuses={workspaceWatchStatuses}
@@ -2739,6 +2847,8 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                   loading={loadingDetail}
                 />
 
+                </details>}
+                <div hidden={page!=="plan"} className="portfolio-plan">
                 {detail.positions.length > 0 && (!management || management.positions.length === 0) && (
                   <section className="holdings-management-unavailable" aria-label="보유분 관리 기준" role="status">
                     <strong>{loadingDetail ? "적용 계획 확인 중" : "적용 계획 미확인"}</strong>
@@ -2754,7 +2864,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                           현재 보유분에 실제 적용 중인 손절·목표 가격
                           {management.valuation.market_date ? ` · ${compactDate(management.valuation.market_date)} 확정 종가 기준` : " · 현재 가격 데이터 확인 필요"}
                         </span>
-                        {liveManagementProximity?.available && liveManagementProximity.quote && (
+                        {currentProximity && liveManagementProximity?.quote && (
                           <span className={liveManagementProximity.state === "STALE" ? "holdings-management-live-basis stale" : "holdings-management-live-basis"}>
                             {selectedMarketPaused
                               ? `현재가 거리 · 마지막 KIS 시세 ${liveManagementQuoteTime ?? "-"} · ${selectedMarketPauseLabel}`
@@ -2765,7 +2875,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                         )}
                       </div>
                     </div>
-                    {management.positions.map((item) => (
+                    {management.positions.filter(item=>item.position_id===account?.position_id).map((item) => (
                       <div className="holdings-management-position" key={item.position_id}>
                         <div className="holdings-management-status">
                           <div><span>{item.account_name || item.provider || "보유 기록"}</span><strong>{managementStateText(item.management_state)}</strong></div>
@@ -2817,7 +2927,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                             {item.proposal.reason && <small>{item.proposal.reason}</small>}
                           </div>
                           {item.proposal.analysis_revision_id && item.proposal.state !== "SAME_AS_ACTIVE" && item.proposal.can_apply && (
-                            <span className="holdings-management-cannot-apply">위의 보유 판단에서 검토 후 명시적으로 적용할 수 있습니다.</span>
+                            <span className="holdings-management-cannot-apply">위의 관리 계획 선택에서 가격을 비교한 뒤 적용하세요.</span>
                           )}
                           {item.proposal.analysis_revision_id && item.proposal.state !== "SAME_AS_ACTIVE" && !item.proposal.can_apply && (
                             <span className="holdings-management-cannot-apply">현재 적용할 수 없는 제안입니다.</span>
@@ -2828,31 +2938,25 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                   </div>
                 )}
 
-                <div className="holdings-position-actions-primary" aria-label="보유 작업">
-                  <span>보유 작업</span>
-                  {detail.positions.length === 1 && singleEditablePosition ? (
+                </div>
+                <div hidden={page!=="positions"} className="portfolio-edit">
+                {account && <div className="holdings-position-actions-primary" aria-label="보유 작업">
+                  <span>{accountLabel(account)}</span>
+                  {editable(account) ? (
                     <div>
-                      <button type="button" className="holdings-action-button buy" onClick={() => void openManual("buy", singleEditablePosition)}>+ 추가 매수 기록</button>
-                      <button type="button" className="holdings-action-button sell" onClick={() => void openManual("sell", singleEditablePosition)}>매도 기록</button>
-                      <button type="button" className="holdings-action-button correction" onClick={() => void openManual("correction", singleEditablePosition)}>보유 정보 수정</button>
-                    </div>
-                  ) : detail.positions.length === 1 && singlePosition ? (
-                    <div>
-                      <button type="button" onClick={() => void syncKis()} disabled={syncingKis}>
-                        {syncingKis ? "동기화 중" : "잔고 동기화"}
-                      </button>
-                      <small>증권사 연동 보유는 직접 수정하지 않습니다.</small>
-                    </div>
-                  ) : detail.positions.length > 1 ? (
-                    <div>
-                      <button type="button" onClick={() => document.getElementById("holdings-position-details")?.scrollIntoView({ behavior: "smooth", block: "start" })}>
-                        계좌별 보유 보기
-                      </button>
+                      <button type="button" className="holdings-action-button correction" disabled={blocked} onClick={() => void openManual("correction", account)}>보유 정보 수정</button>
+                      <button type="button" className="holdings-action-button buy" disabled={blocked} onClick={() => void openManual("buy", account)}>+ 추가 매수 기록</button>
+                      <button type="button" className="holdings-action-button sell" disabled={blocked} onClick={() => void openManual("sell", account)}>매도 기록</button>
                     </div>
                   ) : (
-                    <small>현재 보유 기록이 없습니다.</small>
+                    <div>
+                      <button type="button" onClick={() => void syncKis()} disabled={blocked}>
+                        {syncingKis ? "동기화 중" : "잔고 동기화"}
+                      </button>
+                      <small>연동 수량과 평단은 증권사 잔고에서 갱신합니다.</small>
+                    </div>
                   )}
-                </div>
+                </div>}
 
                 {quickEditField && quickEditPositionId && singleEditablePosition?.position_id === quickEditPositionId && (
                   <div
@@ -2960,57 +3064,23 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                     )}
                   </div>
                 )}
-              <section className={`holdings-positions ${detail.positions.length <= 1 ? "single-hidden" : ""}`} id="holdings-position-details">
-                <div className="holdings-block-title">
-                  <div>
-                    <h3>계좌별 보유</h3>
-                    <span>계좌별 보유 상태와 거래 기록을 구분해 관리합니다.</span>
-                  </div>
+
                 </div>
-
-                {detail.positions.length === 0 ? (
-                  <div className="holdings-inline-empty">
-                    <span>현재 보유 기록이 없습니다. 위의 보유 등록에서 바로 추가할 수 있습니다.</span>
-                  </div>
-                ) : (
-                  <div className="holdings-position-list">
-                    {detail.positions.map((position) => (
-                      <article key={position.position_id} className="holdings-position-row">
-                        <div>
-                          <strong>{position.account_name || (position.provider === "KIS" ? "한국투자증권" : "수동 기록")}</strong>
-                          <small>{position.account_kind === "BROKER" ? "증권사 연동 보유" : "StockScope 내부 보유 기록"}</small>
-                        </div>
-                        <div><span>수량</span><strong>{quantity(position.quantity)}주</strong></div>
-                        <div><span>평균단가</span><strong>{money(position.average_price)}</strong></div>
-                        {position.account_kind === "BROKER" ? (
-                          <span className="holdings-position-broker-note">잔고 동기화로 갱신됩니다.</span>
-                        ) : (
-                          <div className="holdings-position-actions">
-                            <button type="button" onClick={() => void openManual("buy", position)}>추가 매수 기록</button>
-                            <button type="button" onClick={() => void openManual("sell", position)}>매도 기록</button>
-                          </div>
-                        )}
-                      </article>
-                    ))}
-                  </div>
-                )}
-              </section>
-
-  
                 </div>
   
                 )}
 
-              <HoldingsPriceChart
+              {page==="chart" && <HoldingsPriceChart
                 stockId={detail.stock_id}
                 market={detail.market === "KOSDAQ" ? "KOSDAQ" : "KOSPI"}
                 ticker={detail.ticker}
                 analysis={selectedAnalysis}
                 refreshKey={chartRefreshKey}
                 decisionContext={detail.decision_context}
-              />
+              />}
 
               <details
+                hidden={page!==(heldView?"summary":"plan")}
                 className={`holdings-analysis-disclosure perspective-${detailPerspective}`}
                 open={detailPerspective === "watch" ? true : undefined}
               >
@@ -3159,6 +3229,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
         </div>
       </section>
 
+      <div className="portfolio-history" hidden={page!=="history" && !selectedDetailError}>
       {detail && detail.stock_id === selectedStockId && !selectedDetailError &&
         <HoldingDecisionTradeReview key={detail.stock_id} stock={detail} refreshKey={overviewRefreshKey + chartRefreshKey} />}
       <section className="holdings-timeline-pane">
@@ -3197,20 +3268,36 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
         )}
       </section>
 
+      </div>
+      {retiring && detail && retiring===account && <div className="holdings-dialog-backdrop">
+        <div className="holdings-dialog holdings-remove-dialog" role="dialog" aria-modal="true" aria-label="보유 기록 제거"
+          onKeyDown={e=>{if(e.key==="Escape" && !retireBusy) setRetiring(null);}}>
+          <h2>{detail.name} · 보유 기록 제거</h2>
+          <p>{accountLabel(retiring)} · {quantity(retiring.quantity)}주 · 평단 {money(retiring.average_price)}</p>
+          <p>선택한 기록을 0주로 정정하고 연결된 관리 계획을 종료합니다. 거래 이력과 증권사 잔고는 유지됩니다.</p>
+          <p>실제로 매도했다면 ‘보유 수정’에서 매도 기록을 사용하세요.</p>
+          {error && <p role="alert">{error}</p>}
+          <div className="holdings-dialog-actions">
+            <button autoFocus className="holdings-secondary" disabled={retireBusy} onClick={()=>setRetiring(null)}>취소</button>
+            <button className="holdings-remove-confirm" disabled={blocked} onClick={()=>void retirePosition()}>선택 기록만 제거</button>
+          </div>
+        </div>
+      </div>}
       {removeTarget && (
         <div className="holdings-dialog-backdrop" role="presentation" onMouseDown={() => setRemoveTarget(null)}>
           <div className="holdings-dialog holdings-remove-dialog" role="dialog" aria-modal="true" aria-label="목록에서 제거" onMouseDown={(event) => event.stopPropagation()}>
             <div className="holdings-dialog-head">
               <div>
-                <h2>목록에서 제거</h2>
-                <p>{removeTarget.name}을(를) 내 종목 목록에서 제거할까요?</p>
+                <h2>{removeTarget.is_held?"관심 해제":"목록에서 제거"}</h2>
+                <p>{removeTarget.name} · {removeTarget.is_held?"보유는 유지하고 관심만 해제할까요?":"관심 목록에서 제거할까요?"}</p>
               </div>
               <button type="button" onClick={() => setRemoveTarget(null)} aria-label="닫기">×</button>
             </div>
+            {error && <p role="alert">{error}</p>}
             <div className="holdings-remove-copy">저장된 분석 기록과 과거 변화 기록은 삭제되지 않습니다.</div>
             <div className="holdings-dialog-actions">
               <button type="button" className="holdings-secondary" onClick={() => setRemoveTarget(null)}>취소</button>
-              <button type="button" className="holdings-remove-confirm" onClick={() => void changeWatch(removeTarget, false, true)}>제거</button>
+              <button type="button" className="holdings-remove-confirm" disabled={watchBusy} onClick={() => void changeWatch(removeTarget, false, !removeTarget.is_held)}>제거</button>
             </div>
           </div>
         </div>
@@ -3221,16 +3308,17 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
           <div className="holdings-dialog holdings-add-dialog" role="dialog" aria-modal="true" aria-label="종목 추가" onMouseDown={(event) => event.stopPropagation()}>
             <div className="holdings-dialog-head">
               <div>
-                <h2>종목 추가</h2>
-                <p>{addSelectedStock ? (addMode === "held" ? "이미 보유 중인 상태를 StockScope의 시작 보유 상태로 등록합니다." : "관심종목인지 기존 보유 등록인지 선택하세요.") : "종목명이나 종목코드로 검색한 뒤 선택하세요."}</p>
+                <h2>{addMode==="held"?"보유 추가":"관심 추가"}</h2>
+                <p>{addSelectedStock ? (addMode === "held" ? "현재 수량과 평균단가를 입력하세요." : "선택한 종목을 관심 목록에 추가합니다.") : "종목명이나 종목코드로 검색한 뒤 선택하세요."}</p>
               </div>
               <button type="button" onClick={closeAddDialog} aria-label="닫기" disabled={addBusy}>×</button>
             </div>
 
+              {error && <div role="alert" className="holdings-notice error">{error}</div>}
             {!addSelectedStock ? (
               <>
                 <input
-                  autoFocus
+                  autoFocus aria-label="추가할 종목 검색"
                   value={addQuery}
                   onChange={(event) => setAddQuery(event.target.value)}
                   placeholder="예: 삼성전자 또는 005930"
@@ -3259,18 +3347,19 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                     <strong>{addSelectedStock.name}</strong>
                     <span>{addSelectedStock.code} · {addSelectedStock.market}</span>
                   </div>
-                  <button type="button" className="holdings-inline-toggle" onClick={() => { setAddSelectedStock(null); setAddMode(null); setAddQuery(""); }} disabled={addBusy}>다른 종목 선택</button>
+                  <button type="button" className="holdings-inline-toggle" onClick={() => { setAddSelectedStock(null); setAddQuery(""); setError(null); }} disabled={addBusy}>다른 종목 선택</button>
                 </div>
 
-                <div className="holdings-add-type">
-                  <span>등록 유형</span>
-                  <div>
-                    <button type="button" className="holdings-secondary" onClick={() => void addSelectedAsWatch()} disabled={addBusy}>관심종목</button>
-                    <button type="button" className={addMode === "held" ? "holdings-primary" : "holdings-secondary"} onClick={() => { setAddMode("held"); setAddEffectiveAt(localDateTimeValue()); }} disabled={addBusy}>기존 보유 등록</button>
-                  </div>
+                <div className="portfolio-nav" role="group" aria-label="등록 유형">
+                  <button aria-pressed={addMode!=="held"} onClick={()=>setAddMode("watch")} disabled={addBusy}>관심</button>
+                  <button aria-pressed={addMode==="held"} onClick={()=>setAddMode("held")} disabled={addBusy}>보유</button>
                 </div>
-
-                {addMode === "held" && (
+                {addMode!=="held" && <button className="holdings-primary" onClick={()=>void addSelectedAsWatch()}
+                  disabled={addBusy || existingAdd?.watch_enabled}>{existingAdd?.watch_enabled?"이미 관심 등록됨":"관심 추가"}</button>}
+                {addMode==="held" && existingAdd?.is_held && <button className="holdings-secondary" onClick={()=>{
+                  closeAddDialog(); setQuery(""); setStockFilter("held"); setSelectedStockId(existingAdd.stock_id);
+                }}>이미 보유 중 · 기존 기록 보기</button>}
+                {addMode === "held" && !existingAdd?.is_held && (
                   <div className="holdings-add-held-form">
                     <label>
                       <span>보유 수량</span>
@@ -3352,7 +3441,7 @@ export default function HoldingsWorkspace({ target, onAlerts, onAnalyzeStock, on
                       />
                     </label>
                     <div className="holdings-opening-balance-note">
-                      이미 보유 중이던 수량과 평균단가를 시작 상태로 등록합니다. 새로운 매수 기록(BUY)을 생성하는 기능이 아닙니다.
+                      기존 보유분으로 등록하며 매수 거래를 만들지 않습니다.
                     </div>
                     <div className="holdings-add-held-summary">
                       <span>등록 후</span>

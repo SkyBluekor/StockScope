@@ -839,6 +839,7 @@ export function recordManualSell(
 export function recordManualCorrection(
   positionId: string,
   input: {
+    removal_snapshot?: { quantity:string; average_price:string; active_plan_id:string|null };
     quantity: string;
     average_price: string;
     effective_at: string;

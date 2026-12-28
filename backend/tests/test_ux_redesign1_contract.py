@@ -592,11 +592,14 @@ def test_ux_redesign1j4_prioritizes_held_management_and_separates_opening_balanc
 
     assert "onClick={openExistingHoldingRegistration}" in holdings
     assert "기존 보유 등록" in holdings
-    assert "새로운 매수 기록(BUY)을 생성하는 기능이 아닙니다." in holdings
+    assert "기존 보유분으로 등록하며 매수 거래를 만들지 않습니다." in holdings
 
     # Existing holdings keep explicit BUY / SELL / CORRECTION ledger mutations.
     assert "+ 추가 매수 기록" in holdings
-    assert ">추가 매수 기록</button>" in holdings
+    assert 'openManual("buy", account)' in holdings
+    assert 'openManual("sell", account)' in holdings
+    assert 'openManual("correction", account)' in holdings
+    assert 'editable(account) ?' in holdings
     save_start = holdings.index("async function saveManual")
     save_end = holdings.index("const selectedAnalysis", save_start)
     save_block = holdings[save_start:save_end]
@@ -611,7 +614,7 @@ def test_ux_redesign1j4_prioritizes_held_management_and_separates_opening_balanc
     open_manual = holdings[open_manual_start:open_manual_end]
     assert 'position?.account_kind === "BROKER"' in open_manual
     assert "잔고 동기화로만 변경할 수 있습니다." in open_manual
-    assert "증권사 연동 보유는 직접 수정하지 않습니다." in holdings
+    assert "연동 수량과 평단은 증권사 잔고에서 갱신합니다." in holdings
 
     # Held detail reads position/P&L/management before optional entry analysis.
     quickbar = holdings.index('className="holdings-position-quickbar"')
@@ -652,7 +655,7 @@ def test_ux_redesign1j4_prioritizes_held_management_and_separates_opening_balanc
     assert "현재 적용할 수 없는 제안입니다." in holdings
     assert "item.proposal.can_apply &&" in holdings
     assert "HoldingDecisionPanel" in holdings
-    assert "위의 보유 판단에서 검토 후 명시적으로 적용할 수 있습니다." in holdings
+    assert "위의 관리 계획 선택에서 가격을 비교한 뒤 적용하세요." in holdings
     assert "applyLatestManagementPlan" not in holdings
     # P0-04 preserves explicit apply behind a two-step price comparison.
     plan_review = Path(

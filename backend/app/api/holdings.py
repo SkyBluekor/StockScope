@@ -154,7 +154,14 @@ class ManualSellRequest(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
 
+class RemovalSnapshot(BaseModel):
+    quantity: str = Field(min_length=1, max_length=80)
+    average_price: str = Field(min_length=1, max_length=80)
+    active_plan_id: str | None
+
+
 class ManualCorrectionRequest(BaseModel):
+    removal_snapshot: RemovalSnapshot | None = None
     quantity: str = Field(min_length=1, max_length=80)
     average_price: str = Field(min_length=1, max_length=80)
     effective_at: str = Field(min_length=1, max_length=80)
@@ -1155,6 +1162,7 @@ def record_manual_correction(
         result = _lifecycle_service(catalog).record_correction(
             position_id=position_id,
             corrected_quantity=request.quantity,
+            removal_snapshot=request.removal_snapshot.model_dump() if request.removal_snapshot else None,
             corrected_average_price=request.average_price,
             effective_at=request.effective_at,
             note=request.note,

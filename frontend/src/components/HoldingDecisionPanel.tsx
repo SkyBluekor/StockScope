@@ -261,8 +261,8 @@ export default function HoldingDecisionPanel({
       <div className="holding-decision-heading">
         <div>
           <span>보유 판단</span>
-          <h3>현재 계획을 기준으로 지금 확인할 선택지를 정리합니다.</h3>
-          <p>확정 EOD·최신 분석·현재 적용 계획만 사용합니다. 이 화면은 실제 주문을 실행하지 않습니다.</p>
+          <h3>관리 계획 선택</h3>
+          <p>확정 종가 기준 · 새 계획은 가격 비교 후 적용됩니다.</p>
         </div>
       </div>
 
@@ -307,7 +307,7 @@ export default function HoldingDecisionPanel({
                 ) : (
                   <>
                     <strong>아직 저장된 보유 판단이 없습니다.</strong>
-                    <p>버튼을 눌렀을 때만 현재 저장 데이터로 판단을 생성합니다.</p>
+                    <p>현재 판단 업데이트를 눌러 새 계획을 확인하세요.</p>
                   </>
                 )}
               </div>
@@ -330,23 +330,6 @@ export default function HoldingDecisionPanel({
                     ? <small>적용 계획 v{decision.source_active_plan_version}</small>
                     : <small>현재 적용 계획 없음</small>}
                 </div>
-
-                {visibleOptions.length > 0 && (
-                  <div className="holding-decision-options" aria-label="검토 가능한 선택지">
-                    {visibleOptions.map((option) => (
-                      <div
-                        className={`holding-decision-option ${optionTone(option.state)}`}
-                        key={option.action}
-                      >
-                        <div>
-                          <strong>{actionLabel[option.action] ?? option.action}</strong>
-                          <span>{optionStateText(option.state)}</span>
-                        </div>
-                        <p>{option.reason}</p>
-                      </div>
-                    ))}
-                  </div>
-                )}
 
                 <div className="holding-decision-actions">
                   {!decision.stale && decision.status !== "INSUFFICIENT_DATA" && (
@@ -408,6 +391,24 @@ export default function HoldingDecisionPanel({
                       >이 가격으로 관리 계획 적용</button>
                     </div>
                   </div>
+                )}
+
+                {visibleOptions.length > 0 && (
+                  <details className="holding-decision-technical"><summary>대응 선택지 {visibleOptions.length}개</summary>
+                  <div className="holding-decision-options" aria-label="검토 가능한 선택지">
+                    {visibleOptions.map((option) => (
+                      <div
+                        className={`holding-decision-option ${optionTone(option.state)}`}
+                        key={option.action}
+                      >
+                        <div>
+                          <strong>{actionLabel[option.action] ?? option.action}</strong>
+                          <span>{optionStateText(option.state)}</span>
+                        </div>
+                        <p>{option.reason}</p>
+                      </div>
+                    ))}
+                  </div></details>
                 )}
 
                 <details className="holding-decision-technical">

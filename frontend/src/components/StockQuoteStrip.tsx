@@ -20,6 +20,7 @@ type Props = {
   marketSession: DomesticMarketSessionResponse | null;
   marketSessionLoading: boolean;
   onRefresh: () => void;
+  refreshLabel?: string;
 };
 
 export default function StockQuoteStrip({
@@ -30,7 +31,7 @@ export default function StockQuoteStrip({
   error,
   marketSession,
   marketSessionLoading,
-  onRefresh,
+  onRefresh, refreshLabel="새로고침",
 }: Props) {
   const hasQuote = quote !== null;
   const pausedByMarket = marketSessionIsPaused(marketSession?.phase);
@@ -71,7 +72,7 @@ export default function StockQuoteStrip({
         onClick={onRefresh}
         disabled={refreshing || state === "LOADING" || state === "NOT_CONFIGURED"}
       >
-        {refreshing || state === "LOADING" ? "확인 중" : "새로고침"}
+        {refreshing || state === "LOADING" ? "확인 중" : refreshLabel}
       </button>
     </section>
   );

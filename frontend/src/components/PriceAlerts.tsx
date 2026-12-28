@@ -31,6 +31,7 @@ type Rule = Stock & {
   price?: string;
   trade_at?: string;
 };
+export type WatchBand = Pick<Rule,"stock_id"|"low"|"high">;
 type Entry = Rule & { seq: number; seen: boolean; zone: string; trade_at: string };
 type Data = {
   version: string;
@@ -41,6 +42,7 @@ type Data = {
   dropped: number;
 };
 type Props = {
+  onBands?: (bands: WatchBand[])=>void;
   target: AlertTarget | null;
   onClose: () => void;
   onSelect: (s: Stock & { perspective: Mode }) => void;
@@ -269,7 +271,7 @@ function Monitor({ rule: r }: { rule: Rule }) {
   );
 }
 
-export function PriceAlerts({ target, onClose, onSelect }: Props) {
+export function PriceAlerts({ target, onClose, onSelect, onBands }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [inbox, setInbox] = useState(false);
   const open = !!target || inbox;
@@ -310,6 +312,7 @@ export function PriceAlerts({ target, onClose, onSelect }: Props) {
   function receive(next: Data) {
     setOffline(false);
     setData(next);
+    onBands?.(next.error ? [] : next.rules.filter(rule=>rule.mode==="watch"));
     if (!next.error) {
       setActive(next.rules.length > 0);
       pref("active", next.rules.length > 0);
@@ -376,6 +379,7 @@ export function PriceAlerts({ target, onClose, onSelect }: Props) {
       } catch {
         if (stopped || current !== epoch.current) return;
         setOffline(true);
+        onBands?.([]);
         timer = window.setTimeout(poll, retry);
         retry = Math.min(retry * 2, 10000);
       } finally {

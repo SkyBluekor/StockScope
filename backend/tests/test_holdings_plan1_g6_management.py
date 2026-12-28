@@ -80,6 +80,21 @@ def test_buy_partial_sell_preserve_full_sell_closes(tmp_path):
     assert s.list_plans(opened.position.id)[0].status=="CLOSED"
 
 
+def test_reviewed_removal_closes_only_the_matching_plan(tmp_path):
+    c, life, _, opened, mdb = _env(tmp_path)
+    service = HoldingManagementService(c, market_store_db=mdb)
+    revision = _rev(c, opened.stock_id, "r1", "90")
+    service.apply_analysis_plan(position_id=opened.position.id, analysis_revision_id=revision.id, applied_at=T1)
+    plan = service.get_active_plan(opened.position.id)
+    life.record_correction(
+        position_id=opened.position.id, corrected_quantity="0", corrected_average_price="100",
+        effective_at=T2, note="중복 정리",
+        removal_snapshot={"quantity":"10", "average_price":"100", "active_plan_id":plan.id},
+    )
+    assert service.get_active_plan(opened.position.id) is None
+    assert service.list_plans(opened.position.id)[0].status == "CLOSED"
+
+
 def test_zero_correction_closes_without_sell_and_rebuy_has_no_plan(tmp_path):
     c,life,a,opened,mdb=_env(tmp_path); s=HoldingManagementService(c,market_store_db=mdb)
     r=_rev(c,opened.stock_id,"r1","90"); s.apply_analysis_plan(position_id=opened.position.id,analysis_revision_id=r.id,applied_at=T1)
