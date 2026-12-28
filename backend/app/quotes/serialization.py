@@ -18,6 +18,7 @@ def build_stock_quote_response(
         market=snapshot.market,  # type: ignore[arg-type]
         ticker=snapshot.ticker,
         name=snapshot.name,
+        industry=snapshot.industry,
         venue=snapshot.venue,
         provider_market_division=snapshot.provider_market_division,
         environment=snapshot.environment,  # type: ignore[arg-type]

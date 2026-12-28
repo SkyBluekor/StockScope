@@ -133,3 +133,17 @@
 .gainer-item[open] summary span::after {content:" －"}
 .gainer-item>div {padding:12px;border-radius:10px;background:var(--bg-hover);margin-top:8px;font-size:14px}
 .gainer-item a,.gainer-item button {color:var(--accent-primary);cursor:pointer}
+
+.holding-next {
+  display:grid; gap:5px; padding:12px 15px; border-radius:10px;
+  border-inline-start:4px solid var(--action-color);
+  background:color-mix(in srgb,var(--action-color) 10%,transparent);
+  --action-color:#629eff;
+}
+.holding-next[data-urgency="0"] { --action-color:#ef6464 }
+.holding-next[data-urgency="1"] { --action-color:#d69a25 }
+.holding-next[data-urgency="2"] { --action-color:#16b398 }
+.holding-next .portfolio-line { margin:0; flex-wrap:wrap }
+.holding-next span { font-size:.9rem; word-break:keep-all }
+.gainer-panel .review-card { display:grid; gap:5px; margin:12px 0; padding:12px; border-radius:9px; background:#769edb10 }
+.gainer-panel .review-card summary { font-size:.9rem; cursor:pointer }

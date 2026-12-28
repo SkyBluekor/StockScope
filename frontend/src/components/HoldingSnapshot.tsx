@@ -15,7 +15,8 @@ export function editable(p:HoldingPosition) {
   return p.account_kind==="MANUAL" || p.account_kind==="VIRTUAL";
 }
 
-export function HoldingSnapshot({stock,position,managed,performance,liveTime,proximity,watchBand,price,onPlan,onBand}:{
+export function HoldingSnapshot({stock,position,managed,performance,liveTime,proximity,watchBand,price,onPlan,onBand,nextAction}:{
+  nextAction: {priority:number;title:string;reason:string} | null;
   stock:HoldingStock; position?:HoldingPosition; managed?:Managed; performance:HoldingPerformanceResponse|null;
   liveTime?:string; proximity:LiveHoldingManagementProximityResponse|null;
   watchBand?:WatchBand; price?:string; onPlan:()=>void; onBand?:()=>void;
@@ -50,6 +51,15 @@ export function HoldingSnapshot({stock,position,managed,performance,liveTime,pro
     :d.target2.amount!=null && Number(d.target2.amount)<=0?"2차 목표 도달"
     :d.target1.amount!=null && Number(d.target1.amount)<=0?"1차 목표 도달":"현재가 대비";
   return <section className="portfolio-snapshot" aria-label="계좌별 평가 요약">
+    {nextAction && <div className="holding-next" data-urgency={nextAction.priority} role="status">
+      <div className="portfolio-line">
+        <strong>{nextAction.title}</strong>
+        {live && onBand ? <button onClick={onBand}>가격 알림 설정 ›</button>
+          : <button onClick={onPlan}>관리 계획 열기 ›</button>}
+      </div>
+      <span>{nextAction.reason}</span>
+      <small>{Number(price)<Number(position.average_price)?"물타기":"추가 매수"} 보류 · 추가 진입 근거 미확인</small>
+    </div>}
     <div className="portfolio-tiles">
       <div><small>보유 수량</small><strong>{position.quantity}주</strong></div>
       <div><small>평균단가</small><strong>{won(position.average_price)}</strong></div>

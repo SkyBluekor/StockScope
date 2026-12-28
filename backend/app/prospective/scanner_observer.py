@@ -66,10 +66,23 @@ def _exploration_rows(scanner: StockScannerService, quick_results: list[dict], r
                 and candidate["action"] == "ENTRY_CANDIDATE"
                 and build_candidate_priority(candidate)["tier"] == "READY"):
             ready.append(candidate)
+        # Only local price checks use these thresholds. No changes to the frozen sample.
+        guide = candidate.get("entry_risk_guide") or {}
+        rule = guide.get("price_rule") or {}
+        risk = guide.get("risk") or {}
         rows.append({key: candidate[key] for key in (
             "market", "code", "name", "data_date", "current_price", "action_label",
             "strategy_easy_name",
-        )})
+        )} | {
+            "price_check": {
+                "rule": {key: rule.get(key) for key in (
+                    "kind", "range_low", "range_high", "trigger_price", "reference_price",
+                )} if rule else None,
+                "stop": risk.get("invalidation_price"),
+                "target": risk.get("target1_price"),
+                "blocked": candidate.get("action") == "NO_TRADE" or bool((candidate.get("risk") or {}).get("warning")),
+            },
+        })
     return rows
 
 

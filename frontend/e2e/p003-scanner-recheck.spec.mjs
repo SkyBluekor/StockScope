@@ -2932,18 +2932,24 @@ test("Portfolio live repricing matches the quote and does not apply or overwrite
   await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"REGULAR",quote_polling_allowed:true,checked_at:received_at}));
   await page.route("**/api/quotes/stocks/000001?*",r=>{
     received_at=new Date().toISOString();
-    return fulfill(r,{...identification,resource_key:stock.market+":"+stock.ticker,mode:"SNAPSHOT",provider:"KIS",venue:"INTEGRATED",current_price:price,received_at});
+    return fulfill(r,{...identification,resource_key:stock.market+":"+stock.ticker,mode:"SNAPSHOT",provider:"KIS",venue:"INTEGRATED",environment:"real",delivery:{source:"UPSTREAM",cache_age_ms:0},current_price:price,received_at});
   });
   await page.route("**/api/holdings/stocks/*/performance/live",r=>fulfill(r,{...live(),
     performance:{...identification,valuation:{available:true,price},aggregate:{available:true},positions:[
       {...stock.positions[0],unrealized_pnl:"16000",unrealized_return_pct:"13.33"}]}}));
   await page.route("**/api/holdings/stocks/*/management/live-proximity",r=>fulfill(r,{...live(),positions:[
     {position_id:"r05-position",active_plan_id:"r05-plan",plan_version:1,distances:{
-      stop:{amount:"-2600"},target1:{amount:"-100"},target2:{amount:"1400"}}}]}));
+      stop:{amount:String(11000-Number(price))},target1:{amount:String(13500-Number(price))},target2:{amount:String(15000-Number(price))}}}]}));
   await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
   const card=page.locator(".portfolio-snapshot");
   await expect(card).toContainText("1차 목표 도달");
   await expect(card).toContainText("+16,000원");
+  price="11050";
+  await page.getByRole("button",{name:"시세 재평가"}).click();
+  await expect(card.locator(".holding-next")).toContainText("손절까지 50원 (0.45%)");
+  await expect(card.locator(".holding-next")).toContainText("감시 주문 확인");
+  await expect(card.locator(".holding-next")).toContainText("물타기 보류");
+  await expect(page.locator(".holdings-decision-cell").first()).toContainText("손절가 근접");
   stale=true; price="13610";
   await page.getByRole("button",{name:"시세 재평가"}).click();
   await expect(card).toContainText("확정 종가");
@@ -3087,7 +3093,10 @@ test("Gainers history only fetches filings on demand and changes as-of date",asy
   await page.route("**/api/market/gainers?*",route=>{
     reports++;
     const day=new URL(route.request().url()).searchParams.get("as_of")||"2026-10-22";
-    return fulfill(route,{status:"READY",date:day,previous:"2026-10-21",rows:[{
+    return fulfill(route,{status:"READY",date:day,previous:"2026-10-21",reviews:[{
+      market:"KOSPI",available:true,picks:2,breadth:{up:244,n:909},measured:{up:0,n:2},intraday:{up:1,n:2,mean:0.1},
+      days:1,base:{up:0,n:2,mean:-1},strong:{up:0,n:1,mean:-2},benchmark:26.84,missed:8,known:7,strong_missed:4
+    }],rows:[{
       market:"KOSPI",code:"000007",name:"가상 상승 종목",rate:12.4,intraday:6,excess:11.3,
       price:8500,volume_ratio:2.3,candidate:day==="2026-10-22"
     }]});
@@ -3105,6 +3114,9 @@ test("Gainers history only fetches filings on demand and changes as-of date",asy
   expect(reports).toBe(0);
   await card.locator(":scope > summary").click();
   await expect(card).toContainText("후보 포함");
+  await expect(card).toContainText("시장 대비 -26.84%p");
+  await card.locator(".review-card summary").click();
+  await expect(card).toContainText("직전 지수보다 강한 후보만 0/1");
   await card.locator(".gainer-item summary").click();
   await expect(card).toContainText("2.30배");
   expect(filings).toBe(0);
@@ -3114,4 +3126,51 @@ test("Gainers history only fetches filings on demand and changes as-of date",asy
   await expect(card).toContainText("목록 밖");
   await expect(card).not.toContainText("합성 공시");
   expect(filings).toBe(1);
+});
+
+test("Live search uses after-market prices and keeps stale, mismatched and unaffordable rows out",async({page})=>{
+  const {calls,pageErrors}=await setup(page,{seed:true,allocation:true});
+  let stale=false;
+  const seen=[];
+  await page.route("**/api/market/current-themes",r=>fulfill(r,{fetched_on:"2026-12-28",members:{"145720":["가상 테마"],"012345":["가상 테마"],"233333":["가상 테마"]}}));
+  await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"AFTER_MARKET",quote_polling_allowed:true,market_active:true}));
+  await page.route("**/api/quotes/stocks/*?*",r=>{
+    const url=new URL(r.request().url());
+    const ticker=url.pathname.split("/").pop(),market=url.searchParams.get("market");
+    seen.push(ticker);
+    return fulfill(r,{market,ticker,resource_key:market+":"+ticker,provider:"KIS",environment:"real",venue:"INTEGRATED",
+      mode:"SNAPSHOT",change_rate:ticker==="145720"?"-1.1":"2.4",accumulated_volume:"250",current_price:ticker==="145720"?"11500":ticker==="233333"?"3210":"9000",
+      received_at:new Date(Date.now()-(stale?60000:0)).toISOString(),delivery:{cache_age_ms:0}});
+  });
+  await page.getByRole("button",{name:"현재가로 찾기"}).click();
+  const live=page.getByRole("region",{name:"현재가 탐색"});
+  await expect(live).toContainText("애프터마켓 · KIS 통합 3/3개 확인");
+  await page.setViewportSize({width:390,height:844});
+  expect(await live.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(2);
+  await page.setViewportSize({width:1280,height:800});
+  await expect(live).toContainText("11,500원");
+  await expect(live).toContainText("가상 테마 +2.40% · 2/3 상승");
+  await expect(live).toContainText("전일 대비 0/1 상승");
+  await live.getByRole("button",{name:/가상 테마/}).click();
+  await expect(live.locator("article")).toHaveCount(3);
+  await live.getByRole("button",{name:/가상 테마/}).click();
+  await expect(live).toContainText("가격 조건 충족 1개");
+  await expect(live).not.toContainText("12,000원");
+  expect([...seen].sort()).toEqual(["012345","145720","233333"]);
+  await live.getByRole("button",{name:/대기·확인/}).click();
+  await expect(live).toContainText("3,210원");
+  await live.getByRole("button",{name:"Jev 검토"}).first().click();
+  await expect(live).toContainText("시세 전송 없음");
+  expect(calls.some(c=>c.path.includes("/stock-choice/preview"))).toBe(true);
+  expect(calls.some(c=>c.method==="POST"&&c.path.includes("/jev/"))).toBe(false);
+  await page.getByLabel("시드머니 (원)").fill("10000");
+  await expect(live).not.toContainText("11,500원");
+  await page.getByLabel("시드머니 (원)").fill("");
+  stale=true;
+  await live.getByRole("button",{name:"현재가 새로고침"}).click();
+  await expect(live).toContainText("시세 미확인 3개 제외");
+  await expect(live).not.toContainText("11,500원");
+  await live.getByRole("button",{name:"확정 일봉"}).click();
+  await expect(page.locator(".scanner-selected-detail")).toContainText("12,000원");
+  expect(pageErrors).toEqual([]);
 });

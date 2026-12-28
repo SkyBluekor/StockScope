@@ -320,6 +320,7 @@ class QuoteService:
             market=market,
             ticker=ticker,
             name=quote.name,
+            industry=quote.industry,
             venue=venue,
             provider_market_division=quote.market_division,
             environment=normalize_environment(settings.kis_env),

@@ -28,7 +28,10 @@ export function simpleConditionStatus(candidate: ScannerCandidate): string {
   return "현재 조건을 더 확인해야 해요";
 }
 
-export function priceReferenceText(rule: ConcreteEntryRiskGuide["price_rule"] | null | undefined): string {
+type PriceCondition = Pick<ConcreteEntryRiskGuide["price_rule"],
+  "kind"|"range_low"|"range_high"|"trigger_price"|"reference_price"|"executable_entry_range">;
+
+export function priceReferenceText(rule: PriceCondition | null | undefined): string {
   if (!rule) return "매수 참고 가격 정보가 없어요";
   const trigger = rule.trigger_price;
   const low = rule.range_low;
@@ -45,7 +48,7 @@ export function priceReferenceText(rule: ConcreteEntryRiskGuide["price_rule"] | 
 }
 
 export function assessPriceRule(
-  rule: ConcreteEntryRiskGuide["price_rule"] | null | undefined,
+  rule: PriceCondition | null | undefined,
   price: number | null | undefined,
 ): PriceRuleAssessment {
   const reference = priceReferenceText(rule);

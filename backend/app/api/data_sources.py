@@ -498,3 +498,13 @@ def saved_gainers(as_of: date | None = None, scope: Literal["ALL","KOSPI","KOSDA
         return gainers(market, simulation, min(as_of or today, today), scope)
     except (sqlite3.Error, ValueError, TypeError, AttributeError) as exc:
         raise HTTPException(status_code=503, detail="저장 시세 형식 또는 조회 상태를 확인하세요.") from exc
+
+
+@router.get("/market/current-themes")
+def live_theme_membership():
+    from app.market.current_themes import current_themes
+
+    settings = get_settings()
+    if not settings.kis_app_key or not settings.kis_app_secret:
+        return {"fetched_on": None, "members": {}}
+    return current_themes()

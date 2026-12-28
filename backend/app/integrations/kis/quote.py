@@ -44,6 +44,7 @@ class KisDomesticPrice:
     low_price: Decimal
     base_price: Decimal
     volume: Decimal
+    industry: str | None = None
 
 
 def _required_decimal(
@@ -182,6 +183,8 @@ def inquire_domestic_price(
                 ).strip()
                 or None
             ),
+            industry=(output["bstp_kor_isnm"].strip() or None)
+            if isinstance(output.get("bstp_kor_isnm"), str) else None,
             market_division=normalized_market,
             current_price=current_price,
             change_amount=_required_decimal(output, "prdy_vrss"),

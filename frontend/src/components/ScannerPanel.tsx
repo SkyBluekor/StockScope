@@ -1,3 +1,4 @@
+import { LiveScanner } from "./LiveScanner";
 import { useJevSetup } from "./JevSetup";
 import { ReadingSwitch, useFullExplanation } from "./ReadingMode";
 import TabIcon from "./TabIcon";
@@ -856,6 +857,9 @@ export default function ScannerPanel({
   const [horizonChoice, setHorizonChoice] = useState<HorizonChoice>(initialHorizonChoice);
   const [job, setJob] = useState<BacktestJob<ScannerResponse> | null>(null);
   const [result, setResult] = useState<ScannerResponse | null>(initialSession?.result ?? null);
+  const [live,setLive]=useState(false);
+  const [liveRequest,setLiveRequest]=useState(0);
+  const [liveNote,setLiveNote]=useState("");
   const [workspaceTab, setWorkspaceTab] = useState<"analysis" | "history">("analysis");
   // Only a newly completed foreground job animates. Restored results stay still.
   const [revealJobId, setRevealJobId] = useState<string | null>(null);
@@ -940,6 +944,7 @@ export default function ScannerPanel({
     return () => { active = false; };
   }, [captureId, storedReviewKey, aiReviewEnabled, aiReviewAvailable, aiReviewFeatureStatus, reviewRefresh]);
 
+  useEffect(()=>{setLive(false);},[result]);
   const jobBusy = job?.status === "queued" || job?.status === "running";
   const busy = jobBusy || dataPlanBusy || evidencePlanBusy;
   const progress = job?.progress;
@@ -1771,7 +1776,7 @@ export default function ScannerPanel({
     if(codes.has(code))codes.delete(code);else codes.add(code);
     setOmitted({result,codes});
   }
-  const screen=useCandidateScreen(result,comparisonPool,budget.fee,!!(allocationDate && cap && workspaceTab==="analysis"));
+  const screen=useCandidateScreen(result,comparisonPool,budget.fee,!!(!live && allocationDate && cap && workspaceTab==="analysis"));
   const review=useMemo(()=>allocationDate && cap ? screenAllocation(comparisonPool,screen.findings,budget,
     new Set(managedStocks.filter(s=>s.is_held).map(s=>s.ticker)),allocationDate,limitWon,excluded,entries) : null,
     [allocationDate,comparisonPool,screen.findings,budget,managedStocks,cap,limitWon,excluded,entries]);
@@ -1829,6 +1834,7 @@ export default function ScannerPanel({
       if (selectedCandidateKey != null) setSelectedCandidateKey(null);
       return;
     }
+    if (live) return; // Live filters must not change the selected historical row.
     // Keep a restored extra selection until budget and holdings validation completes.
     if (cap && !holdingsReady && expansion?.candidates.some(row=>candidateKey(row)===selectedCandidateKey)) return;
     if (comparisonRows.length === 0) {
@@ -1846,7 +1852,7 @@ export default function ScannerPanel({
     if (!selectedCandidateKey || !comparisonRows.some((candidate) => candidateKey(candidate) === selectedCandidateKey)) {
       setSelectedCandidateKey(candidateKey(comparisonRows[0]));
     }
-  }, [result, comparisonRows, selectedCandidateKey, cap, holdingsReady, expansion]);
+  }, [result, comparisonRows, selectedCandidateKey, cap, holdingsReady, expansion, live]);
 
   return (
     <div className="scanner-workspace">
@@ -1892,7 +1898,7 @@ export default function ScannerPanel({
             onClick={showCandidateList}>결과 보기 ↓</button>}
           {jobBusy && <button type="button" className="scanner-cancel-button" onClick={() => void cancel()}>중지</button>}
         </div>
-        {controls(busy)}
+        {controls(busy,live && !busy)}
         <details className="horizon-options" open={full || !!jevSetup?.enabled || horizonChoice!=="LEGACY_UNSPECIFIED" || result?.strategy_selection_policy?.policy_source==="LEGACY_CURRENT_10_FALLBACK"}>
           <summary>AI 검토 설정{horizonChoice!=="LEGACY_UNSPECIFIED" && " · "+horizonChoiceLabel(horizonChoice)}</summary>
           <div className="scanner-horizon-control">
@@ -2211,7 +2217,15 @@ export default function ScannerPanel({
         </section>
       )}
 
-      {result && (
+      {result && !result.candidate_recheck && !busy && workspaceTab==="analysis" &&
+        <LiveScanner key={result.generated_at+":"+completedAt+":"+liveRequest} setNote={setLiveNote} note={liveNote} scan={result} cap={cap} fee={budget.fee} invalid={invalid}
+          live={live} setLive={setLive}
+          analyze={row=>{persistBeforeNavigation();onAnalyzeStock(stockItem(row),null);}}
+          review={index=><ScannerAiReview candidate={allCandidates[index]} result={result} sampleIndex={index}
+            enabled={aiReviewEnabled} available={aiReviewAvailable} featureStatus={aiReviewFeatureStatus}
+            review={reviewFor(allCandidates[index],index)} loading={storedReviewLoading} loadError={storedReviewError}
+            onRefresh={()=>setReviewRefresh(n=>n+1)}/>}/>}
+      {result && (!live || busy || result.candidate_recheck) && (
         <>
           <section id="scanner-candidate-list" tabIndex={-1} className="scanner-result-summary scanner-ux2-result-strip" aria-label="종목 찾기 결과 요약">
             <div className="scanner-ux2-result-identity">
@@ -2222,8 +2236,11 @@ export default function ScannerPanel({
               <span>{analysisDataDate ? formatDate(analysisDataDate) + " 확정 일봉" : "분석 기준일 확인 필요"}</span>
               {analysisDateMismatch && <small className="scanner-ux2-result-alert">시장별 기준일이 달라요.</small>}
               {restoredFromSession && <small>이전 결과</small>}
+              {!result.candidate_recheck && !busy && liveNote && <small>{liveNote}</small>}
             </div>
             <div className="scanner-ux2-result-actions">
+              {!result.candidate_recheck && <button type="button" className="scanner-freshness-check-button"
+                disabled={busy || invalid} onClick={()=>{setLiveNote("");setLive(true);setLiveRequest(n=>n+1);}}>현재가로 찾기</button>}
               {needsFreshnessCheck && (
                 <button type="button" className="scanner-freshness-check-button" onClick={() => void runScanner(false)} disabled={busy || invalid}>
                   최신 확정 시세 확인

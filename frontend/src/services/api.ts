@@ -49,6 +49,7 @@ export type StockQuoteResponse = {
   market: "KOSPI" | "KOSDAQ";
   ticker: string;
   name: string | null;
+  industry?: string|null;
   venue: StockQuoteVenue;
   provider_market_division: string;
   environment: "real" | "virtual";
@@ -3099,7 +3100,12 @@ export type ScannerRecheckCandidate = {
 };
 
 export type ExplorationRow = Pick<ScannerCandidate,
-  "market" | "code" | "name" | "data_date" | "current_price" | "action_label" | "strategy_easy_name">;
+  "market" | "code" | "name" | "data_date" | "current_price" | "action_label" | "strategy_easy_name"> & {
+  price_check?: {
+    rule: Pick<ConcreteEntryRiskGuide["price_rule"],"kind"|"range_low"|"range_high"|"trigger_price"|"reference_price"> | null;
+    stop: number | null; target: number | null; blocked: boolean;
+  };
+};
 
 export type ScannerResponse = {
   exploration_rows?: ExplorationRow[];

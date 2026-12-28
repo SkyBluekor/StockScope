@@ -1,0 +1,61 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {screenPool, usableQuote, compareNow, reviewHint, strongGroups} from "../src/components/liveScreen.ts";
+import {holdingPlanAction} from "../src/components/holdingPlanAction.ts";
+
+const candidate={code:"000001",market:"KOSPI",current_price:12000,risk:{warning:false},
+  action:"ENTRY_CANDIDATE",entry_risk_guide:{price_rule:{kind:"RANGE",range_low:9000,range_high:11000},
+    risk:{invalidation_price:8900,target1_price:13000}}};
+const scan={market_scope:"KOSPI",candidates:[candidate],more_candidates:[],
+  exploration_rows:[candidate,{...candidate,code:"000002"}]};
+const source=screenPool(scan)[0];
+const now=Date.now();
+const quote={ticker:candidate.code,market:candidate.market,current_price:"10000",resource_key:"KOSPI:000001",
+  mode:"SNAPSHOT",provider:"KIS",venue:"INTEGRATED",environment:"real",received_at:new Date(now).toISOString(),
+  delivery:{cache_age_ms:0}};
+
+test("live price includes a formerly over-budget symbol, with costs and risk guards",()=>{
+  assert.equal(screenPool(scan).length,2);
+  assert.equal(usableQuote(candidate,quote,now),true);
+  assert.equal(usableQuote(candidate,quote,now+15000),false);
+  for (const patch of [{market:"KOSDAQ"},{ticker:"000002"},{environment:"virtual"},
+    {provider_timestamp:new Date(now-30000).toISOString()},{delivery:{cache_age_ms:16000}}])
+    assert.equal(usableQuote(candidate,{...quote,...patch},now),false);
+  const r=compareNow({source,quote},10030,0.3);
+  assert.equal(r.group,0);
+  assert.equal(r.fit.shares,1);
+  assert.equal(compareNow({source,quote},10029,0.3).over,true);
+  assert.equal(compareNow({source,quote:{...quote,current_price:"8800"}},null,0).group,4);
+  assert.equal(candidate.current_price,12000);
+});
+
+test("Jev applies the saved priority only to its own capture, sample and snapshot",()=>{
+  const id={market:"KOSPI",ticker:"000001",sample_index:0,snapshot_hash:"H"};
+  const view={candidate:{...id,capture_id:"C"},latest_review:{...id,status:"VALID",canonical_capture_id:"C",
+    review_identity:"R",priority_choice:"CHECK_RISK_CONTEXT"}};
+  const check=compareNow({source,quote},null,0);
+  assert.match(reviewHint(view,"C",source,check),/위험 확인/);
+  assert.equal(reviewHint(view,"D",source,check),null);
+  for(const patch of [{snapshot_hash:"X"},{status:"RESERVED"},{sample_index:1},{ticker:"000002"}])
+    assert.equal(reviewHint({...view,latest_review:{...view.latest_review,...patch}},"C",source,check),null);
+});
+
+test("one large gainer, duplicates or a single peer do not establish a strong theme",()=>{
+  const m={"000001":["가상"],"000002":["가상"],"000003":["가상"]};
+  const group=rates=>strongGroups(rates.map((v,i)=>({quote:{ticker:"00000"+(i+1),change_rate:String(v),accumulated_volume:"1"}})),m);
+  assert.deepEqual(group([29,-1,-1]),[]);
+  assert.deepEqual(group([1,1]),[]);
+  const [g]=group([2,3,-4]);
+  assert.equal(g.median,2);
+  assert.equal(g.up,2);
+});
+
+test("near-stop, confirmed-close policy, each target and conflicts remain distinguishable",()=>{
+  const plan={stop_price:"20182.87",target1_price:"21600.7",target2_price:"22183.57",confirmation_policy:"EOD_CONFIRMED"};
+  const next=p=>holdingPlanAction(plan,p,false);
+  assert.match(next("20250").reason,/67.13원 \(0.33%\).*확정 종가/);
+  assert.match(next("20182.87").title,/손절가 도달/);
+  assert.match(next("21601").title,/1차 목표/);
+  assert.match(next("22184").title,/2차 목표/);
+  assert.equal(holdingPlanAction(plan,"20900",true).title,"판단 보류");
+});

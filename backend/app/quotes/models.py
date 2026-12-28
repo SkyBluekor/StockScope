@@ -48,6 +48,7 @@ class QuoteSnapshot:
     provider_timestamp: str | None
     received_at: datetime
     transport: QuoteTransport = "REST"
+    industry: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -102,3 +103,4 @@ class StockQuoteResponse(BaseModel):
     provider_timestamp: str | None
     received_at: str
     delivery: QuoteDeliveryResponse
+    industry: str | None = None
