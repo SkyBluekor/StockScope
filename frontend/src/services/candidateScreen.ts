@@ -1,6 +1,7 @@
 import type { ScannerCandidate } from "./api";
 import type { Horizon } from "./priceOutlook";
 import type { ProfitView } from "./profitOutlook";
+import {assessPriceRule} from "../components/scannerDecisionPresentation.ts";
 import { allocate, type Budget } from "./seedPlan.ts";
 
 export type Estimates = Record<Horizon, ProfitView | null>;
@@ -18,6 +19,7 @@ export function reviewProfit(finding?: Finding) {
   for (const days of [5, 10] as const) {
     const view = finding[days];
     const expected = view?.estimate?.expected;
+    if (view?.estimate && view.wins===0 && view.count>0) return hold(`${days}일 수익 사례 없음`);
     if (expected === undefined || !Number.isFinite(expected) || !view?.estimate)
       return hold(`${days}일 근거 부족`);
     // Never approve an edge that rounds to 0.00% in the displayed comparison.
@@ -38,9 +40,18 @@ export function screenAllocation(rows: ScannerCandidate[], findings: Map<Scanner
     let reason = "";
     if (excluded.has(row.code)) reason = "직접 제외";
     else if (held.has(row.code)) reason = "이미 보유";
-    else if (!entries.has(row)) reason = "진입 조건 미충족";
+    else if (row.risk?.warning || row.action==="NO_TRADE" || row.priority?.tier==="RISK_HOLD" ||
+      row.entry_risk_guide?.action?.status==="RISK_BLOCKED") reason = "위험 경고";
+    else if (!entries.has(row)) {
+      const price=assessPriceRule(row.entry_risk_guide?.price_rule,row.current_price);
+      reason=price.state==="OUT_OF_RANGE" ? "가격 대기 · "+price.reference :
+        price.state==="UNKNOWN" ? "가격 기준 미확인" : "진입 조건 미충족";
+    }
     else if (row.historical_evidence?.verified && row.historical_evidence.status === "WEAK")
       reason = "전략 근거 약함";
+    else if (!row.historical_evidence?.verified ||
+      !row.historical_evidence.sample_sufficient || !["GOOD","FAIR"].includes(row.historical_evidence.status))
+      reason = "전략 표본 부족";
     else if (!allocate([row],budget,held,date)?.positions.length) reason = "진입·위험 조건 미충족";
     else if (limit !== undefined && !allocate([row],budget,held,date,limit)?.positions.length)
       reason = "손실 한도 초과";
@@ -54,5 +65,17 @@ export function screenAllocation(rows: ScannerCandidate[], findings: Map<Scanner
   const plan = allocate(pending ? [] : eligible.map(r => r.row),budget,held,date,limit);
   const reasons = new Map(reviews.map(({row,reason}) => [row,reason || (pending ? "비교 중" :
     plan?.positions.some(p => p.row === row) ? "배분" : "추가 후보")]));
-  return { pending, ordered, reasons, plan };
+  const actions = new Map(reviews.map(({row})=>[row,reviewAction(reasons.get(row)!)]));
+  return { pending, ordered, reasons, plan, actions };
+}
+
+export function reviewAction(reason:string) {
+  if(reason==="배분") return "매수 검토";
+  if(reason==="비교 중") return "분석 중";
+  if(reason==="직접 제외" || reason==="이미 보유") return reason;
+  if(reason.startsWith("가격 대기")) return "가격 대기";
+  if(reason==="진입 조건 미충족" || reason==="추가 후보") return "관심";
+  if(["조회 실패","시세 확인 필요","가격 기준 미확인","전략 표본 부족"].includes(reason)
+      || reason.endsWith("일 근거 부족")) return "분석 미완료";
+  return "매수 제외";
 }

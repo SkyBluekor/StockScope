@@ -23,7 +23,7 @@ from __future__ import annotations
 from datetime import date, timedelta
 from typing import Iterable
 
-CALENDAR_VERSION = "KRX_CASH_EOD_VERIFIED_CLOSURES_2026_12_V2"
+CALENDAR_VERSION = "KRX_CASH_EOD_VERIFIED_CLOSURES_2026_12_V3"
 RULES_SOURCE = "https://global.krx.co.kr/contents/GLB/06/0602/0602010201/GLB0602010201T1.jsp"
 NOTICE_SOURCE = "https://trn.krx.co.kr/index.jsp"
 KASI_2025 = "https://astro.kasi.re.kr/kor/life/post/calendarData?search_year=2025"
@@ -35,6 +35,9 @@ KASI_2026 = "https://astro.kasi.re.kr/kor/life/post/calendarData?search_year=202
 ANNUAL_TRANSCRIPTION = "https://kwatch.kr/blog/korea-stock-market-holidays-2026"
 YEAR_END_NOTICE_REPORT = "https://www.yna.co.kr/view/AKR20251218057300008"
 SPECIAL_NOTICE_REPORT = "https://www.yna.co.kr/amp/view/AKR20260520064200008"
+
+YEAR_END_2026 = "https://kind.krx.co.kr/external/2026/12/17/000119/20261216003059/99303.htm"
+CHRISTMAS_2026 = "https://bbn.kiwoom.com/rfCC1811#page=7"
 
 _CONFIRMED_CLOSURES: dict[date, tuple[str, str]] = {
     date(2025, 12, 25): ("성탄절", KASI_2025),
@@ -54,6 +57,9 @@ _CONFIRMED_CLOSURES: dict[date, tuple[str, str]] = {
     date(2026, 9, 25): ("추석", KASI_2026),
     date(2026, 10, 5): ("개천절 대체휴일", NOTICE_SOURCE),
     date(2026, 10, 9): ("한글날", NOTICE_SOURCE),
+    date(2026, 12, 25): ("성탄절", CHRISTMAS_2026),
+    date(2026, 12, 31): ("연말 휴장", YEAR_END_2026),
+    date(2027, 1, 1): ("신정", YEAR_END_2026),
 }
 
 

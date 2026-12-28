@@ -82,6 +82,8 @@ async function setup(page,{matched=false,additional=false,verifiedHistory=false,
   }
   if(allocation) {
     oldResult.candidates=[{...priorStock,candidate_state:"READY",candidate_label:"진입 후보",
+      historical_evidence:{verified:true,sample_sufficient:true,status:"FAIR",sample_count:20,
+        period:{start:"2023-10-20",end:previousDate},market_regime_summary:[],warnings:[],expectancy_pct:1},
       conditions:{passed:9,total:9,missing:0,top_missing:[]},
       action:"ENTRY_CANDIDATE",action_label:"진입 후보",entry_risk_guide:{
         action:{status:"ENTRY_CANDIDATE"},price_rule:{kind:"ABOVE",trigger_price:11000},
@@ -97,6 +99,13 @@ async function setup(page,{matched=false,additional=false,verifiedHistory=false,
     oldResult.expanded_review={checked:110,additional_scanned:320,ready:3,weak:1,insufficient:1,
       candidates:[{...row,name:"추가 통과 종목",priority:undefined,historical_evidence:history}]};
     oldResult.candidates=[{...row,code:"233333",historical_evidence:{...history,status:"WEAK"}}];
+  }
+  if(expandedPool==="backup"){
+    const extra=oldResult.expanded_review.candidates[0];
+    oldResult.expanded_review.reserve={scanned:160,checked:43,candidates:[
+      {...extra,review_tier:"READY",name:"범위 확대 종목"},
+      {...extra,review_tier:"READY",code:"233333",name:"중복 종목"}]};
+    oldResult.expanded_review.candidates=[];
   }
   if(expandedPool==="nine"){
     const extra=oldResult.expanded_review.candidates[0];
@@ -2540,10 +2549,11 @@ test("icons and optional explanations keep risk visible without changing a scan"
 
 test("quick budget, entry filter and name or code search preserve source order and cost allowance",async({page},info)=>{
   const {calls,pageErrors,violations}=await setup(page,{allocation:true,seed:true});
+  await positiveSeedHistory(page);
   await page.getByRole("button",{name:"10만",exact:true}).click();
   await expect(page.getByLabel("시드머니 (원)")).toHaveValue("100,000");
   const filters=page.getByRole("group",{name:"분석 당시 후보 구분"});
-  await expect(filters).toContainText("진입 후보 1");
+  await expect(filters).toContainText("매수 검토 1");
   for(const width of [1280,390,320]){
     await page.setViewportSize({width,height:865});
     for (const area of [filters,page.getByRole("group",{name:"시드머니 빠른 선택"})])
@@ -2551,13 +2561,13 @@ test("quick budget, entry filter and name or code search preserve source order a
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     await page.screenshot({path:info.outputPath("quick-"+width+".png"),animations:"disabled"});
   }
-  await filters.getByRole("button",{name:/진입 후보/}).click();
+  await filters.getByRole("button",{name:/매수 검토/}).click();
   await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toBeVisible();
   const query=page.getByRole("searchbox",{name:"후보 내 검색"});
   await query.fill("012345");
   await expect(page.getByText("일치하는 후보가 없어요.")).toBeVisible();
   await expect(page.locator(".scanner-selected-detail")).toHaveCount(0);
-  await filters.getByRole("button",{name:/대기/}).click();
+  await filters.getByRole("button",{name:/분석 미완료/}).click();
   await expect(page.locator(".scanner-compare-rank")).toHaveText("2");
   await query.fill("소 액");
   await expect(page.locator(".scanner-selected-head")).toContainText("가상 소액 후보");
@@ -2666,7 +2676,7 @@ test("seed screening reads each chart once and opens the same horizon",async({pa
   await expect(cards.nth(1)).toContainText("자료 부족");
   await comparison.getByRole("button",{name:"10거래일"}).click();
   await expect(cards.nth(0)).toContainText("-0.22%");
-  await expect(cards.nth(0)).toContainText("미배분");
+  await expect(cards.nth(0)).toContainText("매수 제외");
   await expect(comparison).toContainText("기대수익률");
   expect(requests).toHaveLength(2);
   expect(requests.every(([,range])=>range==="3y")).toBe(true);
@@ -2705,7 +2715,7 @@ test("loss limits size only the simulated positions including fees",async({page}
   await expect(page.locator(".scanner-selected-detail .seed-plan")).toContainText("가상 배분 1주");
   await select.getByRole("button",{name:"1%"}).click();
   await expect(plan).toContainText("가상 배분 0 / 1종목");
-  await expect(page.locator(".seed-quantity").first()).toContainText("미배분");
+  await expect(page.locator(".seed-quantity").first()).toContainText("매수 제외 · 손실 한도 초과");
   await select.getByRole("button",{name:"기본"}).click();
   await expect(plan).toContainText("8주");
   await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toBeVisible();
@@ -2753,8 +2763,8 @@ test("high win frequency still warns when modeled losses outweigh gains",async({
   const pick=page.locator("button.profit-row");
   await expect(pick).toContainText("79%");
   await expect(pick).toContainText("-0.62%");
-  await expect(pick).toContainText("미배분");
-  await expect(page.locator(".scanner-selected-detail .seed-plan")).toContainText("미배분 · 5일 기대수익 부족");
+  await expect(pick).toContainText("매수 제외");
+  await expect(page.locator(".scanner-selected-detail .seed-plan")).toContainText("매수 제외 · 5일 기대수익 부족");
   await expect(page.locator(".profit-reason")).toContainText("5일 기대수익 부족");
   await expect(page.locator(".seed-portfolio")).toContainText("가상 배분 0 / 1종목 · 투자 0원 · 현금 100,000원");
   await page.setViewportSize({width:390,height:844});
@@ -2770,10 +2780,10 @@ test("high win frequency still warns when modeled losses outweigh gains",async({
 test("Budget screen holds cash on failed reads, recovers, excludes manually and offers missing 20-day data",async({page},info)=>{
   const {calls,violations,pageErrors}=await setup(page,{allocation:true});
   await positiveSeedHistory(page);
-  await page.route("**/api/stocks/145720/chart?*",route=>fulfill(route,{detail:"조회 실패"},503),{times:1});
+  await page.route("**/api/stocks/145720/chart?*",route=>fulfill(route,{detail:"조회 실패"},503),{times:2});
   await page.getByRole("button",{name:"10만",exact:true}).click();
   const shortlist=page.getByRole("region",{name:"배분 검토"});
-  await expect(shortlist).toContainText("배분 보류");
+  await expect(shortlist).toContainText("분석 미완료 1개");
   const panel=page.locator(".profit-compare");
   await panel.locator("summary").click();
   await expect(panel).toContainText("조회 실패");
@@ -2784,7 +2794,7 @@ test("Budget screen holds cash on failed reads, recovers, excludes manually and 
   await expect(shortlist).toContainText("현금 유지");
   await expect(panel).toContainText("직접 제외");
   await exclude.click();
-  await expect(shortlist).toContainText("우선 검토 1종목");
+  await expect(shortlist).toContainText("매수 검토 1종목");
   await panel.getByRole("button",{name:"20거래일",exact:true}).click();
   await expect(panel).toContainText("421개");
   await expect(shortlist).toContainText("가상 이전 후보 · 8주");
@@ -3307,4 +3317,24 @@ test("Closed search distinguishes the stored cohort from last prices and preserv
   await expect(live).toContainText("이전 11,500원");
   await expect(live.locator(".live-open")).toHaveCount(0);
   expect(pageErrors).toEqual([]);
+});
+
+test("Budget fallback compares verified reserve once, deduplicates and retries an interrupted read",async({page},info)=>{
+  const {calls,pageErrors}=await setup(page,{allocation:true,expandedPool:"backup"});
+  await positiveSeedHistory(page);
+  await page.route("**/api/stocks/233333/chart?*",r=>fulfill(r,{bars:[]}));
+  await page.route("**/api/stocks/145720/chart?*",r=>fulfill(r,{detail:"temporary"},503),{times:1});
+  await page.getByRole("button",{name:"10만",exact:true}).click();
+  await expect(page.locator(".profit-picks")).toContainText("범위 확대 종목 · 8주");
+  await expect(page.locator(".reserve-status")).toContainText("160개 더 탐색 · 예산 내 1개 검증 완료");
+  await expect(page.locator(".candidate-filters")).toContainText("매수 검토 1");
+  await expect(page.locator(".candidate-filters")).toContainText("매수 제외 1");
+  await expect(page.locator(".scanner-compare-row")).toHaveCount(2);
+  await page.locator(".profit-pick").click();
+  await expect(page.locator(".scanner-selected-head")).toContainText("범위 확대 종목");
+  await page.setViewportSize({width:390,height:844});
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.locator(".profit-picks").screenshot({path:info.outputPath("reserve.png")});
+  expect(calls.filter(c=>c.method==="POST")).toEqual([]);
+  expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
 });

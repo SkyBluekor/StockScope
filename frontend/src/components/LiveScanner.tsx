@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useState,useRef,type ReactNode} from "react";
 import {fetchDomesticMarketSession,fetchStockQuote,type ScannerResponse,type ExplorationRow} from "../services/api";
 import {getJevStockChoicePreview} from "../services/jevApi";
-import {closedVerdict,mostFrequent,diagnose,strongGroups,type Membership,compareNow,PAGE_SIZE,reviewHint,screenPool,TTL,usableQuote,type Reading} from "./liveScreen";
+import {liveAction,closedVerdict,mostFrequent,diagnose,strongGroups,type Membership,compareNow,PAGE_SIZE,reviewHint,screenPool,TTL,usableQuote,type Reading} from "./liveScreen";
 import {useJevSetup} from "./JevSetup";
 import TabIcon from "./TabIcon";
 import {Evidence,Regime,useReview} from "./LiveReview";
@@ -168,6 +168,8 @@ export function LiveScanner({scan,cap,fee,invalid,analyze,review,live,setLive,no
     const check=compareNow(r,cap,fee);
     const held=!!owner(r.source.stock)?.is_held;
     const verdict=closed?closedVerdict(check):diagnose(check,current,expired,fee);
+    if(scan.partial_data || r.source.stock.data_date!==scan.requested_as_of)
+      verdict.hold="시장 자료·기준일 확인 필요";
     if(!holdingsReady) verdict.hold="보유 여부 확인 필요";
     if(held) verdict.hold=expired?"시세 만료":heldLevels?.get(r.source.stock.code)??"보유 중 · 관리 계획 확인";
     return {...check,held,verdict};
@@ -190,6 +192,7 @@ export function LiveScanner({scan,cap,fee,invalid,analyze,review,live,setLive,no
   const won=(n?:number|null)=>n!=null && Number.isFinite(n)?n.toLocaleString("ko-KR")+"원":"미확인";
   const options=leaders.filter(g=>all.some(({stock})=>g.market===stock.market && g.codes.includes(stock.code)));
   const finished=batch.done===page.length;
+  const incomplete=affordable.filter(c=>!c.held && liveAction(c,c.verdict.hold,closed)==="분석 미완료").length;
   return <section id="scanner-candidate-list" tabIndex={-1} className="live-screen" aria-label="현재가 탐색">
     <div className="live-bar">
       <button type="button" disabled={invalid} aria-pressed={live} onClick={()=>run(offset)}>
@@ -220,7 +223,8 @@ export function LiveScanner({scan,cap,fee,invalid,analyze,review,live,setLive,no
       <strong role="status">{invalid?"시드머니를 확인하세요":expired?"시세 만료 · 다시 조회하세요":
         !page.length?"분석할 후보가 없습니다":!finished?"시세 확인 중":!rows.length?"시세 미확인 · KIS 연결 확인":
         !closed && !current?"전략 재계산 중":closed?"장 마감 · 마지막 조회가 기준":ready.length?
-        "추가 검토 "+ready.length+"개":"지금은 진입 보류 · 검토 후보 없음"}</strong>
+        "추가 검토 "+ready.length+"개":incomplete?"검토 0개 · 분석 미완료 "+incomplete+"개":
+        !affordable.length?"이번 목록은 모두 예산 초과":"지금은 진입 보류 · 검토 후보 없음"}</strong>
       {finished && !expired && !invalid && rows.length>0 && <>
         {!ready.length && frequent && (closed || current) && <small>{frequent[0]} · {frequent[1]}개</small>}
         {current && <Regime review={current}/>}
@@ -244,8 +248,8 @@ export function LiveScanner({scan,cap,fee,invalid,analyze,review,live,setLive,no
           <button type="button" className="live-open" onClick={()=>setChosen(stock.code)} aria-label={stock.name+" 상세 보기"}>
             <span><b>{stock.name}</b><small>{held?"보유 중":rotation?.codes[0]===stock.code?"테마 5일 상승률 1위":strength(stock.code)?.key || quote.industry || stock.market}</small></span>
             <span><b>{won(price)}</b><small>{clock.format(Date.parse(quote.received_at))} 수신</small></span>
-            <span><b className={verdict.hold?"":"reviewable"}>{expired?"재조회":held?"계획 확인":verdict.hold?"대기":"추가 검토"}</b>
-              <small>{verdict.hold || (verdict.signal?.crossing?"20일선 회복":"가격·손익비 충족 · 체결 확인")}</small></span>
+            <span><b className={verdict.hold?"":"reviewable"}>{expired?"재조회":held?"계획 확인":liveAction(check,verdict.hold,closed)}</b>
+              <small>{!held && check.group===3 && verdict.hold===check.label && !expired ? check.condition.reference : verdict.hold || (verdict.signal?.crossing?"20일선 회복":"가격·손익비 충족 · 체결 확인")}</small></span>
           </button>
           <button type="button" onClick={()=>held?openHolding(stock):setChosen(stock.code)}>{held?"내 종목":"상세"} ›</button>
         </article>;

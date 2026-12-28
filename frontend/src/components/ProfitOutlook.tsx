@@ -74,6 +74,9 @@ export function CandidateOutlook({rows,additional,fee,onOpen,screen,review,exclu
   const shown=new Set(rows);
   const order=review?review.ordered.map(r=>r.row).filter(r=>shown.has(r)):rows;
   const selected=review?.plan?.positions??[];
+  const unfinished=review?.ordered.filter(r=>review.actions.get(r.row)==="분석 미완료")??[];
+  const needsChart=unfinished.find(r=>!additional.has(r.row) && !["가격 기준 미확인"].includes(r.reason));
+  const needsRetry=unfinished.some(r=>["조회 실패","시세 확인 필요"].includes(r.reason));
   const waiting=rows.some(r=>!findings.has(r));
   const incomplete=rows.some(r=>typeof findings.get(r)==="string");
   const missing=rows.filter(r=>{
@@ -84,8 +87,9 @@ export function CandidateOutlook({rows,additional,fee,onOpen,screen,review,exclu
   return <>
     {review && <section className="profit-picks" aria-label="배분 검토" aria-live="polite">
       <div className="profit-title">
-        <strong><TabIcon name="series"/> {review.pending?"수익성 비교 중":selected.length?"우선 검토 "+selected.length+"종목":"배분 보류 · 현금 유지"}</strong>
-        <small>5·10일 모두 통과 기준</small>
+        <strong><TabIcon name="series"/> {review.pending?"수익성 비교 중":selected.length?"매수 검토 "+selected.length+"종목":unfinished.length?
+          "매수 검토 0개 · 분석 미완료 "+unfinished.length+"개":"매수 검토 0개 · 현금 유지"}</strong>
+        <small>일봉 기준 · 5일과 10일 모두 검증</small>
       </div>
       {selected.map(({row,shares})=>{
         const data=findings.get(row);
@@ -95,8 +99,12 @@ export function CandidateOutlook({rows,additional,fee,onOpen,screen,review,exclu
           <span>5일 {rate(data[5]!.estimate!.expected!)}</span><span>10일 {rate(data[10]!.estimate!.expected!)} ›</span>
         </button>;
       })}
-      {!review.pending && !selected.length &&
-        <small>{incomplete?"시세 미확인 종목이 있어요. ":""}아래 수익성 비교에서 종목별 보류 이유를 확인하세요.</small>}
+      {!review.pending && !selected.length && <div className="review-next">
+        {needsRetry && <button type="button" onClick={reload}>시세 재조회</button>}
+        {needsChart && <button type="button" onClick={()=>onOpen(needsChart.row,needsChart.reason.startsWith("10")?10:5)}>
+          {needsChart.row.name} 일봉 확인 ›</button>}
+        <button type="button" onClick={()=>setExpanded(!expanded)}>{expanded?"비교 접기":"종목별 이유 보기"}</button>
+      </div>}
       {!!selected.length && <small>비용 후 기대수익률 · 현재 진입가와 공시는 별도 확인</small>}
     </section>}
     <details className="profit-compare" open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}>
@@ -121,7 +129,7 @@ export function CandidateOutlook({rows,additional,fee,onOpen,screen,review,exclu
                   {result.estimate.expected===undefined ? <>—<small>과거 {rate(result.mean!)}</small></> : rate(result.estimate.expected)}
                 </span>
               </> : <span className="profit-unavailable">{!item?"확인 중…":item==="failed"?"조회 실패":item==="missing"?"시세 확인 필요":"자료 부족"}</span>}
-              <span>{review ? pos ? <>{pos.shares.toLocaleString("ko-KR")}주<small>{pos.loss.toLocaleString("ko-KR")}원</small></> : "미배분"
+              <span>{review ? pos ? <>{pos.shares.toLocaleString("ko-KR")}주<small>{pos.loss.toLocaleString("ko-KR")}원</small></> : review.actions.get(row)
                 : result?.estimate && result.averageLoss!==null ? rate(result.averageLoss) : "—"}</span>
             </button>
             {review&&<div className="profit-reason">

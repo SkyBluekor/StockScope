@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {diagnose, screenPool, usableQuote, compareNow, reviewHint, strongGroups} from "../src/components/liveScreen.ts";
+import {closedVerdict,liveAction,diagnose, screenPool, usableQuote, compareNow, reviewHint, strongGroups} from "../src/components/liveScreen.ts";
 import {holdingPlanAction} from "../src/components/holdingPlanAction.ts";
 
 const candidate={code:"000001",market:"KOSPI",current_price:12000,risk:{warning:false},
@@ -96,4 +96,29 @@ test("stop observation, confirmed breach and recovery lead to different actions"
   assert.match(review("22300","21601").title,/1차 목표 확인.*분할 매도/);
   assert.match(review("22300","22184").title,/잔여분 매도/);
   assert.equal(holdingPlanAction({...plan,stop_price:"0"},"20100",false).title,"판단 보류");
+});
+
+test("reserve candidates can pass the same live guards without inventing a frozen rank",()=>{
+  const row={...candidate,code:"000002",data_date:"2026-12-28",strategy:"breakout",review_tier:"READY",
+    historical_evidence:{sample_sufficient:true,verified:true,status:"GOOD",expectancy_pct:1},
+    entry_risk_guide:{...candidate.entry_risk_guide,risk:{...candidate.entry_risk_guide.risk,
+      status:"READY",available:true,reference_only:false}}};
+  const expanded={...scan,requested_as_of:row.data_date,expanded_review:{candidates:[],reserve:{candidates:[row]}}};
+  assert.equal(screenPool({...expanded,partial_data:true})[1].candidate,undefined);
+  assert.equal(screenPool({...expanded,requested_as_of:"2026-12-29"})[1].candidate,undefined);
+  const pool=screenPool(expanded);
+  assert.equal(pool.length,2);
+  assert.equal(pool[1].candidate,row);
+  assert.equal(pool[1].sample,undefined);
+  const c=compareNow({source:pool[1],quote:{...quote,ticker:row.code}},null,.3);
+  const signal={code:row.code,price:c.price,received:quote.received_at,strategy:"breakout",risk:[]};
+  const review={rows:[signal],markets:{KOSPI:{regime:"RANGE"}}};
+  const reason=()=>diagnose(c,review,false,.3).hold;
+  assert.equal(reason(),"");
+  row.review_tier="WAIT";
+  assert.ok(reason());
+  row.review_tier="READY";
+  row.historical_evidence.status="WEAK";
+  assert.equal(reason(),"전략 근거 약함");
+  assert.equal(liveAction(c,closedVerdict(c).hold,true),"매수 제외");
 });

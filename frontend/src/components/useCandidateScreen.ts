@@ -25,15 +25,21 @@ export function useCandidateScreen(source:ScannerResponse|null, rows:ScannerCand
     async function worker(){
       while(!signal.aborted && queue.length){
         const row=queue.shift()!;
-        let item:Evidence;
-        const timeout=new AbortController();
-        const timer=setTimeout(()=>timeout.abort(),12000);
-        try {
-          const chart=await fetchStockChart(row.code,row.market,"3y",AbortSignal.any([signal,timeout.signal]));
-          const history=confirmedCloses(chart,row);
-          item=history?.length ? {chart,history} : "missing";
-        }catch{item="failed";}
-        finally{clearTimeout(timer);}
+        let item:Evidence="failed";
+        // One bounded retry for failed local reads. Do not fill missing observations
+        // with a quote or start provider downloads from a restored session.
+        for(let attempt=0;attempt<2 && !signal.aborted;attempt++){
+          const timeout=new AbortController();
+          const timer=setTimeout(()=>timeout.abort(),6000);
+          try {
+            const chart=await fetchStockChart(row.code,row.market,"3y",AbortSignal.any([signal,timeout.signal]));
+            const history=confirmedCloses(chart,row);
+            item=history?.length ? {chart,history} : "missing";
+            break;
+          }catch{
+            if (!attempt && !signal.aborted) await new Promise(resolve=>setTimeout(resolve,300));
+          }finally{clearTimeout(timer);}
+        }
         if(signal.aborted)return;
         setCache(old=>({source,items:new Map(old.source===source?old.items:[]).set(row,item)}));
       }

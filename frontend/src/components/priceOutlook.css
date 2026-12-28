@@ -177,3 +177,7 @@
 .profit-compare .profit-tools {display:flex;gap:5px;flex:none;}
 .profit-compare .profit-item details {white-space:normal;overflow-wrap:anywhere;max-width:100%;padding:8px;}
 .profit-compare .profit-item button[aria-expanded=true] {background:var(--accent-primary-soft);color:var(--accent-primary);}
+
+.review-next {display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.review-next button {padding:8px 10px;border-radius:8px;font-size:13px;color:var(--accent-primary);background:var(--accent-primary-soft)}
+.reserve-status {display:block;padding:6px 0;color:var(--text-secondary)}

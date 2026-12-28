@@ -20,12 +20,16 @@ export function screenPool(scan: ScannerResponse) {
   const base = [...scan.candidates,...scan.more_candidates];
   // Reserve space for discoveries even when the original shortlist is long.
   base.slice(0,8).forEach((stock,sample)=>include({stock,candidate:stock,sample}));
-  const extra = scan.expanded_review?.candidates ?? [];
+  const expansion=scan.expanded_review;
+  const extra = expansion?.candidates ?? [];
+  const reserve = !scan.partial_data && expansion && !expansion.failed && !expansion.reserve?.failed ?
+    expansion.reserve?.candidates.filter(row=>row.data_date===scan.requested_as_of && row.review_tier==="READY") ?? [] : [];
   extra.slice(0,5).forEach(stock=>include({stock,candidate:stock}));
-  scan.exploration_rows?.slice(0,5).forEach(stock=>include({stock}));
+  reserve.slice(0,5).forEach(stock=>include({stock,candidate:stock}));
   base.slice(8).forEach((stock,i)=>include({stock,candidate:stock,sample:i+8}));
   extra.slice(5).forEach(stock=>include({stock,candidate:stock}));
-  scan.exploration_rows?.slice(5).forEach(stock=>include({stock}));
+  reserve.slice(5).forEach(stock=>include({stock,candidate:stock}));
+  scan.exploration_rows?.forEach(stock=>include({stock}));
   return pool;
 }
 
@@ -134,9 +138,11 @@ export function diagnose(c:Check,review:Review|undefined,expired:boolean,fee:num
     !signal?"당일 시세·과거 일봉 연결 미확인":signal.risk[0] ||
     (!market || !["RANGE","TREND_UP","TREND_DOWN"].includes(market.regime)?"시장 방향 미확인":
       candidate?.action!=="ENTRY_CANDIDATE"?"기존 진입 근거 미확인":
-      candidate.priority?.tier!=="READY"?"기존 우선 검토 조건 미충족":
+      candidate.risk?.warning!==false || (candidate.priority?.tier ??
+        (c.source.sample==null ? candidate.review_tier : undefined))!=="READY"?"기존 우선 검토 조건 미충족":
       !risk?.available || risk.reference_only!==false || risk.status!=="READY" || ratio==null || !Number.isFinite(ratio)?"손절·목표 기준 확인 필요":
       ratio<1?"목표까지 남은 이익이 손실폭보다 작음":
+      ev?.verified && ev.status==="WEAK"?"전략 근거 약함":
       !ev?.sample_sufficient || !ev.verified || !["FAIR","GOOD"].includes(ev.status)?"과거 근거 부족":
       !Number.isFinite(ev.expectancy_pct) || ev.expectancy_pct==null || ev.expectancy_pct<=0?"과거 기대수익 미확인 또는 0 이하":"");
   return {signal,ratio,hold};
@@ -145,8 +151,21 @@ export function diagnose(c:Check,review:Review|undefined,expired:boolean,fee:num
 // The clock closing freezes a snapshot. Its price remains useful for the
 // budget, never for promoting a prior entry or treating a close as confirmed.
 export function closedVerdict(check:Check) {
-  return {signal:undefined,ratio:null,hold:check.group>1?String(check.label):"가격대 충족 · 다음 거래 때 재확인"};
+  const ev=check.source.candidate?.historical_evidence;
+  const hold=check.group===4?String(check.label):ev?.verified && ev.status==="WEAK"?"전략 근거 약함":
+    check.group>1?String(check.label):!ev?.verified || !ev.sample_sufficient?"과거 근거 부족":
+      "가격대 충족 · 다음 거래 때 재확인";
+  return {signal:undefined,ratio:null,hold};
 }
+export function liveAction(check:Check,hold:string,closed:boolean) {
+  if (!hold) return "추가 검토";
+  if (check.group===4 || hold==="전략 근거 약함" || hold==="목표까지 남은 이익이 손실폭보다 작음") return "매수 제외";
+  if (check.group===3) return "가격 대기";
+  if (check.group===2 || /미확인|근거 부족|재계산|확인 필요/.test(hold)) return "분석 미완료";
+  if (closed && check.group<=1) return "관심";
+  return "대기";
+}
+
 export function mostFrequent(reasons:string[]) {
   const counts=new Map<string,number>();
   for(const reason of reasons) if(reason) counts.set(reason,(counts.get(reason)??0)+1);

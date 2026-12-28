@@ -16,6 +16,7 @@ const cases=[
   ["356680",27200,48,3.04,49,7.79],
 ];
 const rows=cases.map(([code,current_price])=>({code,current_price,data_date:date,action:"ENTRY_CANDIDATE",
+  historical_evidence:{verified:true,sample_sufficient:true,status:"FAIR"},
   candidate_state:"READY",risk:{warning:false},entry_risk_guide:{action:{status:"ENTRY_CANDIDATE"},
     risk:{available:true,status:"READY",reference_only:false,
       invalidation_price:current_price-200,target1_price:current_price+300}}}));
@@ -61,4 +62,24 @@ test("manual exclusions and existing holdings, risk and weak-strategy guards sur
     const out=screenAllocation([r],new Map([[r,map.get(rows[5])]]),budget,new Set(),date,undefined,new Set(),new Set([r]));
     assert.equal(out.plan.cash,56700);
   }
+});
+
+test("budget labels distinguish a blocked trade, missing data and the price to wait for",()=>{
+  const map=observations();
+  map.set(rows[0],"failed");
+  map.get(rows[3])[10]=null;
+  const result=run(map);
+  assert.equal(result.actions.get(rows[0]),"분석 미완료");
+  assert.equal(result.actions.get(rows[1]),"매수 제외");
+  assert.equal(result.actions.get(rows[3]),"분석 미완료");
+  assert.equal(result.actions.get(rows[5]),"매수 검토");
+  const r=rows[4], finding=map.get(r);
+  const absent={...r,historical_evidence:null};
+  const wait={...r,entry_risk_guide:{...r.entry_risk_guide,price_rule:{kind:"RANGE",range_low:4000,range_high:4150}}};
+  const held=screenAllocation([absent,wait],new Map([[absent,finding],[wait,finding]]),budget,new Set(),
+    date,undefined,new Set(),new Set([absent]));
+  assert.equal(held.actions.get(absent),"분석 미완료");
+  assert.equal(held.actions.get(wait),"가격 대기");
+  assert.match(held.reasons.get(wait),/4,000원 ~ 4,150원/);
+  assert.equal(held.plan.positions.length,0);
 });

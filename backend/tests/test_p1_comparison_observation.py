@@ -39,7 +39,7 @@ def _sources(tmp_path):
     days=[]
     cursor=signal
     while len(days)<21:
-        if cursor.weekday()<5: days.append(cursor)
+        if cursor.weekday()<5 and cursor != date(2026,12,25): days.append(cursor)
         cursor+=timedelta(days=1)
     with sqlite3.connect(market) as c:
         c.executescript("""

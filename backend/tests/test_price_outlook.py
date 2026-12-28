@@ -107,3 +107,12 @@ def test_extended_outlook_uses_only_confirmed_local_days(tmp_path, monkeypatch):
     assert days[-4].isoformat() in chart["session_breaks"]
     assert data_sources.stock_chart("000001", "KOSPI", "1y")["count"] == 252
     assert database.read_bytes() == before
+
+
+def test_christmas_and_year_end_do_not_reset_lookback_but_missing_sessions_do():
+    days = ["2026-12-24", "2026-12-28", "2026-12-29", "2026-12-30", "2027-01-04"]
+    bars = [{"date": day} for day in days]
+    assert outlook.breaks(bars) == []
+    assert outlook.breaks(bars[:1] + bars[2:]) == ["2026-12-29"]
+    assert outlook.breaks(bars[:2] + bars[3:]) == ["2026-12-30"]
+    assert outlook.breaks([bars[0], {"date": "2026-12-25"}, bars[1]]) == ["2026-12-25", "2026-12-28"]

@@ -386,7 +386,7 @@ function CandidateCompareRow({
         <span className="scanner-compare-stock">
           <strong>{candidate.name}</strong>
           <small>{rank === null && "추가 후보 · "}{candidate.market}</small>
-          {cap && candidate.current_price ? <small className="seed-quantity">{won(candidate.current_price)} · {position ? "배분 "+formatNumber(position.shares)+"주" : allocationReason ? "미배분 · "+allocationReason : "최대 "+purchase(cap, candidate.current_price, fee)?.shares.toLocaleString("ko-KR")+"주"}</small> : null}
+          {cap && candidate.current_price ? <small className="seed-quantity">{won(candidate.current_price)} · {position ? "배분 "+formatNumber(position.shares)+"주" : allocationReason ? allocationReason : "최대 "+purchase(cap, candidate.current_price, fee)?.shares.toLocaleString("ko-KR")+"주"}</small> : null}
           {rank !== null && candidate.priority?.tie_size && candidate.priority.tie_size > 1 && candidate.priority.strict_rank === false
             && <small className="scanner-s29-tie-label">표시 {rank}번 · 동률</small>}
         </span>
@@ -560,7 +560,8 @@ function CandidateDetail({
             {position ? <div className="seed-plan">
               <strong>가상 배분 {formatNumber(position.shares)}주 · {won(position.cost)}</strong>
               <span>손절 시 {won(position.loss)} · 왕복 비용 반영</span>
-            </div> : allocationReason ? <div className="seed-plan">미배분 · {allocationReason}</div> : plan && <div className="seed-plan">
+            </div> : allocationReason && candidate.action==="ENTRY_CANDIDATE" ? <div className="seed-plan">{allocationReason}</div> : plan && <div className="seed-plan">
+              {allocationReason && <span>{allocationReason} · 예산 기준</span>}
               <strong>최대 {formatNumber(plan.shares)}주 · {won(plan.cost)}</strong>
               <span>종목당 잔액 {won(plan.remaining)} · 왕복 비용 반영</span>
             </div>}
@@ -1755,22 +1756,22 @@ export default function ScannerPanel({
     && Object.values(result.data_dates ?? {}).every(d=>d===analysisDataDate) ? analysisDataDate : null;
   const limitWon = riskPct && cap ? Math.floor(Number(budget.amount)*riskPct/100) : undefined;
   const expansion = result?.expanded_review;
-  const additional = useMemo(() => {
-    if (!cap || !allocationDate || !expansion || expansion.failed) return [];
+  const reserve = expansion && !expansion.failed ? expansion.reserve : undefined;
+  const {extra,backups} = useMemo(() => {
+    if (!cap || !allocationDate || !expansion || expansion.failed) return {extra:[],backups:[]};
     const seen = new Set(allCandidates.map(row => row.code));
-    return expansion.candidates.filter(row => {
+    function eligible(row:ScannerCandidate) {
       const evidence = row.historical_evidence;
-      if (seen.has(row.code) || row.data_date !== allocationDate || !isEntryCandidate(row)
+      if (!cap || seen.has(row.code) || row.data_date !== allocationDate || !isEntryCandidate(row)
           || !evidence?.verified || !evidence.sample_sufficient || !["GOOD","FAIR"].includes(evidence.status)
           || !purchase(cap,row.current_price,budget.fee)) return false;
       seen.add(row.code);
       return true;
-    });
-  }, [expansion,allCandidates,cap,allocationDate,budget.fee]);
-  // Base and extended candidates share selection, but only base rows have frozen sample indexes.
-  const additionalSet = useMemo(()=>new Set(additional),[additional]);
-  const comparisonPool = useMemo(()=>[...affordable,...additional],[affordable,additional]);
-  const entries = useMemo(()=>new Set(comparisonPool.filter(isEntryCandidate)),[comparisonPool]);
+    }
+    return {extra:expansion.candidates.filter(eligible),
+      backups:reserve?.candidates.filter(row=>row.review_tier==="READY" && eligible(row)) ?? []};
+  }, [expansion,reserve,allCandidates,cap,allocationDate,budget.fee]);
+  const initialPool=useMemo(()=>[...affordable,...extra],[affordable,extra]);
   const [omitted,setOmitted]=useState<{result:ScannerResponse|null;codes:Set<string>}>({result:null,codes:new Set()});
   const excluded=useMemo(()=>omitted.result===result?omitted.codes:new Set<string>(),[omitted,result]);
   function toggleExcluded(code:string) {
@@ -1778,28 +1779,60 @@ export default function ScannerPanel({
     if(codes.has(code))codes.delete(code);else codes.add(code);
     setOmitted({result,codes});
   }
-  const screen=useCandidateScreen(result,comparisonPool,budget.fee,!!(!live && allocationDate && cap && workspaceTab==="analysis"));
-  const review=useMemo(()=>allocationDate && cap ? screenAllocation(comparisonPool,screen.findings,budget,
-    new Set(managedStocks.filter(s=>s.is_held).map(s=>s.ticker)),allocationDate,limitWon,excluded,entries) : null,
-    [allocationDate,comparisonPool,screen.findings,budget,managedStocks,cap,limitWon,excluded,entries]);
+  const auto=!!(!live && allocationDate && cap && workspaceTab==="analysis" && !busy);
+  const heldCodes=useMemo(()=>new Set(managedStocks.filter(s=>s.is_held).map(s=>s.ticker)),[managedStocks]);
+  const first=useCandidateScreen(result,initialPool,budget.fee,auto);
+  const initialReview=useMemo(()=>allocationDate && cap ? screenAllocation(initialPool,first.findings,
+    budget,heldCodes,allocationDate,limitWon,excluded,new Set(initialPool.filter(isEntryCandidate))) : null,
+    [allocationDate,cap,initialPool,first.findings,budget,heldCodes,limitWon,excluded]);
+  const emptyPlan=!!initialReview?.plan && !initialReview.pending && !initialReview.plan.positions.length;
+  const expanded=auto && emptyPlan && backups.length>0;
+  const second=useCandidateScreen(result,backups,budget.fee,expanded);
+  const additional=useMemo(()=>expanded?[...extra,...backups]:extra,[expanded,extra,backups]);
+  const additionalSet=useMemo(()=>new Set(additional),[additional]);
+  const comparisonPool=useMemo(()=>expanded?[...initialPool,...backups]:initialPool,[expanded,initialPool,backups]);
+  const entries=useMemo(()=>new Set(comparisonPool.filter(isEntryCandidate)),[comparisonPool]);
+  const findings=useMemo(()=>expanded?new Map([...first.findings,...second.findings]):first.findings,
+    [expanded,first.findings,second.findings]);
+  const screen={...first,findings,reload:()=>{first.reload();second.reload();}};
+  const review=useMemo(()=>expanded && allocationDate ? screenAllocation(comparisonPool,findings,budget,
+    heldCodes,allocationDate,limitWon,excluded,entries) : initialReview,
+    [expanded,allocationDate,comparisonPool,findings,budget,heldCodes,limitWon,excluded,entries,initialReview]);
   const allocation=review?.plan??null;
   const positionFor=(row:ScannerCandidate)=>allocation?.positions.find(p=>p.row===row);
-  const allocationReason=(row:ScannerCandidate)=>limitWon!==undefined || row.action==="ENTRY_CANDIDATE"
-    ? review?.reasons.get(row) : undefined;
-  const [category,setCategory] = useState<"all"|"entry"|"other">("all");
+  function allocationReason(row:ScannerCandidate) {
+    const reason=review?.reasons.get(row), action=review?.actions.get(row);
+    if (!reason || !action) return undefined;
+    return reason.startsWith(action) || reason==="비교 중" ? reason : action+" · "+reason;
+  }
+  const [category,setCategory] = useState("전체");
+  const filters=useMemo(()=>{
+    const buckets=new Map<string,ScannerCandidate[]>([["전체",comparisonPool]]);
+    if (review) {
+      for (const label of ["매수 검토","가격 대기","관심","분석 미완료","매수 제외","이미 보유","직접 제외"]) {
+        const group=comparisonPool.filter(row=>review.actions.get(row)===label);
+        if (group.length || label==="매수 검토") buckets.set(label,group);
+      }
+    } else {
+      buckets.set("당시 조건 충족",[...entries]);
+      buckets.set("대기·주의",comparisonPool.filter(r=>!entries.has(r)));
+    }
+    return buckets;
+  },[comparisonPool,review,entries]);
+  const activeCategory=filters.has(category)?category:"전체";
   const [keyword,setKeyword] = useState("");
   function clearFilters() {
-    setCategory("all");
+    setCategory("전체");
     setKeyword("");
   }
   useEffect(clearFilters,[result]);
-  const narrowed = keyword.trim() !== "" || category !== "all";
+  const narrowed = keyword.trim() !== "" || activeCategory !== "전체";
   const comparisonRows = useMemo(()=>{
     const query = keyword.replace(/\s/g,"").toLowerCase();
-    if (!query && category === "all") return comparisonPool;
-    return comparisonPool.filter(row=>(category==="all" || entries.has(row)===(category==="entry"))
-      && (!query || row.code.includes(query) || row.name.replace(/\s/g,"").toLowerCase().includes(query)));
-  },[comparisonPool,category,entries,keyword]);
+    const group=filters.get(activeCategory)!;
+    if (!query) return group;
+    return group.filter(row=>row.code.includes(query) || row.name.replace(/\s/g,"").toLowerCase().includes(query));
+  },[filters,activeCategory,keyword]);
   const visible = useMemo(()=>!narrowed ? affordable : comparisonRows.filter(row=>!additionalSet.has(row)),
     [narrowed,affordable,comparisonRows,additionalSet]);
   const visibleAdditional = comparisonRows.filter(row=>additionalSet.has(row))
@@ -2413,12 +2446,12 @@ export default function ScannerPanel({
           )}
 
           {cap !== null && !invalid && <div className="budget-results">
-            {!result.partial_data && (!expansion || expansion.failed) &&
+            {!result.partial_data && (!expansion || expansion.failed || (emptyPlan && !reserve)) &&
               <button type="button" className="expand-scan" disabled={busy || invalid} onClick={()=>void runScanner(false)}>
-                <TabIcon name="scanner"/> {expansion?.failed ? "추가 검증 실패 · 다시 시도" : "후보 더 찾기"}
+                <TabIcon name="scanner"/> {expansion?.failed ? "추가 검증 실패 · 다시 시도" : expansion?"범위 넓혀 다시 찾기":"후보 더 찾기"}
               </button>}
             {expansion && !expansion.failed && allocationDate && <details className="seed-note expanded-summary">
-              <summary>추가 검토 {expansion.checked}개 · 예산 내 비교 후보 {additional.length}개</summary>
+              <summary>추가 검토 {expansion.checked}개 · 예산 내 비교 후보 {extra.length}개</summary>
               <p>기본 목록 밖에서 진입 조건을 충족한 {expansion.ready}개를 3년간 검증했어요.
                 근거 약함 {expansion.weak}개 · 자료 부족 {expansion.insufficient}개 · 양호·보통 {expansion.candidates.length}개</p>
               <p>거래대금순으로 {expansion.additional_scanned}개를 더 탐색했어요. 추가 후보는 아래 목록 맨 위에서 확인할 수 있어요.</p>
@@ -2432,12 +2465,16 @@ export default function ScannerPanel({
             <ExtraStocks key={String(completedAt) + "/" + cap} rows={extras} cap={cap} fee={budget.fee}
               onAnalyze={row => { persistBeforeNavigation(); onAnalyzeStock(stockItem(row), null); }} />
           </div>}
+          {emptyPlan && !busy && workspaceTab==="analysis" && reserve && <small className="reserve-status" role="status">
+            {reserve.failed?"추가 탐색 실패 · 후보 다시 찾기":reserve.scanned>0?
+              "범위 확대 · "+reserve.scanned+"개 더 탐색 · "+(expanded?"예산 내 "+backups.length+"개 "+(review?.pending?"검증 중":"검증 완료"):"추가 적격 후보 없음"):
+              "추가로 분석할 종목 없음"}
+          </small>}
           {comparisonPool.length > 0 && <div className="candidate-filters">
             <div role="group" aria-label="분석 당시 후보 구분">
-              {([["all","전체",comparisonPool.length],["entry","진입 후보",entries.size],
-                ["other","대기·주의",comparisonPool.length-entries.size]] as const).map(([key,label,count])=>
-                <button type="button" key={key} aria-pressed={category===key} onClick={()=>setCategory(key)}>
-                  {label} <b>{count}</b>
+              {[...filters].map(([label,group])=>
+                <button type="button" key={label} aria-pressed={activeCategory===label} onClick={()=>setCategory(label)}>
+                  {label} <b>{group.length}</b>
                 </button>)}
             </div>
             <label><TabIcon name="scanner"/><input type="search" aria-label="후보 내 검색" placeholder="종목명 · 코드"
@@ -2455,7 +2492,7 @@ export default function ScannerPanel({
             </section>
           ) : cap !== null && !comparisonPool.length && allCandidates.length > 0 ? (
             <section className="scanner-no-candidate" role="status">
-              <strong>{invalid ? "시드머니를 확인하세요." : "종목당 한도로 한 주를 살 수 있는 기본 후보가 없어요."}</strong>
+              <strong>{invalid ? "시드머니를 확인하세요." : "종목당 한도로 한 주를 살 수 있는 적격 후보가 없어요."}</strong>
               {!invalid && <p>시드머니를 늘리거나 분산 종목 수를 줄여 보세요. 종가가 없는 후보는 제외했어요.</p>}
             </section>
           ) : !comparisonPool.length && result.candidates.length === 0 ? (

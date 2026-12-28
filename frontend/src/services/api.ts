@@ -3023,6 +3023,7 @@ export type ScannerCandidate = {
   verification_level?: "CURRENT_ONLY" | "CURRENT_AND_HISTORY" | "CURRENT_AND_3Y_EVIDENCE" | string;
   historical_evidence?: ScannerHistoricalEvidence | null;
   priority?: ScannerCandidatePriority | null;
+  review_tier?: string;
   entry_risk_guide?: ConcreteEntryRiskGuide | null;
   ai_review_presentation?: ScannerAiReviewPresentation | null;
   user_action: {
@@ -3112,6 +3113,7 @@ export type ScannerResponse = {
   exploration_rows?: ExplorationRow[];
   expanded_review?: {failed:true; candidates:[]} | {
     failed?:false;
+    reserve?: {failed?:false; scanned:number; checked:number; candidates:ScannerCandidate[]} | {failed:true;candidates:[]};
     additional_scanned:number;
     checked:number;
     ready:number;
