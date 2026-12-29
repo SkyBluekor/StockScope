@@ -48,13 +48,13 @@ export function advance(s:Sample, prior?:Touch):Touch|undefined {
 
 // Restore a brief crossing between quote polls only for this open plan.
 // The event never replaces the current price. An intervening stop cancels it.
-type Hit = {stock_id:string;market:string;ticker:string;position_id?:string;revision?:string;
+type Hit = {transport?:string;stock_id:string;market:string;ticker:string;position_id?:string;revision?:string;
   phase?:string;observed?:string;zone:string;price?:string;environment?:string;mode:string};
 export function observedTouch(s:Sample, events:Hit[]=[], prior?:Touch, cleared=0) {
   let touch=prior;
   for(let i=events.length-1;i>=0;i--){
     const e=events[i];
-    if(e.mode!=="held" || e.environment!=="real" || e.stock_id!==s.stock || e.market!==s.market ||
+    if(e.transport==="REST" || e.mode!=="held" || e.environment!=="real" || e.stock_id!==s.stock || e.market!==s.market ||
         e.ticker!==s.code || e.position_id!==s.position || e.revision!==s.revision || e.phase!==s.phase) continue;
     const at=Date.parse(e.observed??""), price=Number(e.price);
     if(!Number.isFinite(at) || at<=cleared || at>s.stamp || at<=(touch?.at??0) ||

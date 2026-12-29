@@ -304,6 +304,7 @@ class AlertStore:
                 phase=phase,
                 price=str(snapshot.current_price),
                 trade_at=snapshot.provider_timestamp,
+                transport=snapshot.transport,
                 observed=observed,
                 environment=snapshot.environment,
             )
@@ -311,6 +312,32 @@ class AlertStore:
                 "INSERT INTO events(body) VALUES (?)",
                 (json.dumps(body, ensure_ascii=False),),
             )
+            return True
+
+    def advisory(self, rule, snapshot, phase, data, advice):
+        """Keep derived follow-ups out of the crossing state machine."""
+        with self.connection() as db:
+            config = db.execute("SELECT * FROM settings WHERE id=?", (rule.setting,)).fetchone()
+            if not config:
+                return False
+            with self.catalog.connection() as conn:
+                if rule not in _rules(conn, config, self.catalog.db_path):
+                    return False
+            latest = db.execute("""SELECT body FROM events WHERE json_extract(body,'$.position_id')=?
+                AND json_extract(body,'$.revision')=? ORDER BY seq DESC LIMIT 1""",
+                (rule.position_id,rule.revision)).fetchone()
+            when = snapshot.received_at.astimezone(UTC).isoformat()
+            if latest:
+                old = json.loads(latest[0])
+                if old["observed"]>when or (old["observed"][:10]==when[:10] and old.get("advice")==advice):
+                    return False
+                if old["zone"]=="STOP" and snapshot.current_price<=Decimal(rule.stop):
+                    return False
+            body = dict(**asdict(rule), zone="ADVICE", advice=advice, phase=phase,
+                        price=str(snapshot.current_price), trade_at=snapshot.provider_timestamp,
+                        observed=when, environment=snapshot.environment, transport=snapshot.transport,
+                        bar_end=data["end"])
+            db.execute("INSERT INTO events(body) VALUES (?)", (json.dumps(body,ensure_ascii=False),))
             return True
 
     def inbox(self):

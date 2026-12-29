@@ -408,6 +408,12 @@ if __name__ == "__main__":
                     messagebox.showerror("StockScope", "이전 폴더와 저장 공간을 확인하세요. 원본은 유지됩니다.")
                     raise SystemExit(1)
             bootstrap_runtime()
+        import shutil
+        target = ROOT / "backend/runtime/baseline"
+        target.mkdir(parents=True, exist_ok=True)
+        for manifest in (ROOT / "baseline").glob("scanner-production-baseline_*.json"):
+            if not (target / manifest.name).exists():
+                shutil.copyfile(manifest, target / manifest.name)
     ui = Launcher(root, "--smoke" in sys.argv, "--tray" in sys.argv)
     if ui.smoke:
         from tempfile import TemporaryDirectory

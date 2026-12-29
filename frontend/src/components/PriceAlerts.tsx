@@ -26,15 +26,15 @@ type Rule = Stock & {
   low?: number;
   high?: number;
   analysis_day?: string;
-  decision?: string;
+  decision?: string; advice?:string;
   environment?: string;
   status: string;
   zone?: string;
   price?: string;
-  trade_at?: string; transport?:string;
+  trade_at?: string|null; observed?:string; transport?:string;
 };
 export type WatchBand = Pick<Rule,"stock_id"|"low"|"high">;
-export type Entry = Rule & { phase?: string; revision?: string; observed?: string; seq: number; seen: boolean; zone: string; trade_at: string };
+export type Entry = Rule & { phase?: string; revision?: string; observed?: string; seq: number; seen: boolean; zone: string; trade_at: string|null };
 export type AlertFeed = Data;
 type Data = {
   phase?:string;
@@ -56,6 +56,7 @@ type Props = {
 
 const api = "/api/watch/price-alerts";
 const labels: Record<string, string> = {
+  ADVICE: "보유 재평가",
   STOP: "손절가 도달",
   TARGET1: "1차 목표 도달",
   TARGET2: "2차 목표 도달",
@@ -71,6 +72,7 @@ const labels: Record<string, string> = {
 };
 const status: Record<string, string> = {
   LIVE: "감시 중",
+  SNAPSHOT: "REST 조회 · 체결 시각 미확인",
   NO_PLAN: "관리 계획 필요",
   DISABLED: "KIS 실시간 꺼짐",
   NO_KEY: "KIS 설정 필요",
@@ -84,6 +86,7 @@ const status: Record<string, string> = {
 };
 function guidance(r: Rule) {
   switch (r.zone) {
+    case "ADVICE": return r.advice??"관리 계획 확인";
     case "STOP":
       return "손절 기준과 보유 수량 확인";
     case "LOST_TARGET1":
@@ -131,6 +134,8 @@ function summary(r: Rule) {
         .join(" · ")
     : `${money(r.low)} ~ ${money(r.high)}${r.analysis_day ? " · 분석 " + r.analysis_day : ""}`;
 }
+const eventTime = (r: Rule) => r.trade_at ?? r.observed ?? "";
+const eventLabel = (r:Rule) => eventTime(r) ? (r.trade_at?"":"조회 ")+stamp(eventTime(r)) : "시각 미확인";
 const headline = (r: Entry) =>
   (r.environment === "virtual" ? "[모의] " : "") + r.name + " · " + labels[r.zone];
 function pref(k: string, value?: boolean) {
@@ -268,13 +273,13 @@ function Monitor({ rule: r }: { rule: Rule }) {
         </b>
         <span className={r.status === "LIVE" ? "pa-live" : "pa-warn"}>
           {r.environment === "virtual" ? "모의 · " : ""}
-          {status[r.status]}{r.transport==="REST" && r.status==="LIVE"?" · REST 보완":""}
+          {status[r.status]}
         </span>
       </div>
       <small>{summary(r)}</small>
       {r.price && r.zone && (
         <span>
-          {money(r.price)} · {labels[r.zone]} {r.trade_at && <small>{stamp(r.trade_at)}</small>}
+          {money(r.price)} · {labels[r.zone]} <small>{eventLabel(r)}</small>
         </span>
       )}
       {guidance(r) && <small>{guidance(r)}</small>}
@@ -338,7 +343,7 @@ export function PriceAlerts({ target, onClose, onSelect, onBands, onEvents, onFe
     newest.current = next.events[0]?.seq ?? 0;
     if (last === undefined) return;
     const fresh = next.events.filter(
-      (e) => !e.seen && e.seq > last && Math.abs(Date.now() - Date.parse(e.trade_at)) < 60000,
+      (e) => !e.seen && e.seq > last && Math.abs(Date.now() - Date.parse(eventTime(e))) < 60000,
     );
     if (!fresh.length) return;
     setToast(fresh.find((e) => e.zone === "STOP") ?? fresh[0]);
@@ -347,7 +352,7 @@ export function PriceAlerts({ target, onClose, onSelect, onBands, onEvents, onFe
     for (const e of fresh) {
       try {
         const notice = new Notification(headline(e), {
-          body: money(e.price) + " · " + guidance(e) + " · " + stamp(e.trade_at),
+          body: money(e.price) + " · " + guidance(e) + " · " + eventLabel(e),
           tag: "stockscope-" + e.seq,
         });
         notice.onclick = () => {
@@ -464,7 +469,7 @@ export function PriceAlerts({ target, onClose, onSelect, onBands, onEvents, onFe
       <button onClick={() => openEntry.current(toast)}>
         <strong>{headline(toast)}</strong>
         <span>
-          {money(toast.price)} · {stamp(toast.trade_at)}
+          {money(toast.price)} · {eventLabel(toast)}
         </span>
         <small>{guidance(toast)} › 종목 보기</small>
       </button>
@@ -583,7 +588,7 @@ export function PriceAlerts({ target, onClose, onSelect, onBands, onEvents, onFe
                   <article className="pa-event" key={e.seq} data-zone={e.zone} data-seen={e.seen}>
                     <strong>{headline(e)}</strong>
                     <span>
-                      {money(e.price)} · {stamp(e.trade_at)}
+                      {money(e.price)} · {eventLabel(e)}
                     </span>
                     <small>
                       {e.account} {summary(e)}

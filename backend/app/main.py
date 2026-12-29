@@ -159,6 +159,8 @@ async def lifespan(_app: FastAPI):
     await watch_coordinator.start()
     from app.quotes import quote_service
     alerts = PersonalAlerts(holdings_db, fallback=quote_service.get_quote)
+    from app.watch.holding_context import context
+    alerts.context_reader = context
     alerts.desktop_notice = getattr(_app.state, "desktop_notice", None)
     _app.state.price_alerts = alerts
     await alerts.start()

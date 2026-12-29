@@ -39,6 +39,8 @@ class PersonalAlerts:
         )
         self.rules = []
         self.zones = {}
+        self.context_reader = None
+        self.contacts = {}
         self.desktop_notice = None
         self.fallback = fallback
         self.keys = {}
@@ -74,8 +76,48 @@ class PersonalAlerts:
             asyncio.create_task(self._consume()),
         ]
 
+        if self.context_reader:
+            self.tasks.append(asyncio.create_task(self._evaluate_holdings()))
         if self.fallback:
             self.tasks.append(asyncio.create_task(self._recover()))
+
+    async def _evaluate_holdings(self):
+        """Once per closed five-minute window and position. Tick delivery never waits."""
+        from .holding_context import reassess
+        seen = {}
+        while True:
+            await asyncio.sleep(2)
+            active = {rule.identity for rule in self.rules}
+            seen = {k:v for k,v in seen.items() if k in active}
+            self.contacts = {k:v for k,v in self.contacts.items() if k in active}
+            for key, rules in list(self.keys.items()):
+                tick = self.ticks.get(key)
+                if key.environment != "real" or self.quality(key,tick) != "LIVE":
+                    continue
+                phase = self.manager.session_phase
+                for rule in rules:
+                    if rule.mode != "held" or rule not in self.keys.get(key, []):
+                        continue
+                    bucket = (phase, int(tick.received_at.timestamp()) // 300)
+                    if seen.get(rule.identity) == bucket:
+                        continue
+                    seen[rule.identity] = bucket
+                    try:
+                        data = await asyncio.to_thread(self.context_reader, rule)
+                        latest = self.ticks.get(key)
+                        if (self.quality(key,latest)!="LIVE" or phase!=self.manager.session_phase
+                                or rule not in self.keys.get(key, [])):
+                            continue
+                        touch = self.contacts.get(rule.identity)
+                        if touch and (latest.received_at-touch[1]).total_seconds() > 12*3600:
+                            touch = None
+                        advice = reassess(rule, latest, phase, data, touch)
+                        if advice and await asyncio.to_thread(self.store.advisory,rule,latest,phase,data,advice):
+                            self.notify()
+                            if self.desktop_notice:
+                                self.desktop_notice()
+                    except Exception:
+                        log.warning("Holding follow-up unavailable")
 
     async def _recover(self):
         # A single rotating worker for opted-in subscriptions. Keep REST out of the WS queue.
@@ -183,7 +225,8 @@ class PersonalAlerts:
         ):
             return "INVALID"
         try:
-            trade = datetime.fromisoformat(tick.provider_timestamp)
+            # KIS REST has receipt time only. Never label it a streamed trade.
+            trade = tick.received_at if rest and tick.provider_timestamp is None else datetime.fromisoformat(tick.provider_timestamp)
             now = self.clock()
             ttl = self.settings().kis_quote_freshness_seconds
             if not all(
@@ -192,22 +235,32 @@ class PersonalAlerts:
                 return "STALE"
         except (ValueError, TypeError):
             return "INVALID"
-        return "LIVE"
+        return "SNAPSHOT" if rest else "LIVE"
 
     async def ingest(self, key, tick):
-        if key not in self.keys or self.quality(key, tick) != "LIVE":
+        if key not in self.keys or self.quality(key, tick) not in {"LIVE","SNAPSHOT"}:
             return
         phase = self.manager.session_phase
         prior = self.ticks.get(key)
         if prior and (
             tick.received_at <= prior.received_at
-            or tick.provider_timestamp < prior.provider_timestamp
+            or (tick.provider_timestamp and prior.provider_timestamp and tick.provider_timestamp < prior.provider_timestamp)
         ):
             return
         self.ticks[key] = tick
         update = prior is None
         for rule in self.keys[key]:
             zone = rule.zone(tick.current_price)
+            # Recovery can confirm a REST indication without repeating its notification.
+            if rule.mode == "held" and tick.transport == "WEBSOCKET":
+                previous = self.contacts.get(rule.identity)
+                if zone == "STOP":
+                    self.contacts.pop(rule.identity, None)
+                elif zone in {"TARGET1", "TARGET2"} and (
+                    not previous or (zone == "TARGET2" and previous[0] != zone)
+                    or (tick.received_at - previous[1]).total_seconds() > 43200
+                ):
+                    self.contacts[rule.identity] = (zone, tick.received_at)
             if zone == self.zones.get(rule.identity):
                 continue
             applied = await asyncio.to_thread(self.store.transition, rule, tick, zone, phase)
@@ -256,7 +309,7 @@ class PersonalAlerts:
                 if key
                 else self.failures.get(rule.identity, "WAITING")
             )
-            live = quality == "LIVE" and not self.error
+            live = quality in {"LIVE", "SNAPSHOT"} and not self.error
             rows.append(
                 dict(
                     **asdict(rule),
@@ -266,6 +319,7 @@ class PersonalAlerts:
                     zone=rule.zone(tick.current_price) if live else None,
                     trade_at=tick.provider_timestamp if tick else None,
                     transport=tick.transport if tick else None,
+                    observed=tick.received_at.isoformat() if tick else None,
                 )
             )
         items, unread = await asyncio.to_thread(self.store.inbox)

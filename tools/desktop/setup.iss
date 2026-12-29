@@ -16,6 +16,7 @@ RestartApplications=no
 SetupIconFile=..\..\.venv\stockscope.ico
 
 [Files]
+Source: "..\..\backend\runtime\baseline\scanner-production-baseline_*.json"; DestDir: "{app}\baseline"; Flags: ignoreversion
 Source: "..\..\.venv\package\*"; DestDir: "{app}"; Excludes: "StockScope.exe"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\..\.venv\package\StockScope.exe"; DestDir: "{app}"; Flags: ignoreversion; AfterInstall: CheckInstall
 

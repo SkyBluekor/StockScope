@@ -256,17 +256,44 @@ async def test_inactive_sources_and_missing_plan_are_not_live(api_env, runtime):
 
 
 @pytest.mark.asyncio
-async def test_rest_recovery_requires_trade_time_and_deduplicates(api_env, runtime):
+async def test_rest_recovery_labels_receipts_and_deduplicates(api_env, runtime):
     await runtime.configure(**setup_rule(api_env))
     runtime.manager.is_subscription_ready = lambda key: False
     runtime.fallback = lambda: None
     notices = []
     runtime.desktop_notice = lambda: notices.append(True)
-    tick = replace(_snapshot(5, "89"), transport="REST")
-    await runtime.ingest(KEY, replace(tick, provider_timestamp=None))
+    tick = replace(_snapshot(5, "89"), transport="REST", provider_timestamp=None)
+    await runtime.ingest(KEY, replace(tick, received_at=BASE_TIME-timedelta(seconds=100)))
     assert runtime.store.inbox()[1] == 0
     await runtime.ingest(KEY, tick)
+    row = (await runtime.snapshot())["rules"][0]
+    assert row["status"] == "SNAPSHOT" and row["observed"] and row["trade_at"] is None
     runtime.manager.is_subscription_ready = lambda key: True
     await runtime.ingest(KEY, _snapshot(6, "88"))
     assert runtime.store.inbox()[1] == 1
     assert notices == [True]
+    await runtime.ingest(KEY, replace(_snapshot(7, "125"), transport="REST", provider_timestamp=None))
+    assert not runtime.contacts
+    await runtime.ingest(KEY, _snapshot(8, "126"))
+    await runtime.ingest(KEY, _snapshot(9, "127"))
+    assert runtime.contacts[runtime.rules[0].identity] == ("TARGET1", _snapshot(8, "126").received_at)
+    assert notices == [True, True]
+
+
+@pytest.mark.asyncio
+async def test_background_after_touch_requires_closed_bar_and_deduplicates(api_env,runtime):
+    from app.watch.holding_context import reassess
+    await runtime.configure(**setup_rule(api_env))
+    rule = runtime.rules[0]
+    sample = _snapshot(10, "119")
+    end = sample.received_at - timedelta(seconds=5)
+    flow = dict(status="READY", stock_id=rule.stock_id,market=rule.market,ticker=rule.ticker,phase="REGULAR",
+                end=end.isoformat(),bars=[dict(status="CLOSED",change=-1,volume=100,close=119),
+                                          dict(status="PENDING"),dict(status="PENDING")])
+    one = replace(rule, quantity="1",average="100")
+    assert reassess(one,sample,"REGULAR",flow,("TARGET1",end)) is None
+    verdict = reassess(one,sample,"REGULAR",flow,("TARGET1",end-timedelta(seconds=1)))
+    assert verdict == "목표가 재이탈 · 1주 매도 검토"
+    assert runtime.store.advisory(rule,sample,"REGULAR",flow,verdict)
+    assert not runtime.store.advisory(rule,sample,"REGULAR",flow,verdict)
+    assert runtime.store.inbox()[0][0]["zone"] == "ADVICE"

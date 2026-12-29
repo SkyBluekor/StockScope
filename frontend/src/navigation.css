@@ -252,3 +252,17 @@
 .app-shell .holdings-summary[data-compact=true] > div {grid-column:auto;border-bottom:0;padding:10px 6px;text-align:center;}
 .app-shell .holdings-summary[data-compact=true] > div:not(:last-child) {border-right:1px solid var(--border-subtle);}
 .app-shell .holdings-summary[data-compact=true] strong {font-size:clamp(14px,4vw,18px);}
+
+/* Leave room for the settings control without squeezing keyboard navigation. */
+@media (min-width:1200px) and (max-width:1500px) {
+  .app-shell .topbar .data-status-trigger {width:40px;min-width:40px;padding:0;position:relative;justify-content:center}
+  .app-shell .topbar .data-status-trigger b {display:none}
+  .app-shell .topbar .data-status-trigger .tab-icon {display:block}
+  .app-shell .topbar .data-status-trigger .status-dot {position:absolute;top:5px;right:5px}
+}
+@media (max-width:430px) {
+  .app-shell .topbar .brand-logo {display:none}
+  .app-shell .topbar .brand {font-size:16px}
+  .app-shell .topbar .jev-mode-toggle {padding-inline:6px;min-width:36px}
+  .app-shell .topbar .jev-mode-toggle :is(.jev-mode-state,.jev-mode-switch) {display:none}
+}
