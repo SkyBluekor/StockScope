@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -440,3 +441,20 @@ def test_live_performance_api_is_registered_and_returns_local_snapshot(monkeypat
     assert body["quote"]["price"] == "84200"
     assert body["performance"]["valuation"]["source"] == "KIS_REST_SNAPSHOT"
 
+
+
+def test_stream_valuation_preserves_source_and_rejects_disconnected_last_tick() -> None:
+    tick = replace(_observation(), source="KIS_WEBSOCKET")
+    service = HoldingsLivePerformanceService(
+        catalog=FakeCatalog(),  # type: ignore[arg-type]
+        quote_observer=lambda **_kwargs: tick,
+    )
+    result = service.calculate("stock-1")
+    assert result.state == "FRESH" and result.performance is not None
+    assert result.performance.valuation.source == "KIS_WEBSOCKET"
+    assert result.performance.valuation.market_date is None
+    tick = replace(tick, freshness_seconds=None, reason="WEBSOCKET_DISCONNECTED_LAST_TICK")
+    result = service.calculate("stock-1")
+    assert not result.available and result.state == "UNAVAILABLE"
+    assert result.reason_code == tick.reason
+    assert result.quote is None and result.performance is None

@@ -684,11 +684,13 @@ def test_ux_redesign1j4_prioritizes_held_management_and_separates_opening_balanc
     # STALE decisions remain review-only until the user explicitly rebuilds them.
     # NEXT-2 supplies saved decision state from the parent workspace facade instead
     # of letting the child issue its own GET.
-    assert 'decision?.stale ? "최신 판단 다시 만들기"' in decision_panel
+    assert "지금 다시 판단" in decision_panel
+    assert "onClick={()=>void evaluate(position)}" in decision_panel
+    assert 'decision.stale || decision.effective_status === "STALE"' in plan_review
     assert "!decision.stale && decision.status !== \"INSUFFICIENT_DATA\"" in decision_panel
     assert "&& !decision.stale" in decision_panel
     assert "data: HoldingDecisionSupportResponse | null" in decision_panel
-    assert "onContextChanged?: () => Promise<void> | void" in decision_panel
+    assert "onContextChanged?: () => Promise<HoldingWorkspaceContext | void> | void" in decision_panel
     assert "getHoldingDecisionSupport" not in decision_panel
     assert "getHoldingWorkspaceContext" in holdings
     assert "workspaceContext?.source_status.decision" in holdings
@@ -1252,7 +1254,7 @@ def test_realtime3_live_holdings_valuation_boundaries() -> None:
 
     # The same Decimal performance result is reused instead of duplicating finance formulas.
     assert "calculate_with_valuation(" in live_backend
-    assert 'source="KIS_REST_SNAPSHOT"' in live_backend
+    assert 'source="KIS_WEBSOCKET" if observed.source == "KIS_WEBSOCKET" else "KIS_REST_SNAPSHOT"' in live_backend
     assert "current_quantity *" not in live_backend
     assert "unrealized_pnl =" not in live_backend
 
@@ -1414,7 +1416,7 @@ def test_realtime4_market_session_polling_boundaries() -> None:
     assert 'session.quote_polling_allowed || session.phase === "UNKNOWN"' in market_helper
 
     # UI calls a closed/intermission observation a last quote, not a live stream.
-    assert 'const priceLabel = pausedByMarket ? "마지막 시세" : "현재가"' in quote_strip
+    assert 'const priceLabel = pausedByMarket || receipt?.closed ? "마지막 시세" : "현재가"' in quote_strip
     assert '"장 마감"' in market_helper
     assert '"시장 전환 구간"' in market_helper
     assert '"프리마켓' in market_helper
