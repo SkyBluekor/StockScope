@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 
 import pytest
@@ -12,7 +12,7 @@ from app.integrations.kis.token_cache import credential_fingerprint
 from app.integrations.kis.ws_approval import KisWebSocketApproval
 from app.quotes.event_hub import QuoteEventHub
 from app.quotes.models import QuoteCacheKey, QuoteSnapshot
-from app.quotes.service import QuoteService
+from app.quotes.service import QuoteService, observe_cached_quote
 from app.quotes.store import QuoteStore
 from app.quotes.websocket_manager import QuoteWebSocketManager
 from app.quotes.websocket_parser import QUOTE_COLUMNS
@@ -119,7 +119,8 @@ def test_quote_service_prefers_ready_websocket_snapshot_without_rest_call() -> N
     assert manager.touched == [key]
 
 
-def test_unready_websocket_snapshot_falls_back_to_rest() -> None:
+@pytest.mark.parametrize("ready,age", [(False, 0), (True, 30)])
+def test_unready_websocket_snapshot_falls_back_to_rest(ready: bool, age: int) -> None:
     settings = _settings()
     store = QuoteStore()
     key = _key(settings)
@@ -128,6 +129,7 @@ def test_unready_websocket_snapshot_falls_back_to_rest() -> None:
         _snapshot(
             price="84200",
             transport="WEBSOCKET",
+            received_at=datetime.now(timezone.utc) - timedelta(seconds=age),
             provider_timestamp="2026-09-28T09:30:12+09:00",
         ),
     )
@@ -155,7 +157,7 @@ def test_unready_websocket_snapshot_falls_back_to_rest() -> None:
         settings_getter=lambda: settings,
         token_getter=lambda _settings: Token(),
         quote_fetcher=lambda *_args, **_kwargs: quote,
-        websocket_manager=_ReadyManager(False),
+        websocket_manager=_ReadyManager(ready),
         min_upstream_interval_seconds=0,
     )
 
@@ -165,6 +167,30 @@ def test_unready_websocket_snapshot_falls_back_to_rest() -> None:
     assert result.snapshot.transport == "REST"
     assert result.snapshot.current_price == Decimal("84100")
     assert store.peek(key).transport == "WEBSOCKET"
+    receipt = observe_cached_quote(market="KOSPI", ticker="005930", settings=settings,
+                                   store=store, for_holdings=True)
+    assert receipt.source == "KIS_REST" and receipt.current_price == Decimal("84100")
+    assert receipt.received_at == result.snapshot.received_at
+    store.clear()
+    assert store.peek_holding_receipt(key) is None
+
+
+def test_holdings_bound_connected_ticks_without_enabling_other_consumers(monkeypatch):
+    from app.quotes.websocket_manager import quote_websocket_manager
+
+    settings = _settings(kis_quote_freshness_seconds=12)
+    store = QuoteStore()
+    key = _key(settings)
+    store.put(key, _snapshot(price="84200", transport="WEBSOCKET",
+                             provider_timestamp=datetime.now(timezone.utc).isoformat()))
+    args = dict(market="KOSPI", ticker="005930", settings=settings, store=store)
+    monkeypatch.setattr(quote_websocket_manager, "is_subscription_ready", lambda k: k == key)
+    assert observe_cached_quote(**args).freshness_seconds is None
+    tick = observe_cached_quote(**args, for_holdings=True)
+    assert tick.source == "KIS_WEBSOCKET" and tick.freshness_seconds == 12
+    monkeypatch.setattr(quote_websocket_manager, "is_subscription_ready", lambda k: False)
+    disconnected = observe_cached_quote(**args, for_holdings=True)
+    assert disconnected.reason and disconnected.freshness_seconds is None
 
 
 def test_store_does_not_let_unordered_rest_overwrite_websocket() -> None:

@@ -21,6 +21,7 @@ type Props = {
   marketSessionLoading: boolean;
   onRefresh: () => void;
   refreshLabel?: string;
+  receipt?: {price:string;received:string;closed?:boolean};
 };
 
 export default function StockQuoteStrip({
@@ -31,8 +32,9 @@ export default function StockQuoteStrip({
   error,
   marketSession,
   marketSessionLoading,
-  onRefresh, refreshLabel="새로고침",
+  onRefresh, receipt, refreshLabel="새로고침",
 }: Props) {
+  const useReceipt=receipt && (receipt.received!==quote?.received_at || Number(receipt.price)!==Number(quote?.current_price));
   const hasQuote = quote !== null;
   const pausedByMarket = marketSessionIsPaused(marketSession?.phase);
   const streamStatusMessage = quoteStreamStatusMessage(streamState, quote);
@@ -45,14 +47,14 @@ export default function StockQuoteStrip({
           ? quoteSessionMessage(marketSession, quote)
           : quoteStatusMessage(state, quote));
   const changeTone = quoteChangeTone(quote?.change_rate);
-  const priceLabel = pausedByMarket ? "마지막 시세" : "현재가";
+  const priceLabel = pausedByMarket || receipt?.closed ? "마지막 시세" : "현재가";
 
   return (
     <section className={`quote-strip state-${state.toLowerCase()}`} aria-label="KIS 현재가">
       <div className="quote-strip-main">
         <span>{priceLabel}</span>
-        <strong>{hasQuote ? quotePriceText(quote.current_price) : state === "NOT_CONFIGURED" ? "시세 미설정" : "-"}</strong>
-        {hasQuote && (
+        <strong>{useReceipt ? quotePriceText(receipt.price) : hasQuote ? quotePriceText(quote.current_price) : state === "NOT_CONFIGURED" ? "시세 미설정" : "-"}</strong>
+        {!useReceipt && hasQuote && (
           <b className={`quote-strip-change ${changeTone}`}>
             {quoteChangeRateText(quote.change_rate)}
           </b>
@@ -60,11 +62,11 @@ export default function StockQuoteStrip({
       </div>
       <div className="quote-strip-meta">
         <span role="status" aria-live="polite">
-          {refreshing && hasQuote
+          {useReceipt ? "KIS · "+new Date(receipt.received).toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul",hourCycle:"h23"})+" 수신" : refreshing && hasQuote
             ? `현재가 갱신 중 · ${statusMessage}`
             : statusMessage}
         </span>
-        {state === "ERROR" && error && <small>{error}</small>}
+        {!useReceipt && state === "ERROR" && error && <small>{error}</small>}
       </div>
       <button
         type="button"

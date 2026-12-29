@@ -40,7 +40,8 @@ export function holdingPlanAction(plan: HoldingManagementPlan, current: string, 
   if ((plan.target1_price != null && (!first || first <= stop)) ||
       (plan.target2_price != null && (!second || second <= (first ?? stop))))
     return hold(distance + " · 목표가를 다시 설정하세요.");
-  if (conflict) return hold(distance+" · 추가 매수 보류, 최신 분석과 계획 확인");
+  if (conflict) return {priority:1,title:"계획 충돌 · 기존 손절가 확인",
+    reason:distance+" · 새 계획 적용 보류"};
   if (observation.reduction) return {priority:1,title:when+(observation.reduction==="EXIT"?"매도 검토":"일부 매도 검토"),
     reason:"확정 판단과 잔여 수량 확인 · "+distance};
   // A later quote crossing another level must not replace the confirmed target.

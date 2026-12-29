@@ -170,3 +170,13 @@
   .action-overview .ao-more .holdings-summary {grid-template-columns:1fr 1fr}
   .ao-guidance {padding:9px 11px}
 }
+
+.portfolio .holding-refresh {margin-top:12px;color:var(--text-secondary)}
+.portfolio :is(.holding-refresh,.holding-next) button.holdings-primary {
+  background:var(--accent-primary-soft);color:var(--accent-primary);
+  border-color:color-mix(in srgb,var(--accent-primary) 40%,transparent);
+  min-height:40px;font-size:14px;padding-inline:16px
+}
+.portfolio .holding-next .portfolio-tiles {margin-top:7px}
+.portfolio .holding-next .portfolio-tiles>div {padding:10px}
+.portfolio .holding-next .portfolio-tiles strong {font-size:clamp(14px,3cqw,19px)}

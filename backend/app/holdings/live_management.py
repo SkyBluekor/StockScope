@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Literal
 
@@ -91,7 +92,7 @@ class HoldingsLiveManagementService:
         holdings_db: Path | None = None,
         *,
         catalog: HoldingsCatalog | None = None,
-        quote_observer: Callable[..., CachedQuoteObservation] = observe_cached_quote,
+        quote_observer: Callable[..., CachedQuoteObservation] = partial(observe_cached_quote, for_holdings=True),
     ) -> None:
         self.catalog = catalog or ReadOnlyHoldingsCatalog(
             Path(holdings_db or DEFAULT_HOLDINGS_DB)

@@ -57,7 +57,7 @@ test("near-stop, confirmed-close policy, each target and conflicts remain distin
   assert.match(next("20182.87").title,/손절가 도달/);
   assert.match(next("21601").title,/1차 목표/);
   assert.match(next("22184").title,/2차 목표/);
-  assert.equal(holdingPlanAction(plan,"20900",true).title,"판단 보류");
+  assert.equal(holdingPlanAction(plan,"20900",true).title,"계획 충돌 · 기존 손절가 확인");
 });
 
 test("price and theme cannot override an expired, mismatched, weak or poor reward setup",()=>{

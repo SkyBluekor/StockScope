@@ -367,6 +367,7 @@ class QuoteService:
                 if (
                     websocket_snapshot is not None
                     and websocket_snapshot.transport == "WEBSOCKET"
+                    and self.store.age_ms(websocket_snapshot) < settings.kis_quote_freshness_seconds * 1000
                 ):
                     return QuoteResult(
                         snapshot=websocket_snapshot,
@@ -455,6 +456,7 @@ def observe_cached_quote(
     venue: QuoteVenue = "INTEGRATED",
     settings: Settings | None = None,
     store: QuoteStore | None = None,
+    for_holdings: bool = False,
 ) -> CachedQuoteObservation:
     """Read quote capability/cache only. Never issues a token or calls KIS."""
     active_store = store or quote_store
@@ -493,7 +495,7 @@ def observe_cached_quote(
             reason="KIS_QUOTE_NOT_CONFIGURED",
         )
 
-    snapshot = active_store.peek(key)
+    snapshot = active_store.peek_holding_receipt(key) if for_holdings else active_store.peek(key)
     freshness_seconds = max(
         0.0,
         float(current_settings.kis_quote_freshness_seconds),
@@ -536,7 +538,9 @@ def observe_cached_quote(
             provider_timestamp=snapshot.provider_timestamp,
             received_at=snapshot.received_at,
             age_ms=active_store.age_ms(snapshot),
-            freshness_seconds=None,
+            # Only display valuations use a bounded tick lifetime. Do not
+            # change the data contract for alerts or trading decisions.
+            freshness_seconds=freshness_seconds if for_holdings and websocket_reason is None else None,
             reason=websocket_reason,
         )
 

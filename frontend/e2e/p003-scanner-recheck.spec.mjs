@@ -1575,7 +1575,7 @@ test("UX-R05 Holdings separates actual recorded quantities, valuation and applie
   await expect(pnlBlock).toContainText("+4.17%");
   await expect(pnlBlock).toContainText("미확인");
   await tab("관리 계획").click();
-  await expect(detail.getByRole("button",{name:"현재 판단 업데이트"})).toBeVisible();
+  await expect(detail.getByRole("button",{name:"지금 다시 판단"})).toBeVisible();
   await expect(managementBlock).toBeVisible();
   await expect(managementBlock.locator(".holdings-management-plan-grid")).toContainText("11,000원");
   await expect(managementBlock.locator(".holdings-management-plan-grid")).not.toContainText("11,800원");
@@ -3032,7 +3032,7 @@ test("Action overview reprices both holdings, gates stale quotes and opens close
     return fulfill(r,{stock:s,context_identity:{stock_id:s.stock_id,market_confirmed_date:"2026-12-02",
         positions:[{position_id:pos.position_id,active_plan_id:active_plan.plan_id,active_plan_version:1}]},
       source_status:{ledger:{status:"VALID"},performance:status,management:status,decision:status,recovery:status,watch:status},
-      current_state:{analysis_current_use_allowed:true,review_conditions:[]},
+      current_state:{analysis_current_use_allowed:false,review_conditions:[]},
       data_contract:{resources:{analysis_result:{status:"VALID"},ledger:{status:"VALID"}},actions:[]},
       performance,management:{...s,valuation:performance.valuation,positions:[management]},
       positions:[{position:pos,management,decision:null,watch:null,recovery:null,review_conditions:[]}]});
@@ -3069,6 +3069,8 @@ test("Action overview reprices both holdings, gates stale quotes and opens close
   await view.getByRole("button",{name:"시세 갱신"}).click();
   await expect(view).toContainText("손절가 도달");
   await expect(total).toContainText("-7,000원");
+  await expect(page.locator(".portfolio-snapshot .holding-next")).toContainText("손절가 도달");
+  await expect(page.locator(".holdings-detail-pane .quote-strip-main")).toContainText("10,900원");
   await view.screenshot({path:info.outputPath("actions.png")});
   price=13700;
   await expect(view).toContainText("1차 목표 도달",{timeout:11000});
@@ -3279,7 +3281,7 @@ test("Closed holdings keep the last snapshot across a session check and require 
   await expect(view).toContainText("변동 없음");
   fail=true;
   await view.getByRole("button",{name:"시세 갱신"}).click();
-  await expect(view).toContainText("갱신 필요 · 판단 보류");
+  await expect(view).toContainText("시세 확인 필요");
   await expect(view).toContainText("20,100원");
   await expect(view).not.toContainText("종가가 손절가 이하");
   expect(writes).toEqual([]);
@@ -3336,5 +3338,72 @@ test("Budget fallback compares verified reserve once, deduplicates and retries a
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.locator(".profit-picks").screenshot({path:info.outputPath("reserve.png")});
   expect(calls.filter(c=>c.method==="POST")).toEqual([]);
+  expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
+});
+
+test("Holding refresh prepares new prices once, waits for consent, then evaluates the applied plan",async({page})=>{
+  const {pageErrors}=await setup(page);
+  const {stock,writes}=await mockHoldingDetail(page,()=>"complete");
+  const pos=stock.positions[0], calls=[];
+  let version=1, decision=null;
+  const identity={stock_id:stock.stock_id,market:stock.market,ticker:stock.ticker};
+  const plan=()=>({status:"ACTIVE",position_id:pos.position_id,plan_id:"plan-"+version,version,
+    confirmation_policy:"EOD_CONFIRMED",stop_price:version===1?"11000":"11800",target1_price:"14500",target2_price:"15500"});
+  await page.route("**/api/holdings/stocks/*/analysis/refresh?*",r=>{
+    calls.push("analysis");
+    return fulfill(r,{...stock.current_analysis,data_freshness:{status:"UPDATED"}});
+  });
+  await page.route("**/api/holdings/positions/r05-position/decisions/evaluate",r=>{
+    calls.push("evaluate-"+version);
+    decision={decision_id:"decision-"+version,position_id:pos.position_id,status:"ACTIONABLE",primary_action:"HOLD",
+      source_active_plan_id:plan().plan_id,source_active_plan_version:version,source_analysis_revision_id:"r05-revision",
+      valuation_price:"12500",valuation_market_date:"2026-12-02",stale:false,alternatives:[],limitations:[],
+      evidence:{proposal_ready:true,new_plan_horizon_activatable:true,latest_analysis_differs_from_active_plan:version===1}};
+    return fulfill(r,{decision});
+  });
+  await page.route("**/api/holdings/decisions/decision-1/apply-plan",r=>{
+    calls.push("apply");
+    version=2;
+    return fulfill(r,{decision,plan:plan()});
+  });
+  await page.route("**/api/holdings/stocks/*/workspace-context",r=>{
+    const management={position_id:pos.position_id,account_id:pos.account_id,active_plan:plan(),management_state:"WITHIN_PLAN",
+      proposal:{state:version===1?"NEW_REVISION":"SAME_AS_ACTIVE",analysis_revision_id:"r05-revision",
+        can_apply:version===1,stop_price:"11800",target1_price:"14500",target2_price:"15500"}};
+    const status={status:"AVAILABLE"};
+    return fulfill(r,{stock,context_identity:{...identity,market_confirmed_date:"2026-12-02",
+      positions:[{position_id:pos.position_id,active_plan_id:plan().plan_id,active_plan_version:version,decision_id:decision?.decision_id}]},
+      source_status:{ledger:{status:"VALID"},management:status,performance:status,decision:status,recovery:status,watch:status},
+      current_state:{analysis_current_use_allowed:!!decision,review_conditions:[]},
+      data_contract:{resources:{analysis_result:{status:"VALID"},ledger:{status:"VALID"}},actions:[]},
+      performance:null,management:{...identity,valuation:{available:true,price:"12500",market_date:"2026-12-02"},positions:[management]},
+      positions:[{position:pos,management,decision,recovery:null,watch:null,review_conditions:[]} ]});
+  });
+  let received_at;
+  await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"REGULAR",quote_polling_allowed:true,checked_at:new Date().toISOString()}));
+  await page.route("**/api/quotes/stocks/*?*",r=>{
+    received_at=new Date().toISOString();
+    return fulfill(r,{...identity,resource_key:stock.market+":"+stock.ticker,environment:"real",mode:"SNAPSHOT",
+      provider:"KIS",venue:"INTEGRATED",current_price:"11500",received_at});
+  });
+  await page.route("**/api/holdings/stocks/*/performance/live",r=>fulfill(r,{...identity,available:true,state:"FRESH",
+    quote:{provider:"KIS",venue:"INTEGRATED",price:"11500",received_at,age_ms:0,freshness_seconds:15},
+    performance:{...identity,valuation:{available:true,market_date:null,price:"11500"},positions:[pos],
+      aggregate:{available:true,position_count:1,potential_overlap:false,cost_basis:pos.cost_basis,market_value:"115000",unrealized_pnl:"-5000"}}}));
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
+  await expect(page.locator(".portfolio-snapshot .holding-next")).toContainText("보유 유지");
+  await page.getByRole("button",{name:"지금 다시 판단"}).click();
+  const panel=page.locator("#holdings-decision-panel");
+  await expect(panel.getByRole("group",{name:"새 관리 계획 적용 확인"})).toContainText("11,000원 → 11,800원");
+  expect(calls).toEqual(["analysis","evaluate-1"]);
+  await panel.getByRole("button",{name:"이 가격으로 관리 계획 적용"}).click();
+  await expect(panel).toContainText("계획 v2 적용");
+  await expect(panel.locator(".holding-next")).toContainText("손절선 이탈");
+  await expect(page.locator(".action-overview")).toContainText("손절선 이탈");
+  expect(calls).toEqual(["analysis","evaluate-1","apply","evaluate-2"]);
+  await panel.getByRole("button",{name:"지금 다시 판단"}).click();
+  await expect(panel).toContainText("적용 중인 계획과 동일");
+  expect(calls.filter(x=>x==="apply")).toHaveLength(1);
+  expect(writes).toEqual([]);
   expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
 });
