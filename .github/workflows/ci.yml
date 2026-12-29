@@ -196,6 +196,13 @@ jobs:
       - name: Verify desktop executable, UI, health and graceful exit
         shell: powershell
         run: |
+          $desktop = [Environment]::GetFolderPath('DesktopDirectory')
+          $link = Join-Path $desktop 'StockScope.lnk'
+          if (-not (Test-Path -LiteralPath $link)) { throw 'Desktop shortcut missing' }
+          $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($link)
+          if ($shortcut.TargetPath -ne "$PWD\StockScope.exe" -or $shortcut.WorkingDirectory -ne $PWD.Path) {
+            throw 'Wrong shortcut target or working directory'
+          }
           $p = Start-Process -FilePath "$PWD\StockScope.exe" -ArgumentList '--smoke' -PassThru
           if (-not $p.WaitForExit(90000)) { throw 'Desktop startup timed out' }
           if ($p.ExitCode -ne 0) {

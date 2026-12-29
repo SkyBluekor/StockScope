@@ -39,8 +39,10 @@ def parse(raw):
 def status(path=ENV):
     # Only presence and account mode are returned, never a key or account number.
     values = {(b.key or "").upper(): b.value or "" for b in parse(contents(path))}
-    return {k: (values.get(k, "real") if k == "KIS_ENV" else bool(values.get(k, "").strip()))
-            for k in FIELDS}
+    def present(key):
+        value = values.get(key, "").strip()
+        return bool(value) and not value.startswith(("# ", "#\t")) and value != "#"
+    return {k: (values.get(k, "real") if k == "KIS_ENV" else present(k)) for k in FIELDS}
 
 
 def save(changes, path=ENV):
@@ -105,3 +107,10 @@ def save(changes, path=ENV):
 
 def assignment(key, value):
     return key + "='" + value.replace("\\", "\\\\").replace("'", "\\'") + "'"
+
+
+def configured(path=ENV):
+    """Only enabled credential fields count. The setup template has non-key defaults."""
+    state = status(path)
+    providers = ("KRX_API_KEY", "DART_API_KEY", "FRED_API_KEY", "JEV_API_KEY")
+    return any(state[k] for k in providers) or (state["KIS_APP_KEY"] and state["KIS_APP_SECRET"])

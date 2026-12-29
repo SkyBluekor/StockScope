@@ -8,7 +8,7 @@ import threading
 import tkinter as tk
 from tkinter import messagebox
 
-from .settings import ENV, FIELDS, ROOT, SettingsError, save, status
+from .settings import ENV, FIELDS, ROOT, SettingsError, configured, save, status
 from .server import URL
 
 PREF = Path(os.getenv("LOCALAPPDATA") or Path.home()) / "StockScope" / "window-mode"
@@ -65,7 +65,8 @@ def preferences(parent, done):
         return
     win = tk.Toplevel(parent, bg=BG)
     win.title("StockScope · API 설정")
-    win.transient(parent)
+    if parent.winfo_viewable():
+        win.transient(parent)
     win.resizable(False, False)
     frame = tk.Frame(win, bg=BG, padx=22, pady=16)
     frame.pack()
@@ -115,6 +116,8 @@ def preferences(parent, done):
     button(actions, "저장 후 접속", commit, True).pack(side="left")
     win.bind("<Escape>", lambda event: win.destroy())
     win.grab_set()
+    win.lift()
+    win.focus_force()
 
 
 def spawn(messages):
@@ -132,8 +135,25 @@ def spawn(messages):
     return child
 
 
+def tray_commands(messages):
+    # Commands arrive only on the private pipe from the Windows shell.
+    try:
+        with os.fdopen(0, "rb", buffering=0, closefd=False) as pipe:
+            for line in pipe:
+                command = line.decode("ascii", errors="ignore").strip()
+                if command in {"open", "options", "settings"}:
+                    messages.put(command)
+                elif command == "exit":
+                    break
+    except OSError:
+        pass
+    messages.put("exit")
+
+
 class Launcher:
-    def __init__(self, root, smoke=False):
+    def __init__(self, root, smoke=False, tray=False):
+        root.withdraw()
+        self.tray = tray
         self.root, self.smoke = root, smoke
         self.child = self.failure = None
         self.code = 21
@@ -142,7 +162,7 @@ class Launcher:
         root.title("StockScope Launcher")
         root.configure(bg=BG)
         root.resizable(False, False)
-        root.protocol("WM_DELETE_WINDOW", self.close)
+        root.protocol("WM_DELETE_WINDOW", self.dismiss)
         box = tk.Frame(root, padx=24, pady=22, bg=BG)
         box.pack()
         heading = tk.Frame(box, bg=BG)
@@ -170,12 +190,49 @@ class Launcher:
         button(actions, "종료", self.close).pack(side="right")
         self.connect = button(actions, "접속", self.open, True)
         self.connect.pack(side="right", padx=8)
-        label(box, "실행 창을 종료하면 시세와 알림도 중지돼요.", 9, MUTED).pack(anchor="w", pady=(16, 0))
+        label(box, "설정 변경과 종료는 작업 표시줄의 StockScope 아이콘에서 할 수 있어요." if tray else "종료하면 시세와 알림도 중지돼요.", 9, MUTED).pack(anchor="w", pady=(16, 0))
         root.after(100, self.poll)
-        if smoke or ENV.is_file():
-            root.after_idle(self.open)
+        if tray:
+            threading.Thread(target=tray_commands, args=(self.messages,), daemon=True).start()
+
+    def start(self, path=ENV):
+        try:
+            direct = configured(path)
+        except (OSError, SettingsError, UnicodeError):
+            self.note.config(text=".env 파일과 UTF-8 인코딩을 확인하세요.")
+            self.root.deiconify()
+            return
+        if direct:
+            self.root.withdraw()
+            self.open()
         else:
-            self.note.config(text="API 설정을 추가하거나 바로 접속하세요.")
+            self.note.config(text="API 설정에서 사용할 키를 등록하세요.")
+            self.root.deiconify()
+
+    def dismiss(self):
+        if self.tray and self.child:
+            self.root.withdraw()
+        else:
+            self.close()
+
+    def command(self, event):
+        if event == "exit":
+            self.close()
+            return
+        if self.closing:
+            return
+        form = self.root.grab_current()
+        if form is not None:
+            form.lift()
+            form.focus_force()
+        elif event == "open" and self.ready:
+            self.open()
+        elif event == "settings" and (not self.child or self.ready):
+            preferences(self.root, self.apply)
+        elif event != "open" or not self.child:
+            self.root.deiconify()
+            self.root.lift()
+            self.root.focus_force()
 
     def open(self):
         if self.ready:
@@ -187,8 +244,12 @@ class Launcher:
                     except OSError:
                         pass
                 display(URL, self.app.get())
-                self.root.iconify()
+                if self.tray:
+                    self.root.withdraw()
+                else:
+                    self.root.iconify()
             except OSError:
+                self.root.deiconify()
                 self.note.config(text="브라우저에서 " + URL + " 을 열어 주세요.")
         elif not self.child and not self.closing:
             self.failure = None
@@ -208,6 +269,8 @@ class Launcher:
         self.child.stdin.close()
 
     def apply(self):
+        if self.tray:
+            self.root.withdraw()
         if self.child:
             self.restart = True
             self.stop()
@@ -241,7 +304,9 @@ class Launcher:
             event = self.messages.get_nowait()
         except Empty:
             return
-        if isinstance(event, tuple):
+        if event in ("open", "options", "settings", "exit"):
+            self.command(event)
+        elif isinstance(event, tuple):
             if event[1] and self.passed:
                 self.code = 29
             self.passed = self.passed and event[1] == 0
@@ -258,6 +323,10 @@ class Launcher:
                 self.connect.config(text="다시 열기", state="normal")
                 self.settings.config(state="normal")
                 if self.smoke:
+                    if self.root.state() != "withdrawn":
+                        self.code = 31
+                        self.close()
+                        return
                     self.code = 26
                     import httpx
                     try:
@@ -278,13 +347,33 @@ if __name__ == "__main__":
             if folder.is_dir():
                 os.environ[lib.upper() + "_LIBRARY"] = str(folder)
     root = tk.Tk()
-    ui = Launcher(root, "--smoke" in sys.argv)
+    ui = Launcher(root, "--smoke" in sys.argv, "--tray" in sys.argv)
     if ui.smoke:
-        preferences(root, lambda: None)
-        form = root.grab_current()
-        if form is None:
-            raise SystemExit(30)
-        form.destroy()
+        from tempfile import TemporaryDirectory
+        with TemporaryDirectory() as folder:
+            fixture = Path(folder) / ".env"
+            fixture.write_text("KIS_ENV=virtual\nKRX_API_KEY=\n", encoding="utf-8")
+            ui.start(fixture)
+            root.update_idletasks()
+            if root.state() == "withdrawn":
+                raise SystemExit(32)
+            ui.command("settings")
+            form = root.grab_current()
+            if form is None:
+                raise SystemExit(30)
+            form.destroy()
+            fixture.write_text("KRX_API_KEY=local-test\n", encoding="utf-8")
+            ui.start(fixture)
+            root.update_idletasks()
+            if root.state() != "withdrawn":
+                raise SystemExit(31)
+            ui.command("options")
+            root.update_idletasks()
+            if root.state() == "withdrawn":
+                raise SystemExit(33)
+            root.withdraw()
+    else:
+        ui.start()
     root.mainloop()
     if ui.smoke and not ui.passed:
         raise SystemExit(ui.code)

@@ -102,3 +102,22 @@ def test_port_conflict_never_adopts_another_app():
         other.listen(1)
         with pytest.raises(OSError):
             server.bind(other.getsockname()[1])
+
+
+def test_first_run_uses_actual_credentials_and_ignores_account_defaults(env):
+    assert not settings.configured(env)
+    env.write_text("KIS_ENV=real\nKIS_ACCOUNT_PRODUCT_CODE=01\nKRX_API_KEY=   # empty\n"
+                   "KIS_ACCOUNT_NO=01234567\nJEV_API_KEY='   '\n", encoding="utf-8")
+    assert not settings.configured(env)
+    settings.save({"KIS_APP_KEY": "fixture"}, env)
+    assert not settings.configured(env)
+    settings.save({"KIS_APP_SECRET": "test"}, env)
+    assert settings.configured(env)
+
+
+@pytest.mark.parametrize("key", ["KRX_API_KEY", "DART_API_KEY", "FRED_API_KEY", "JEV_API_KEY"])
+def test_existing_key_starts_directly_without_rewriting_env(env, key):
+    settings.save({key: "fixture"}, env)
+    contents = env.read_bytes()
+    assert settings.configured(env)
+    assert env.read_bytes() == contents
