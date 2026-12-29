@@ -5,19 +5,41 @@ using System.IO;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyInformationalVersion("0.6.0")]
-[assembly: System.Reflection.AssemblyFileVersion("0.6.0.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("0.6.1")]
+[assembly: System.Reflection.AssemblyFileVersion("0.6.1.0")]
 static class Launcher {
     static string install;
-    static void InstallVerified() {
-        string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "StockScope", "Updates", "StockScopeSetup.exe");
+    static ProcessStartInfo RecoveryProcess(string python, string args, string root) {
+        var info = new ProcessStartInfo(python, args);
+        info.WorkingDirectory = root;
+        info.UseShellExecute = false;
+        info.CreateNoWindow = true;
+        info.EnvironmentVariables.Remove("PYTHONHOME");
+        info.EnvironmentVariables.Remove("PYTHONPATH");
+        return info;
+    }
+    static string Q(string value) { return "\"" + value.TrimEnd('\\') + "\""; }
+    static void InstallVerified(string root) {
+        string folder = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "StockScope", "Updates");
+        string path = Path.Combine(folder, "StockScopeSetup.exe");
         using (var stream = File.OpenRead(path))
         using (var hash = System.Security.Cryptography.SHA256.Create()) {
             if (!String.Equals(BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", ""), install,
                 StringComparison.OrdinalIgnoreCase)) throw new IOException();
-            Process.Start(path, "/SILENT /NORESTART");
         }
+        var prep = RecoveryProcess(Path.Combine(root, @"runtime\python.exe"), "-B -X utf8 -m tools.desktop.recovery prepare " + Q(path) + " " + install + " " + Q(folder), root);
+        prep.RedirectStandardOutput = true;
+        prep.StandardOutputEncoding = System.Text.Encoding.UTF8;
+        string snapshot;
+        using (var proc = Process.Start(prep)) {
+            snapshot = proc.StandardOutput.ReadToEnd().Trim();
+            proc.WaitForExit();
+            if (proc.ExitCode != 0 || !File.Exists(Path.Combine(snapshot, "manifest.json"))) throw new IOException();
+        }
+        string script = Path.Combine(snapshot, @"tools\desktop\recovery.py");
+        string python = Path.Combine(snapshot, @"runtime\python.exe");
+        File.WriteAllText(Path.Combine(snapshot, "Recover-StockScope.cmd"), "@echo off\r\ncd /d \"%~dp0\"\r\n\"runtime\\python.exe\" -B -X utf8 \"tools\\desktop\\recovery.py\" restore\r\n", System.Text.Encoding.Default);
+        Process.Start(RecoveryProcess(python, "-B -X utf8 " + Q(script) + " apply " + Q(path) + " " + install + " " + Process.GetCurrentProcess().Id, snapshot));
     }
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool SetProcessDpiAwarenessContext(IntPtr value);
@@ -142,7 +164,10 @@ static class Launcher {
                 using (var proc = Process.Start(info)) {
                     int result = Supervise(proc, reopen, check);
                     proc.WaitForExit();
-                    if (result == 0 && install != null) InstallVerified();
+                    if (result == 0 && install != null) {
+                        try { InstallVerified(root); }
+                        catch (Exception) { MessageBox.Show("업데이트 준비 실패 · 설치 파일 또는 여유 공간을 확인하세요. 기존 설치는 변경하지 않았어요.", "StockScope"); }
+                    }
                     if (check || result == 0) return result;
                 }
             } catch (Exception) {}

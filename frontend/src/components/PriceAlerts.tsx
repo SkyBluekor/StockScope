@@ -36,7 +36,11 @@ type Rule = Stock & {
 export type WatchBand = Pick<Rule,"stock_id"|"low"|"high">;
 export type Entry = Rule & { phase?: string; revision?: string; observed?: string; seq: number; seen: boolean; zone: string; trade_at: string|null };
 export type AlertFeed = Data;
+type Timing={n:number;mean_ms:number;p95_ms:number};
+type Diagnostic={counts:Record<string,number>;queue_dropped:number;queue_drop_pct:number|null;
+  states:Record<string,number>;latency:Record<string,Timing>};
 type Data = {
+  diagnostics?:Diagnostic;
   phase?:string;
   version: string;
   rules: Rule[];
@@ -325,6 +329,14 @@ export function PriceAlerts({ target, onClose, onSelect, onBands, onEvents, onFe
     return () => clearTimeout(id);
   }, [toast]);
 
+  useEffect(()=>{
+    if(!toast || document.visibilityState!=="visible")return;
+    // Measure after React has committed the visible alert. Native OS delivery is separate.
+    const id=requestAnimationFrame(()=>void fetch(api+"/visible",{
+      method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({seqs:[toast.seq]})
+    }).catch(()=>{}));
+    return ()=>cancelAnimationFrame(id);
+  },[toast?.seq]);
   function receive(next: Data) {
     setOffline(false);
     setData(next);
@@ -547,6 +559,17 @@ export function PriceAlerts({ target, onClose, onSelect, onBands, onEvents, onFe
                 주문이나 계획 변경은 없어요.
               </small>
             </details>
+            {data?.diagnostics && <details>
+              <summary>실시간 연결 진단</summary>
+              <small>{Object.entries(data.diagnostics.states).map(([k,n])=>(status[k]??k)+" "+n).join(" · ") || "감시 대상 없음"}</small>
+              <p>체결 {data.diagnostics.counts.accepted_ws??0}건 · REST {data.diagnostics.counts.accepted_rest??0}건 · 중복/역순 {data.diagnostics.counts.duplicate_or_reordered??0}건</p>
+              <p>처리 대기열 누락 {data.diagnostics.queue_dropped}건 ({data.diagnostics.queue_drop_pct?.toFixed(2)??"—"}%) · 알림 저장 {data.diagnostics.counts.events_saved??0}건</p>
+              {Object.entries(data.diagnostics.latency).map(([k,t])=><small key={k} style={{display:"block"}}>
+                {({trade_to_receipt:"체결→수신",receipt_to_evaluation:"수신→판단",receipt_to_saved_ws:"수신→알림 저장",receipt_to_saved_rest:"REST→알림 저장",receipt_to_saved_review:"수신→분봉 재평가 저장",receipt_to_visible:"수신→화면 표시 확인"} as Record<string,string>)[k]??k} · 평균 {t.mean_ms}ms / p95 {t.p95_ms}ms ({t.n}건)
+              </small>)}
+              <small>현재 실행부터 집계 · 제공처 자체 누락 및 OS 알림 실제 표시 여부는 확인할 수 없어요.</small>
+              <button onClick={()=>{const url=URL.createObjectURL(new Blob([JSON.stringify(data.diagnostics,null,2)],{type:"application/json"}));const a=document.createElement("a");a.href=url;a.download="StockScope-live-diagnostic.json";a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>진단 결과 저장</button>
+            </details>}
             {data && !target && !offline && (
               <details open={!data.events.length}>
                 <summary>알림 설정 · {new Set(data.rules.map((r) => r.setting)).size}개</summary>

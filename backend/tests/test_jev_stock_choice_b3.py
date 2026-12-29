@@ -325,3 +325,21 @@ def test_daily_cap_blocks_new_provider_reservation(tmp_path, monkeypatch):
     with pytest.raises(StockChoiceStorageError, match="CHOICE_DAILY_LIMIT"):
         StockChoiceCatalog(path).reserve(review_identity="a", candidate={}, input_hash="a",
           question_hash="b", model_requested="c", request_body_sha256="d", approval_digest="e")
+
+
+def test_daily_token_budget_includes_inflight_unknown_and_reuses(tmp_path, monkeypatch):
+    from app.jev.stock_choice_catalog import REQUEST_TOKEN_ALLOWANCE
+    path, _ = _db(tmp_path)
+    migrate_stock_choice(path)
+    monkeypatch.setenv("STOCKSCOPE_JEV_CHOICE_DAILY_LIMIT","10")
+    monkeypatch.setenv("STOCKSCOPE_JEV_CHOICE_DAILY_TOKENS",str(REQUEST_TOKEN_ALLOWANCE))
+    catalog=StockChoiceCatalog(path)
+    args=dict(candidate=dict(capture_id="a",sample_index=0,market="KOSPI",ticker="000001",snapshot_hash="a"),
+        input_hash="a",question_hash="b",model_requested="c",request_body_sha256="d",approval_digest="e")
+    _,fresh=catalog.reserve(review_identity="first",**args)
+    assert fresh
+    catalog.finish(review_identity="first",result=None,error_code="TIMEOUT")
+    second,reused=catalog.reserve(review_identity="first",**args)
+    assert not reused and second["status"]=="UNKNOWN_BILLING"
+    with pytest.raises(StockChoiceStorageError,match="CHOICE_TOKEN_LIMIT"):
+        catalog.reserve(review_identity="second",**args)

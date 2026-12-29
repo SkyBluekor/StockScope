@@ -21,7 +21,7 @@ from .models import digest_json
 from .stock_choice_execution import (
     StockChoiceExecutionError, TrustedChoiceInput,
 )
-from .stock_choice_catalog import StockChoiceStorageError
+from .stock_choice_catalog import StockChoiceStorageError, REQUEST_TOKEN_ALLOWANCE
 
 
 TABLE = "jev_stock_choice_authored_evidence_v1"
@@ -32,7 +32,7 @@ RATE_REFERENCE = "https://help.typesafe.ai/articles/5187202169-how-much-does-jev
 RATE_VERIFIED_DATE = "2026-12-26"
 # Client-side budget guard only, NOT a provider-enforced hard spending cap.
 MAX_REQUEST_BYTES = 3500
-MAX_ESTIMATED_INPUT_TOKENS = 12000   # conservative allowance, not actual tokenizer measurement
+MAX_ESTIMATED_INPUT_TOKENS = REQUEST_TOKEN_ALLOWANCE   # conservative allowance, not actual tokenizer measurement
 MAX_ESTIMATED_COST_USD = 0.001
 MODEL_VERIFICATION_TTL_SECONDS = 3600
 _INTENT = (

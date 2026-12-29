@@ -1,7 +1,7 @@
 [Setup]
 AppId=SkyBluekor.StockScope
 AppName=StockScope
-AppVersion=0.6.0
+AppVersion=0.6.1
 DefaultDirName={localappdata}\Programs\StockScope
 DefaultGroupName=StockScope
 PrivilegesRequired=lowest

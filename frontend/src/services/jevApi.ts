@@ -795,8 +795,9 @@ export function startJevSyntheticDemo() {
 }
 
 export type JevSetup = {
+  local_triage?: {price_events:number;context_events:number;automatic_calls:number;reason:string};
   activity?: {requests:number; successes:number; last_success:string|null; last_request:string|null;
-    today?:number; daily_limit?:number; tokens?:number|null; last_error?:string|null;
+    today?:number; daily_limit?:number; tokens?:number|null; token_limit?:number;token_reserved?:number; last_error?:string|null;
     last_status:"VALID"|"UNKNOWN_BILLING"|"RESERVED"|null} | null;
   key_configured: boolean;
   storage: string;
@@ -831,6 +832,7 @@ export function jevProblem(error: unknown) {
     TYPESAFE_MODELS_TIMEOUT:"TypeSafe 연결 시간이 초과됐어요.",
     B4_MODELS_EMPTY:"이 계정에 사용 가능한 Jev 버전이 없어요.",
     B4_MANAGED_SETTING:"서버의 Jev 설정이 고정되어 있어요.",
+    CHOICE_TOKEN_LIMIT:"오늘 AI 토큰 예약 한도에 도달했어요. 미확정 과금도 한도에 포함돼요.",
     CHOICE_DAILY_LIMIT:"오늘 의견 검토 한도에 도달했어요. 한국 시간 자정 이후 다시 확인하세요.",
     CHOICE_SETUP_FAILED:"백업과 저장소 준비에 실패했어요. 디스크 공간과 파일 권한을 확인하세요.",
     CHOICE_BACKUP_FAILED:"백업을 확인하지 못해 저장소 변경을 중단했어요.",

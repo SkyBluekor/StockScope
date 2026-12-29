@@ -6,7 +6,7 @@ import re
 import tempfile
 import httpx
 
-VERSION = (0, 6, 0)
+VERSION = (0, 6, 1)
 REPO = "SkyBluekor/StockScope"
 NAME = "StockScopeSetup.exe"
 API = "https://api.github.com/repos/" + REPO + "/releases/latest"

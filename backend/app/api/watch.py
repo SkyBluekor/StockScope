@@ -129,3 +129,22 @@ async def read_price_alert(seq: int, request: Request, through: bool = False):
     await asyncio.to_thread(alerts.store.mark, seq, through)
     alerts.notify()
     return await alerts.snapshot()
+
+
+class VisibleAlerts(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    seqs: list[int] = Field(max_length=100)
+
+
+@router.post("/price-alerts/visible")
+async def visible_alerts(payload: VisibleAlerts, request: Request):
+    from datetime import datetime
+    alerts = _alerts(request)
+    events, _ = await asyncio.to_thread(alerts.store.inbox)
+    now = alerts.clock()
+    ids = set(payload.seqs)
+    # Acknowledge only recent existing records; no stored user input or prices.
+    matched = [(e["seq"], datetime.fromisoformat(e["observed"])) for e in events if e["seq"] in ids]
+    alerts.diagnostics.acknowledge([(seq, ts) for seq, ts in matched
+                                   if 0 <= (now-ts).total_seconds() <= 60], now)
+    return {"status": "OK"}

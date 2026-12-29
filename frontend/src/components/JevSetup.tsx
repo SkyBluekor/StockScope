@@ -80,7 +80,9 @@ export function JevSetupProvider({children}:{children:ReactNode}) {
         <div><dt>의견 저장소</dt><dd>{!state ? "확인 실패" : needsStorage ? "초기 설정 필요" : state.storage==="READY" ? "준비됨" : "확인 필요"}</dd></div>
         <div><dt>TypeSafe 모델</dt><dd>{state?.model ?? (expired ? "확인 만료" : "연결 전")}</dd></div>
         <div><dt>이 PC의 의견 검토</dt><dd>{activity ? "요청 기록 "+activity.requests+"건 · 응답 확인 "+activity.successes+"건" : "기록 확인 불가"}</dd></div>
+        {state?.local_triage && <div><dt>이번 실행 자동 검토 지점</dt><dd>가격 {state.local_triage.price_events} · 재평가 {state.local_triage.context_events}건 · 외부 전송 보류</dd></div>}
         {activity?.today!=null && <div><dt>오늘 요청 · 한국 시간</dt><dd>{activity.today} / {activity.daily_limit}건</dd></div>}
+        {activity?.token_limit!=null && <div><dt>오늘 토큰 예약 한도</dt><dd>{activity.token_reserved?.toLocaleString()} / {activity.token_limit.toLocaleString()}</dd></div>}
         {activity?.tokens!=null && <div><dt>확인된 누적 사용량</dt><dd>{activity.tokens.toLocaleString()} 토큰</dd></div>}
         {activity?.last_error && <div><dt>최근 요청 오류</dt><dd>{jevProblem(activity.last_error)}</dd></div>}
         {activity && <><div><dt>마지막 요청 기록</dt><dd>{at(activity.last_request)}</dd></div>
@@ -88,7 +90,7 @@ export function JevSetupProvider({children}:{children:ReactNode}) {
       </dl>
       {activity?.last_status==="UNKNOWN_BILLING" && <p role="alert">최근 요청은 결과·과금 여부를 확인할 수 없습니다. 중복 전송 전 제공처에서 확인하세요.</p>}
       {activity?.last_status==="RESERVED" && <p>최근 요청은 응답이 확인되지 않았습니다.</p>}
-      <small>모델 연결 확인과 저장 결과 재사용은 새 검토에 포함되지 않아요. 이 기록으로 제공처 청구액은 확인할 수 없어요.</small>
+      <small>보유·시장 이벤트의 자료 전송 권한 확인 전에는 자동 요청하지 않아요. 한도는 요청당 12,000토큰을 보수적으로 예약하고 실제 확인된 사용량이 더 크면 반영해요. 모델 연결 확인과 저장 결과 재사용은 새 검토에 포함되지 않아요. 이 기록으로 제공처 청구액은 확인할 수 없어요.</small>
       {error && <p role="alert">{error}</p>}
       {!state ? <p>백엔드를 업데이트한 뒤 다시 실행하세요.</p>
         : !state.key_configured ? <p>{jevProblem("JEV_API_KEY_MISSING")} 키는 브라우저에 입력하지 마세요.</p>

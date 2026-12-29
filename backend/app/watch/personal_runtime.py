@@ -14,6 +14,7 @@ from app.quotes.service import QuoteServiceError, quote_service
 from app.quotes.websocket_manager import quote_websocket_manager
 
 from .personal import AlertStore, usable
+from .diagnostics import WatchDiagnostics
 
 log = logging.getLogger(__name__)
 PHASES = {"PRE_MARKET", "REGULAR", "AFTER_MARKET"}
@@ -53,6 +54,7 @@ class PersonalAlerts:
         self.tasks = []
         self.error = False
         self.drops = 0
+        self.diagnostics = WatchDiagnostics()
 
     def notify(self):
         self.version = uuid4().hex
@@ -62,6 +64,7 @@ class PersonalAlerts:
     def offer(self, key, tick):
         if key not in self.keys:
             return
+        self.diagnostics.count('offered')
         if self.pending.full():
             self.pending.get_nowait()
             self.drops += 1
@@ -88,7 +91,7 @@ class PersonalAlerts:
         while True:
             await asyncio.sleep(2)
             active = {rule.identity for rule in self.rules}
-            seen = {k:v for k,v in seen.items() if k in active}
+            seen = {k:v for k,v in seen.items() if k in active or (isinstance(k, tuple) and k[0] in active)}
             self.contacts = {k:v for k,v in self.contacts.items() if k in active}
             for key, rules in list(self.keys.items()):
                 tick = self.ticks.get(key)
@@ -101,21 +104,36 @@ class PersonalAlerts:
                     bucket = (phase, int(tick.received_at.timestamp()) // 300)
                     if seen.get(rule.identity) == bucket:
                         continue
-                    seen[rule.identity] = bucket
+                    # A gap at the start of the window can resolve later.
+                    # Bound retries without suppressing the entire window.
+                    if seen.get((rule.identity, "retry")) == int(tick.received_at.timestamp()) // 30:
+                        continue
+                    seen[(rule.identity, "retry")] = int(tick.received_at.timestamp()) // 30
                     try:
                         data = await asyncio.to_thread(self.context_reader, rule)
                         latest = self.ticks.get(key)
                         if (self.quality(key,latest)!="LIVE" or phase!=self.manager.session_phase
                                 or rule not in self.keys.get(key, [])):
                             continue
+                        if data.get("status") != "READY":
+                            self.diagnostics.count("context_unavailable")
+                            continue
+                        seen[rule.identity] = bucket
+                        self.diagnostics.count("context_ready")
                         touch = self.contacts.get(rule.identity)
                         if touch and (latest.received_at-touch[1]).total_seconds() > 12*3600:
                             touch = None
                         advice = reassess(rule, latest, phase, data, touch)
                         if advice and await asyncio.to_thread(self.store.advisory,rule,latest,phase,data,advice):
+                            self.diagnostics.event((self.clock()-latest.received_at).total_seconds(), "review")
+                            self.diagnostics.count("local_ai_review_context")
                             self.notify()
                             if self.desktop_notice:
-                                self.desktop_notice()
+                                self.diagnostics.count("desktop_dispatch")
+                                try:
+                                    self.desktop_notice()
+                                except OSError:
+                                    self.diagnostics.count("desktop_dispatch_error")
                     except Exception:
                         log.warning("Holding follow-up unavailable")
 
@@ -133,12 +151,14 @@ class PersonalAlerts:
             key, rules = waiting[turn % len(waiting)]
             turn += 1
             try:
+                self.diagnostics.count("rest_attempts")
                 response = await asyncio.to_thread(self.fallback, market=key.market, ticker=key.ticker)
                 async with self.lock:
                     if self.keys.get(key) == rules and self.quality(key, self.ticks.get(key)) != "LIVE":
                         await self.ingest(key, response.snapshot)
             except Exception:
                 # No manufactured ticks when a provider is down.
+                self.diagnostics.count("rest_errors")
                 continue
 
     async def stop(self):
@@ -238,7 +258,12 @@ class PersonalAlerts:
         return "SNAPSHOT" if rest else "LIVE"
 
     async def ingest(self, key, tick):
-        if key not in self.keys or self.quality(key, tick) not in {"LIVE","SNAPSHOT"}:
+        if key not in self.keys:
+            self.diagnostics.count("unsubscribed")
+            return
+        quality = self.quality(key, tick)
+        if quality not in {"LIVE","SNAPSHOT"}:
+            self.diagnostics.count("rejected_" + quality.lower())
             return
         phase = self.manager.session_phase
         prior = self.ticks.get(key)
@@ -246,9 +271,17 @@ class PersonalAlerts:
             tick.received_at <= prior.received_at
             or (tick.provider_timestamp and prior.provider_timestamp and tick.provider_timestamp < prior.provider_timestamp)
         ):
+            self.diagnostics.count("duplicate_or_reordered")
             return
         self.ticks[key] = tick
-        update = prior is None
+        source = "ws" if quality == "LIVE" else "rest"
+        self.diagnostics.count("accepted_" + source)
+        if quality == "LIVE":
+            self.diagnostics.measure("trade_to_receipt", (tick.received_at-datetime.fromisoformat(tick.provider_timestamp)).total_seconds())
+        self.diagnostics.measure("receipt_to_evaluation", (self.clock()-tick.received_at).total_seconds())
+        # Long poll delivers new prices even without a zone change.
+        # Client already limits refresh to one request per 100ms.
+        update = True
         for rule in self.keys[key]:
             zone = rule.zone(tick.current_price)
             # Recovery can confirm a REST indication without repeating its notification.
@@ -268,11 +301,16 @@ class PersonalAlerts:
                 # An incoming price raced a plan edit, removal, or newer observation.
                 await self.reconcile()
                 return
+            if applied:
+                self.diagnostics.event((self.clock()-tick.received_at).total_seconds(), source)
+                if rule.mode == "held" and zone in {"STOP", "TARGET1", "TARGET2"}:
+                    self.diagnostics.count("local_ai_review_price")
             if applied and self.desktop_notice:
+                self.diagnostics.count("desktop_dispatch")
                 try:
                     self.desktop_notice()
                 except OSError:
-                    pass
+                    self.diagnostics.count("desktop_dispatch_error")
             self.zones[rule.identity] = zone
             update = True
         if update:
@@ -330,5 +368,6 @@ class PersonalAlerts:
             "unread": unread,
             "phase": self.manager.session_phase,
             "dropped": self.drops,
+            "diagnostics": self.diagnostics.report(self.drops, [r["status"] for r in rows]),
             "error": self.error,
         }

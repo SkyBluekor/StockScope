@@ -14,6 +14,7 @@ from statistics import correlation, fmean, stdev
 from app.prospective.models import digest_json
 from .gainers import _read
 from .kst import SEOUL_TZ
+from .position_study import evaluate_cohort, summarize as position_summary
 from .session_calendar_s21 import closure_evidence, unresolved_weekdays
 
 
@@ -126,7 +127,7 @@ def signal(item, bars, friction=0):
     high = max(float(b["high"]) for b in bars[:-1])
     return dict(code=item["code"], mom=close/float(bars[0]["close"])-1,
                 failed=float(bars[-1]["high"]) > high > close, room=room,
-                stop=stop, target=target, close=close)
+                stop=stop, target=target, target2=risk.get("target2_price"), close=close)
 
 
 def selection(items):
@@ -163,10 +164,11 @@ def _summary(rows):
                 sharpe=fmean(periods)/stdev(periods) if len(periods)>=2 and stdev(periods)>0 else None)
 
 
-def compare(archive, db, market, cutoff, horizon, cost_bp, slip_bp):
-    days = series_days(db,market,cutoff.strftime("%Y%m%d"), 151)
+def compare(archive, db, market, cutoff, horizon, cost_bp, slip_bp, capital=None):
+    days = series_days(db,market,cutoff.strftime("%Y%m%d"), 501 if capital is not None else 151)
     counts, loss = Counter(), Counter()
     records, correlations = [], []
+    managed, management_excluded = [], Counter()
     if len(days) <= 20+horizon:
         return {"status":"INSUFFICIENT"}
     # Each cohort must have completed before next day's pre-market. One
@@ -214,13 +216,15 @@ def compare(archive, db, market, cutoff, horizon, cost_bp, slip_bp):
                 counts["empty"] += 1
                 continue
             until = i+horizon
-            items = [signal(item,prices(db,market,item["code"],window[:21]), (cost_bp+2*slip_bp)/10000) for item in selected]
+            histories = {item["code"]:prices(db,market,item["code"],window[:21]) for item in selected}
+            items = [signal(item,histories[item["code"]], (cost_bp+2*slip_bp)/10000) for item in selected]
             picks = selection(items)
-            outcomes, details = {}, {}
+            outcomes, details, futures = {}, {}, {}
             for r in items:
                 bars = prices(db,market,r["code"],window[21:])
                 if not bars or not all(map(bar_ok,bars)) or not adjusted_basis([r]+bars):
                     raise ValueError("exit unknown")
+                futures[r["code"]] = bars
                 first,last = bars[0],bars[-1]
                 # Single-price day: order queue and exit feasibility unknown.
                 if float(first["high"]) == float(first["low"]):
@@ -260,6 +264,24 @@ def compare(archive, db, market, cutoff, horizon, cost_bp, slip_bp):
             records.append({"benchmark":benchmark,"day":days[i],"exit":days[i+horizon],
                             "scores":{name:_score(group,outcomes) for name,group in picks.items()}})
             versions.add(run["scanner_version"])
+            if capital is not None:
+                try:
+                    rows = db.execute("""SELECT row_json FROM main_index_daily
+                        WHERE market=? AND bas_dd BETWEEN ? AND ? ORDER BY bas_dd""",
+                        (market,window[0],window[20])).fetchall()
+                    if len(rows)!=21:
+                        raise ValueError("index history")
+                    closes=[float(json.loads(r[0])["close"]) for r in rows]
+                    if not all(isfinite(x) and x>0 for x in closes):
+                        raise ValueError("index history")
+                    regime=("UP" if closes[-1]>fmean(closes[-20:]) and closes[-1]>closes[0] else
+                            "DOWN" if closes[-1]<fmean(closes[-20:]) and closes[-1]<closes[0] else "SIDE")
+                    group = [r for r in picks["base"] if r["room"] and isinstance(r["target2"],(int,float))
+                             and r["target2"]>r["target"]]
+                    managed.append({"day":days[i],"regime":regime,
+                        "outcomes":evaluate_cohort(group,histories,futures,regime,capital,cost_bp,slip_bp)})
+                except (ValueError,KeyError,TypeError,ArithmeticError):
+                    management_excluded["plan_or_fill_unconfirmed"] += 1
         except (ValueError,KeyError,TypeError,AttributeError,OverflowError):
             counts["invalid"] += 1
     summaries = {name:_summary([r["scores"][name] for r in records])
@@ -276,13 +298,14 @@ def compare(archive, db, market, cutoff, horizon, cost_bp, slip_bp):
                 ic=fmean(ic) if ic else None, rank_ic=fmean(rank_ic) if rank_ic else None,
                 better=sum(d > 0 for d in delta), worse=sum(d < 0 for d in delta),
                 ic_days=len(ic), delta=fmean(delta) if delta else None,
+                management=position_summary(managed,management_excluded,capital) if capital is not None else None,
                 first=records[0]["day"] if records else None, last=records[-1]["exit"] if records else None,
                 blocks=[{"start":records[n]["day"],"n":len(delta[n:n+10]),"delta":fmean(delta[n:n+10])}
                         for n in range(0,len(delta),10)])
 
 
-def study(simulation, prices_path, market, cutoff, horizon, cost_bp, slip_bp):
+def study(simulation, prices_path, market, cutoff, horizon, cost_bp, slip_bp, capital=None):
     if not simulation.is_file() or not prices_path.is_file():
         return {"status":"INSUFFICIENT"}
     with closing(_read(simulation)) as archive, closing(_read(prices_path)) as db:
-        return compare(archive,db,market,cutoff,horizon,cost_bp,slip_bp)
+        return compare(archive,db,market,cutoff,horizon,cost_bp,slip_bp,capital)

@@ -297,3 +297,41 @@ async def test_background_after_touch_requires_closed_bar_and_deduplicates(api_e
     assert runtime.store.advisory(rule,sample,"REGULAR",flow,verdict)
     assert not runtime.store.advisory(rule,sample,"REGULAR",flow,verdict)
     assert runtime.store.inbox()[0][0]["zone"] == "ADVICE"
+
+
+@pytest.mark.asyncio
+async def test_diagnostic_counts_and_same_zone_price_update(api_env,runtime):
+    await runtime.configure(**setup_rule(api_env))
+    first, second = _snapshot(5,"101"),_snapshot(6,"102")
+    await runtime.ingest(KEY, first)
+    version = runtime.version
+    await runtime.ingest(KEY, second)
+    assert runtime.version != version
+    await runtime.ingest(KEY, first)
+    late = replace(_snapshot(7,"89"), received_at=BASE_TIME-timedelta(seconds=100))
+    await runtime.ingest(KEY, late)
+    await runtime.ingest(KEY, _snapshot(8,"89"))
+    report=(await runtime.snapshot())["diagnostics"]
+    assert report["counts"]["accepted_ws"]==3
+    assert report["counts"]["duplicate_or_reordered"]==1
+    assert report["counts"]["rejected_stale"]==1
+    assert report["latency"]["receipt_to_evaluation"]["n"]==3
+    assert report["counts"]["events_saved"]>=1
+    assert report["upstream_missing"] is None
+    assert "005930" not in str(report)
+    for _ in range(515):
+        runtime.offer(KEY,second)
+    assert runtime.drops==3
+    assert runtime.diagnostics.report(runtime.drops,[])["queue_drop_pct"]==pytest.approx(300/515)
+
+
+def test_diagnostic_interval_and_visible_dedup():
+    from app.watch.diagnostics import WatchDiagnostics
+    d=WatchDiagnostics()
+    for i in range(1,101):
+        d.measure("delay",i/1000)
+    d.acknowledge([(1,BASE_TIME)],BASE_TIME+timedelta(seconds=1))
+    d.acknowledge([(1,BASE_TIME)],BASE_TIME+timedelta(seconds=2))
+    r=d.report(0,[])
+    assert r["latency"]["delay"]=={"n":100,"mean_ms":50.5,"p95_ms":95.0}
+    assert r["counts"]["visible_acks"]==1

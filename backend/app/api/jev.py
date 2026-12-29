@@ -705,9 +705,16 @@ async def request_jev_manual_review(
 
 
 @router.get("/stock-choice/setup")
-def stock_choice_setup_status() -> dict[str, object]:
+def stock_choice_setup_status(request: Request) -> dict[str, object]:
     """Read-only local capability. No model lookup, key material or external permissions."""
-    return choice_setup.setup_status(_db())
+    result = choice_setup.setup_status(_db())
+    alerts = getattr(request.app.state, "price_alerts", None)
+    if alerts is not None:
+        counts = alerts.diagnostics.counts
+        result["local_triage"] = {"price_events": counts["local_ai_review_price"],
+                                  "context_events": counts["local_ai_review_context"],
+                                  "automatic_calls": 0, "reason": "SOURCE_RIGHTS_HOLD"}
+    return result
 
 
 class LocalChoiceSetting(BaseModel):

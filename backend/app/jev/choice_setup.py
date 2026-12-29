@@ -13,7 +13,7 @@ from dotenv import dotenv_values
 from app.core.config import PROJECT_ROOT
 from .stock_choice_authored_b4 import TABLE, MODEL_REGISTRY, migrate_authored_b4
 from .stock_choice_catalog import (
-    StockChoiceCatalog, StockChoiceStorageError, _connect, migrate_stock_choice, daily_limit, today_start,
+    StockChoiceCatalog, StockChoiceStorageError, _connect, migrate_stock_choice, daily_limit, today_start, daily_token_limit, daily_token_reservation,
 )
 from .typesafe_provider import load_typesafe_jev_api_key
 
@@ -69,7 +69,7 @@ def review_activity(path: Path) -> dict | None:
                        (SELECT status FROM jev_stock_choice_review ORDER BY requested_at DESC,rowid DESC LIMIT 1) AS last_status
                 FROM jev_stock_choice_review
             """, (today_start(),)).fetchone()
-            return dict(row, daily_limit=daily_limit())
+            return dict(row, daily_limit=daily_limit(), token_limit=daily_token_limit(), token_reserved=daily_token_reservation(db))
     except (sqlite3.Error, StockChoiceStorageError):
         return None
 

@@ -472,3 +472,38 @@ jobs:
       - name: Verify JEV-LIVE-01 TypeSafe V4 service integration (Windows HTTP mock, no network)
         shell: powershell
         run: .\\.venv\\Scripts\\python.exe -m tools.data.jev_live_01_synthetic_smoke --mode mock
+
+      - name: Verify update transaction and failure recovery on Windows
+        shell: powershell
+        run: .\.venv\Scripts\python.exe -m pytest -q -c .\backend\pyproject.toml .\backend\tests\test_desktop_recovery.py
+
+  release:
+    name: Publish verified StockScope 0.6.1
+    needs: [backend, frontend, fresh-clone-windows]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/p0-01-mvp-c1-c2-integration-20261022' && contains(github.event.head_commit.message, '[release v0.6.1]')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: StockScope-Windows
+          path: release
+      - name: Publish exact tested installer
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_SHA: ${{ github.sha }}
+        run: |
+          cd release
+          test -s StockScopeSetup.exe
+          sha256sum StockScopeSetup.exe > StockScopeSetup.exe.sha256
+          if gh release view v0.6.1 >/dev/null 2>&1; then
+            echo 'Release already exists; refusing replacement.'; exit 1
+          fi
+          gh release create v0.6.1 StockScopeSetup.exe StockScopeSetup.exe.sha256 --target "$RELEASE_SHA" --draft --title 'StockScope 0.6.1' --notes 'Verified CI installer. Local KIS diagnostics, shadow management study, Jev usage limits and update recovery. Real-account and strategy performance validation pending; no new production strategy activated.'
+          EXPECTED=$(cut -d' ' -f1 StockScopeSetup.exe.sha256)
+          ACTUAL=$(gh api "repos/$GH_REPO/releases/tags/v0.6.1" --jq '.assets[] | select(.name=="StockScopeSetup.exe") | .digest')
+          test "$ACTUAL" = "sha256:$EXPECTED"
+          gh release edit v0.6.1 --draft=false --latest
+          gh release view v0.6.1 --json url,isDraft,assets

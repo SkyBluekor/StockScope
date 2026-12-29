@@ -38,6 +38,27 @@ def daily_limit():
         return 0
 
 
+# Reserve a conservative allowance per request, including uncertain billing.
+# The provider controls its tokenizer; this is not an upstream hard token limit.
+REQUEST_TOKEN_ALLOWANCE = 12000
+
+
+def daily_token_limit():
+    try:
+        return max(0, int(os.getenv("STOCKSCOPE_JEV_CHOICE_DAILY_TOKENS", "120000")))
+    except ValueError:
+        return 0
+
+
+def daily_token_reservation(db):
+    return db.execute("""SELECT COALESCE(SUM(CASE
+        WHEN status='VALID' AND json_valid(usage_json) THEN
+          MAX(?, COALESCE(json_extract(usage_json,'$.input_tokens'),0)
+                 + COALESCE(json_extract(usage_json,'$.output_tokens'),0))
+        ELSE ? END),0) FROM jev_stock_choice_review WHERE requested_at>=?""",
+        (REQUEST_TOKEN_ALLOWANCE,REQUEST_TOKEN_ALLOWANCE,today_start())).fetchone()[0]
+
+
 def today_start():
     return datetime.now(timezone(timedelta(hours=9))).replace(
         hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
@@ -228,6 +249,8 @@ class StockChoiceCatalog:
                                (today_start(),)).fetchone()[0]
             if count >= daily_limit():
                 raise StockChoiceStorageError("CHOICE_DAILY_LIMIT")
+            if daily_token_reservation(db)+REQUEST_TOKEN_ALLOWANCE>daily_token_limit():
+                raise StockChoiceStorageError("CHOICE_TOKEN_LIMIT")
             db.execute("""INSERT INTO jev_stock_choice_review(
                 id,review_identity,canonical_capture_id,sample_index,market,ticker,
                 snapshot_hash,input_hash,question_hash,model_requested,

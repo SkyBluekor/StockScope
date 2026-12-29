@@ -522,8 +522,9 @@ def _screen_store():
 
 
 @router.get("/market/screen-study")
-def screen_comparison(market: Literal["KOSPI", "KOSDAQ"], horizon: Literal["1", "5"] = "5",
-                      cost_bp: int = Query(30, ge=0, le=500), slip_bp: int = Query(5, ge=0, le=500)):
+def screen_comparison(market: Literal["KOSPI", "KOSDAQ"], horizon: Literal["1", "5", "10", "20"] = "5",
+                      cost_bp: int = Query(30, ge=0, le=500), slip_bp: int = Query(5, ge=0, le=500),
+                      capital: int | None = Query(None, ge=1000, le=100000000)):
     import sqlite3
     from app.core.config import PROJECT_ROOT
     from app.market.screen_study import study
@@ -531,7 +532,7 @@ def screen_comparison(market: Literal["KOSPI", "KOSDAQ"], horizon: Literal["1", 
     ledger = Path(os.getenv("STOCKSCOPE_SIM_DB") or PROJECT_ROOT / "backend/runtime/simulation/simulation.db")
     try:
         return study(ledger, _screen_store(), market, date.fromisoformat(_today_kst_iso()),
-                     int(horizon), cost_bp, slip_bp)
+                     int(horizon), cost_bp, slip_bp, capital)
     except (sqlite3.Error, ValueError, TypeError, AttributeError) as exc:
         raise HTTPException(status_code=503, detail="저장 기록 조회 실패") from exc
 
