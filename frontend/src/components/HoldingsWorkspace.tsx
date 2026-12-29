@@ -2293,8 +2293,9 @@ export default function HoldingsWorkspace({ watchBands, target, onAlerts, onAnal
     snapshot.pnl!=null && snapshot.expires && snapshot.expires!==expiredReceipt && snapshot.expires>Date.now() &&
     selectedMarketSession?.quote_polling_allowed && !selectedMarketPaused && selectedMarketSession.phase!=="UNKNOWN" &&
     (!freshQuote || Date.parse(snapshot.received)>Date.parse(freshQuote.received_at) ||
-      (Date.parse(snapshot.received)===Date.parse(freshQuote.received_at) &&
-        Number(snapshot.price)===Number(freshQuote.current_price) && (!planQuote || !usingLivePerformance))) ? snapshot : null;
+      // A newer tick at the same price leaves the validated plan comparison
+      // unchanged. Preserve the original receipt and its original expiry.
+      (Number(snapshot.price)===Number(freshQuote.current_price) && (!planQuote || !usingLivePerformance))) ? snapshot : null;
   const receipt=shared ?? closedSnapshot;
   const matchedAction=receipt?.actions.find(a=>a.id===account?.position_id &&
     a.planId===plan?.plan_id && a.version===plan?.version);
@@ -2709,7 +2710,8 @@ export default function HoldingsWorkspace({ watchBands, target, onAlerts, onAnal
                 marketSession={selectedMarketSession}
                 marketSessionLoading={selectedMarketSessionLoading}
                 refreshLabel="시세 재평가"
-                receipt={receipt?.received && receipt.price ? {price:receipt.price,received:receipt.received,closed:receipt.closed}:undefined}
+                receipt={receipt?.received && receipt.price && (!freshQuote || Date.parse(receipt.received)>Date.parse(freshQuote.received_at))
+                  ? {price:receipt.price,received:receipt.received,closed:receipt.closed}:undefined}
                 onRefresh={reprice}
               />
 

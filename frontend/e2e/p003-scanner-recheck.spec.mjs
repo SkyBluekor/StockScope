@@ -3391,7 +3391,14 @@ test("Holding refresh prepares new prices once, waits for consent, then evaluate
     performance:{...identity,valuation:{available:true,market_date:null,price:"11500"},positions:[pos],
       aggregate:{available:true,position_count:1,potential_overlap:false,cost_basis:pos.cost_basis,market_value:"115000",unrealized_pnl:"-5000"}}}));
   await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
-  await expect(page.locator(".portfolio-snapshot .holding-next")).toContainText("보유 유지");
+  const summary=page.locator(".portfolio-snapshot .holding-next");
+  await expect(summary).toContainText("보유 유지");
+  // Reprice only the selected stock. The earlier overview still has the
+  // same price, and the proximity endpoint is unavailable in this fixture.
+  const firstReceipt=received_at;
+  await page.getByRole("button",{name:"시세 재평가"}).click();
+  await expect.poll(()=>received_at).not.toBe(firstReceipt);
+  await expect(summary).toContainText("보유 유지");
   await page.getByRole("button",{name:"지금 다시 판단"}).click();
   const panel=page.locator("#holdings-decision-panel");
   await expect(panel.getByRole("group",{name:"새 관리 계획 적용 확인"})).toContainText("11,000원 → 11,800원");
