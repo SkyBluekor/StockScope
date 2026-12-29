@@ -13,7 +13,7 @@ from dotenv import dotenv_values
 from app.core.config import PROJECT_ROOT
 from .stock_choice_authored_b4 import TABLE, MODEL_REGISTRY, migrate_authored_b4
 from .stock_choice_catalog import (
-    StockChoiceCatalog, StockChoiceStorageError, _connect, migrate_stock_choice,
+    StockChoiceCatalog, StockChoiceStorageError, _connect, migrate_stock_choice, daily_limit, today_start,
 )
 from .typesafe_provider import load_typesafe_jev_api_key
 
@@ -62,10 +62,14 @@ def review_activity(path: Path) -> dict | None:
                 SELECT COUNT(*) AS requests, COUNT(CASE WHEN status='VALID' THEN 1 END) AS successes,
                        MAX(CASE WHEN status='VALID' THEN completed_at END) AS last_success,
                        MAX(requested_at) AS last_request,
+                       COUNT(CASE WHEN requested_at >= ? THEN 1 END) AS today,
+                       SUM(CASE WHEN status='VALID' AND json_valid(usage_json) THEN
+                           json_extract(usage_json, '$.input_tokens') + json_extract(usage_json, '$.output_tokens') END) AS tokens,
+                       (SELECT error_code FROM jev_stock_choice_review ORDER BY requested_at DESC,rowid DESC LIMIT 1) AS last_error,
                        (SELECT status FROM jev_stock_choice_review ORDER BY requested_at DESC,rowid DESC LIMIT 1) AS last_status
                 FROM jev_stock_choice_review
-            """).fetchone()
-            return dict(row)
+            """, (today_start(),)).fetchone()
+            return dict(row, daily_limit=daily_limit())
     except (sqlite3.Error, StockChoiceStorageError):
         return None
 

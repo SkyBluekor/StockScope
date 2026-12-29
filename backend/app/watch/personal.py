@@ -37,6 +37,8 @@ class Rule:
     revision: str
     position_id: str | None = None
     account: str | None = None
+    quantity: str | None = None
+    average: str | None = None
     stop: str | None = None
     target1: str | None = None
     target2: str | None = None
@@ -147,7 +149,7 @@ def _rules(conn, config, path):
         ]
     positions = conn.execute(
         """
-        SELECT p.id AS position_id,a.display_name AS account,m.id,m.plan_version,
+        SELECT p.id AS position_id,p.current_quantity,p.current_average_price,a.display_name AS account,m.id,m.plan_version,
                m.stop_price,m.target1_price,m.target2_price
         FROM holding_position p JOIN position_account a ON p.position_account_id=a.id
         LEFT JOIN holding_management_plan m ON m.position_id=p.id AND m.status='ACTIVE'
@@ -161,6 +163,7 @@ def _rules(conn, config, path):
             **base,
             position_id=p["position_id"],
             account=p["account"],
+            quantity=p["current_quantity"], average=p["current_average_price"],
             revision=f"{p['id']}:{p['plan_version']}",
             stop=p["stop_price"],
             target1=p["target1_price"],

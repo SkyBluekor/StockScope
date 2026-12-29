@@ -80,6 +80,9 @@ export function JevSetupProvider({children}:{children:ReactNode}) {
         <div><dt>의견 저장소</dt><dd>{!state ? "확인 실패" : needsStorage ? "초기 설정 필요" : state.storage==="READY" ? "준비됨" : "확인 필요"}</dd></div>
         <div><dt>TypeSafe 모델</dt><dd>{state?.model ?? (expired ? "확인 만료" : "연결 전")}</dd></div>
         <div><dt>이 PC의 의견 검토</dt><dd>{activity ? "요청 기록 "+activity.requests+"건 · 응답 확인 "+activity.successes+"건" : "기록 확인 불가"}</dd></div>
+        {activity?.today!=null && <div><dt>오늘 요청 · 한국 시간</dt><dd>{activity.today} / {activity.daily_limit}건</dd></div>}
+        {activity?.tokens!=null && <div><dt>확인된 누적 사용량</dt><dd>{activity.tokens.toLocaleString()} 토큰</dd></div>}
+        {activity?.last_error && <div><dt>최근 요청 오류</dt><dd>{jevProblem(activity.last_error)}</dd></div>}
         {activity && <><div><dt>마지막 요청 기록</dt><dd>{at(activity.last_request)}</dd></div>
           <div><dt>마지막 응답 확인</dt><dd>{at(activity.last_success)}</dd></div></>}
       </dl>

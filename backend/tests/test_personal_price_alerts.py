@@ -253,3 +253,20 @@ async def test_inactive_sources_and_missing_plan_are_not_live(api_env, runtime):
     assert not runtime.keys
     with pytest.raises(ValueError):
         await runtime.configure(**setup_rule(api_env))
+
+
+@pytest.mark.asyncio
+async def test_rest_recovery_requires_trade_time_and_deduplicates(api_env, runtime):
+    await runtime.configure(**setup_rule(api_env))
+    runtime.manager.is_subscription_ready = lambda key: False
+    runtime.fallback = lambda: None
+    notices = []
+    runtime.desktop_notice = lambda: notices.append(True)
+    tick = replace(_snapshot(5, "89"), transport="REST")
+    await runtime.ingest(KEY, replace(tick, provider_timestamp=None))
+    assert runtime.store.inbox()[1] == 0
+    await runtime.ingest(KEY, tick)
+    runtime.manager.is_subscription_ready = lambda key: True
+    await runtime.ingest(KEY, _snapshot(6, "88"))
+    assert runtime.store.inbox()[1] == 1
+    assert notices == [True]

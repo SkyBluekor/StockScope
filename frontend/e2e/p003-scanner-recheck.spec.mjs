@@ -3354,7 +3354,7 @@ test("Holding refresh prepares new prices once, automatically applies protection
     return fulfill(r,{...stock.current_analysis,data_freshness:{status:"UPDATED"}});
   });
   await page.route("**/api/holdings/positions/r05-position/decisions/evaluate",r=>{
-    expect(r.request().postDataJSON()).toEqual({});
+    expect(r.request().postDataJSON().fee).toBeGreaterThanOrEqual(0);
     const applied=version===1;
     if(applied){version++;calls.push("apply");}
     calls.push("evaluate-"+version);
@@ -3497,5 +3497,30 @@ test("Holding target review waits for a close, protects a one-share winner and r
   await page.locator(".portfolio-nav").getByRole("button",{name:"기록",exact:true}).click();
   await expect(page.locator(".portfolio-history")).toContainText("목표 도달 복기 · 3건");
   expect(writes).toEqual([]);
+  expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
+});
+
+test("Action pulse orders live holdings by urgency and removes expired quotes",async({page})=>{
+  const {pageErrors}=await setup(page);
+  await page.route("**/api/market/dashboard**",r=>fulfill(r,{detail:"offline"},503));
+  const now=Date.now();
+  await page.clock.setFixedTime(new Date(now));
+  const common={market:"KOSPI",status:"LIVE",mode:"held",environment:"real",revision:"plan:1",stop:"90",
+    target1:"120",target2:"130",average:"100",quantity:"1",trade_at:new Date(now).toISOString()};
+  let stale=false;
+  await page.route("**/api/watch/price-alerts**",route=>fulfill(route,{
+    rules:[{...common,name:"보유A",stock_id:"a",position_id:"a",ticker:"111111",price:"115"},
+      {...common,name:"보유B",stock_id:"b",position_id:"b",ticker:"222222",price:"89"}]
+      .map(rule=>({...rule,status:stale?"STALE":"LIVE"})),events:[],version:"1",phase:"REGULAR",error:false,unread:0,dropped:0
+  }));
+  await page.evaluate(()=>window.dispatchEvent(new StorageEvent("storage",{key:"stockscope.alerts.active",newValue:"true"})));
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"오늘",exact:true}).click();
+  const pulse=page.getByRole("region",{name:"실시간 대응"});
+  await expect(pulse.getByRole("button").first()).toContainText("손절선 이탈");
+  await expect(pulse).toContainText("보유A");
+  stale=true;
+  await expect(pulse).toHaveCount(0);
+  await page.getByRole("button",{name:"앱 설정",exact:true}).click();
+  await expect(page.getByRole("dialog",{name:"앱 설정"})).toContainText("설정 내보내기");
   expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
 });

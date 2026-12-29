@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { readBudget } from "../services/seedPlan";
+import { readBudget, seedPlan } from "../services/seedPlan";
 import type { Entry as PriceEvent } from "./PriceAlerts";
 import { addScenario, observedTouch, reassess, tradingDay, validFlow, windowMs, won,
   type Evidence,type Review,type Sample,type Touch } from "./targetFlow";
@@ -171,7 +171,12 @@ export function TargetJournal({stock,code,market,position,before}:{stock:string;
 
 export function AddScenario({sample:s}:{sample:Sample}){
   const [qty,setQty]=useState("1"), [cash,setCash]=useState(""), [risk,setRisk]=useState("");
-  const fee=readBudget().fee;
+  const [assets,setAssets]=useState("");
+  const budget=readBudget(), fee=budget.fee;
+  const cap=seedPlan(budget)?.cap;
+  const before=Math.max(0,Math.ceil(s.qty*(s.avg*(1+fee/100)-s.stop)));
+  const weight=Number(assets)>0 && Number(assets)>=s.qty*s.price+Number(cash) ?
+    ((s.qty+Number(qty))*s.price/Number(assets)*100).toFixed(1)+"%" : null;
   const result=addScenario(s,Number(qty),Number(cash),Number(risk),fee);
   return <details className="target-flow"><summary>추가 매수 가정 · 손실 계산</summary>
     <small>현재가 {won(s.price)} · 왕복 비용 {fee}% 반영 · 매수 추천 아님</small>
@@ -180,8 +185,11 @@ export function AddScenario({sample:s}:{sample:Sample}){
       <label>가용 현금 <input type="number" min="1" value={cash} onChange={e=>setCash(e.target.value)}/>원</label>
       <label>종목 손실 한도 <input type="number" min="1" value={risk} onChange={e=>setRisk(e.target.value)}/>원</label>
     </div>
-    {result?<><p>필요 금액 {won(result.need)} · 변경 평단 {won(result.average)} · 손절 시 예상 손실 {won(result.loss)}</p>
-      <strong>{result.cashExceeded?"현금 부족":result.riskExceeded?"손실 한도 초과":"입력 한도 이내 · 추가 매수 근거 별도 확인"}</strong>
+    <label>총자산 (선택) <input type="number" min="1" value={assets} onChange={e=>setAssets(e.target.value)}/>원</label>
+    {result?<><p>{s.price<s.avg?"물타기 · 반등 근거 확인 전 보류":"추가 매수 · 추세와 잔여 상승 여력 확인"} · 필요 금액 {won(result.need)} · 변경 평단 {won(result.average)} · 손절 시 예상 손실 {won(result.loss)}</p>
+      <p>비용 포함 본전 약 {won(Math.ceil(result.average*(1+fee/100)))} · 손실 위험 {won(before)} → {won(result.loss)}
+        {weight && " · 매수 후 비중 "+weight}</p>
+      <strong>{result.cashExceeded?"현금 부족":result.riskExceeded?"손실 한도 초과":cap && s.qty*s.price+result.need>cap?"종목 예산 초과":"입력 한도 이내 · 추가 매수 근거 별도 확인"}</strong>
       <small>가격 급락이나 체결 지연으로 실제 손실은 더 커질 수 있어요.</small></>:
       <small>{s.price<=s.stop?"손절 기준 도달 · 추가 매수 보류":"수량·현금·손실 한도를 입력하세요."}</small>}
   </details>;

@@ -1,3 +1,4 @@
+import {readBudget} from "../services/seedPlan";
 import { useEffect, useMemo, useState } from "react";
 import TabIcon from "./TabIcon";
 import {
@@ -145,6 +146,35 @@ function optionStateText(state: string) {
   return state;
 }
 
+type Exit = {pnl:string;reason:string};
+type Comparison = {n:number;old:Exit;new:Exit;hold:Exit;next_open:Exit};
+function PlanComparison({id,review}:{id:string;review:string}){
+  const [rows,setRows]=useState<Comparison[]>();
+  const [failed,setFailed]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [slip,setSlip]=useState("5");
+  async function load(){
+    setBusy(true); setFailed(false);
+    try{
+      const response=await fetch("/api/holdings/positions/"+encodeURIComponent(id)+"/reviews/"+
+        encodeURIComponent(review)+"/comparison?slip_bps="+Number(slip),{cache:"no-store"});
+      if(!response.ok)throw Error();
+      const data=await response.json();
+      if(!Array.isArray(data.rows))throw Error();
+      setRows(data.rows);
+    }catch{setFailed(true);}finally{setBusy(false);}
+  }
+  return <details><summary>변경 전후 모의 비교</summary>
+    <small>다음 거래일부터 종가로 손절·1차 목표 확인 후 다음 시가 전량 매도 가정. 미도달 시 기간 마지막 시가 기준.</small>
+    <label>매도 슬리피지(0.01% 단위) <input type="number" min="0" max="1000" value={slip}
+      disabled={busy} onChange={e=>{setSlip(e.target.value);setRows(undefined);}}/></label>
+    <button disabled={busy||!/^\d+$/.test(slip)||Number(slip)>1000} onClick={()=>void load()}>성과 확인</button>
+    {failed?"저장 시세 확인 필요":rows?.length===0?"이후 확정 일봉 부족":rows?.map(r=>
+      <p key={r.n}>{r.n}일 · 이전 {money(r.old.pnl)} ({r.old.reason}) → 적용 {money(r.new.pnl)} ({r.new.reason})
+        <small> · 계속 보유 {money(r.hold.pnl)} · 다음 시가 매도 {money(r.next_open.pnl)}</small></p>)}
+  </details>;
+}
+
 export default function HoldingDecisionPanel({
   positions,
   data,
@@ -188,7 +218,7 @@ export default function HoldingDecisionPanel({
         setError("분석 또는 보유 정보 갱신 실패 · 기존 계획 유지");
         return;
       }
-      const {decision,review:result} = await evaluateHoldingDecision(positionId,onPrepare ? change??{} : undefined);
+      const {decision,review:result} = await evaluateHoldingDecision(positionId,onPrepare ? {fee:readBudget().fee,...change} : undefined);
       if(result) setLog(rows=>[result,...rows].slice(0,20));
       const context=await onContextChanged?.();
       if (!onPrepare) {
@@ -346,15 +376,18 @@ export default function HoldingDecisionPanel({
         <small> · {new Date(last.time).toLocaleString("ko-KR")}</small>
         {last.applied && last.before && last.candidate && <div>손절 {money(last.before.levels[0])} → {money(last.candidate.levels[0])}</div>}
         {last.approval && last.candidate && <div>손절 {money(last.before?.levels[0])} → {money(last.candidate.levels[0])}
-          {" · "}손절 시 손익 {money(last.candidate.at_stop)} (비용 전){" "}
+          {" · "}손절 시 손익 {money(last.candidate.at_stop)} (왕복 {last.fee}%){" "}
           <button disabled={loading || !!busyPositionId} onClick={()=>void evaluate(position,{approval:last.approval,restore:last.restore})}>손절가 하향 승인</button></div>}
         {last.undo && !last.approval && <button disabled={loading || !!busyPositionId} onClick={()=>void evaluate(position,{restore:last.undo})}>이전 계획 복원</button>}
       </div>}
-      {log.length>0 && <details><summary>판단 이력 · 비용 전 손익 비교</summary>
-        {log.map((item,i)=><p key={i}>{new Date(item.time).toLocaleString("ko-KR")} · {item.reason}
+      {log.length>0 && <details><summary>판단 이력 · 예상 손익 비교</summary>
+        {log.map((item,i)=><div key={item.id??i}>{new Date(item.time).toLocaleString("ko-KR")} · {item.reason} · 왕복 {item.fee}%
+          {item.flow?.signal && <small> · 장중 미완성 일봉 · RSI {item.flow.signal.rsi?.toFixed(1)} · 20일선 {money(String(item.flow.signal.ma20))} · {item.flow.signal.risk[0]??"추가 위험 미감지"}</small>}
           {[item.before,item.candidate].map((v,j)=>v && <span key={j} style={{display:"block"}}>
             {j?"제안":"기존"} · 손절 시 {money(v.at_stop)} · 1차 도달 시 {money(v.at_target)} · 손익비 {v.reward_risk??"—"}
-          </span>)}</p>)}
+          </span>)}
+          {item.applied && item.before && item.id && <PlanComparison id={id} review={item.id}/>}
+        </div>)}
       </details>}
       {message && <div className="holding-decision-message">{message}</div>}
       {error && <div className="holding-decision-error">{error}</div>}

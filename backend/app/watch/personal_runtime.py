@@ -24,6 +24,7 @@ class PersonalAlerts:
         self,
         path,
         *,
+        fallback=None,
         manager=quote_websocket_manager,
         resolver=quote_service.resolve_key,
         settings=get_settings,
@@ -38,6 +39,8 @@ class PersonalAlerts:
         )
         self.rules = []
         self.zones = {}
+        self.desktop_notice = None
+        self.fallback = fallback
         self.keys = {}
         self.ticks = {}
         self.failures = {}
@@ -70,6 +73,31 @@ class PersonalAlerts:
             asyncio.create_task(self._refresh()),
             asyncio.create_task(self._consume()),
         ]
+
+        if self.fallback:
+            self.tasks.append(asyncio.create_task(self._recover()))
+
+    async def _recover(self):
+        # A single rotating worker for opted-in subscriptions. Keep REST out of the WS queue.
+        turn = 0
+        while True:
+            await asyncio.sleep(5)
+            if self.manager.session_phase not in PHASES or self.error:
+                continue
+            waiting = [(key, rules) for key, rules in self.keys.items()
+                       if self.quality(key, self.ticks.get(key)) != "LIVE"]
+            if not waiting:
+                continue
+            key, rules = waiting[turn % len(waiting)]
+            turn += 1
+            try:
+                response = await asyncio.to_thread(self.fallback, market=key.market, ticker=key.ticker)
+                async with self.lock:
+                    if self.keys.get(key) == rules and self.quality(key, self.ticks.get(key)) != "LIVE":
+                        await self.ingest(key, response.snapshot)
+            except Exception:
+                # No manufactured ticks when a provider is down.
+                continue
 
     async def stop(self):
         self.manager.event_hub.remove_price_listener(self.offer)
@@ -142,12 +170,13 @@ class PersonalAlerts:
     def quality(self, key, tick):
         if self.manager.session_phase not in PHASES:
             return "SESSION"
-        if not self.manager.is_subscription_ready(key):
+        rest = bool(self.fallback and tick and tick.transport == "REST")
+        if not rest and not self.manager.is_subscription_ready(key):
             return "DISCONNECTED"
         if tick is None:
             return "WAITING"
         if (
-            tick.transport != "WEBSOCKET"
+            (tick.transport != "WEBSOCKET" and not rest)
             or tick.current_price <= 0
             or (tick.market, tick.ticker, tick.venue, tick.environment)
             != (key.market, key.ticker, key.venue, key.environment)
@@ -186,6 +215,11 @@ class PersonalAlerts:
                 # An incoming price raced a plan edit, removal, or newer observation.
                 await self.reconcile()
                 return
+            if applied and self.desktop_notice:
+                try:
+                    self.desktop_notice()
+                except OSError:
+                    pass
             self.zones[rule.identity] = zone
             update = True
         if update:
@@ -231,6 +265,7 @@ class PersonalAlerts:
                     price=str(tick.current_price) if live else None,
                     zone=rule.zone(tick.current_price) if live else None,
                     trade_at=tick.provider_timestamp if tick else None,
+                    transport=tick.transport if tick else None,
                 )
             )
         items, unread = await asyncio.to_thread(self.store.inbox)

@@ -53,6 +53,8 @@ def desktop_app(api, dist, url=URL):
             return await PlainTextResponse("Forbidden", 403)(scope, receive, send)
         if scope["path"].startswith("/api/"):
             return await api(scope, receive, send)
+        if scope["path"] in {"/dashboard","/analysis","/backtest","/scanner","/simulation","/holdings"}:
+            scope = dict(scope, path="/index.html")
         if (scope["path"] not in ("/", "/index.html", "/stockscope-icon-light.png", "/stockscope-icon-dark.png")
                 and not scope["path"].startswith("/assets/")):
             return await PlainTextResponse("Not found", 404)(scope, receive, send)
@@ -106,6 +108,7 @@ def main():
             os.chdir(ROOT / "backend")
             sys.path.insert(0, str(ROOT / "backend"))
             from app.main import app
+            app.state.desktop_notice = lambda: print("ALERT", flush=True)
             server = DesktopServer(uvicorn.Config(desktop_app(app, dist), host=HOST, port=PORT,
                 log_config=None, access_log=False, proxy_headers=False, lifespan="on"))
 

@@ -73,6 +73,7 @@ def test_same_origin_and_no_credential_file_serving(tmp_path):
         return {"status": "ok"}
     with TestClient(server.desktop_app(api, tmp_path), base_url=server.URL) as client:
         assert client.get("/").text == "StockScope"
+        assert client.get("/holdings").text == "StockScope"
         assert client.get("/api/health").json() == {"status": "ok"}
         assert client.get("/.env").status_code == 404
         for hdr in ({"host": "example.com"}, {"origin": "https://example.com"}):
@@ -158,3 +159,50 @@ def test_remember_specific_browser_and_fallback_if_removed(tmp_path, monkeypatch
     choices = browser.installed()
     browser.display(server.URL, *browser.load(choices, pref), choices)
     assert opened == [[str(exe), server.URL], [str(exe), "--app=" + server.URL], server.URL]
+
+
+def test_desktop_release_integrity_and_origin(tmp_path):
+    import hashlib
+    import httpx
+    from tools.desktop import update
+    body = b"mock-installer"
+    asset = {"name": update.NAME, "digest": "sha256:" + hashlib.sha256(body).hexdigest(),
+             "size": len(body), "browser_download_url": f"https://github.com/{update.REPO}/releases/download/v9.0.0/{update.NAME}"}
+    release = dict(tag_name="v9.0.0", prerelease=False, draft=False, assets=[asset])
+    def handler(req):
+        return httpx.Response(200, json=release) if str(req.url)==update.API else httpx.Response(200, content=body)
+    with httpx.Client(transport=httpx.MockTransport(handler)) as client:
+        meta = update.latest(client)
+        update.download(client, meta, tmp_path)
+        assert (tmp_path / update.NAME).read_bytes() == body
+        asset["digest"] = "sha256:" + "0"*64
+        with pytest.raises(ValueError):
+            update.download(client, update.latest(client), tmp_path)
+        assert (tmp_path / update.NAME).read_bytes() == body
+        asset["browser_download_url"] = "https://example.org/untrusted"
+        with pytest.raises(ValueError):
+            update.latest(client)
+
+
+def test_first_install_moves_only_credentials_and_database_copies(tmp_path):
+    import sqlite3
+    from tools.desktop.transfer import import_checkout
+    old, new = tmp_path / "previous", tmp_path / "installed"
+    (old / "backend/app").mkdir(parents=True)
+    (old / "backend/app/main.py").touch()
+    (new / "backend").mkdir(parents=True)
+    (old / ".env").write_text("KRX_API_KEY=example\nSOME_PATH=private\n")
+    path = Path("backend/runtime/holdings/holdings.db")
+    (old / path.parent).mkdir(parents=True)
+    with sqlite3.connect(old / path) as db:
+        db.execute("CREATE TABLE holdings(id INTEGER)")
+        db.execute("INSERT INTO holdings VALUES(11)")
+    db.close()
+    import_checkout(old,new)
+    assert dotenv_values(new / ".env") == {"KRX_API_KEY":"example"}
+    with sqlite3.connect(new / path) as db:
+        assert db.execute("SELECT id FROM holdings").fetchone()[0] == 11
+    db.close()
+    with pytest.raises(ValueError):
+        import_checkout(old,new)
+    assert (old/path).is_file()

@@ -1,4 +1,6 @@
-import { PriceAlerts, type Entry as PriceEvent, type AlertTarget, type WatchBand } from "./components/PriceAlerts";
+import ActionPulse from "./components/ActionPulse";
+import {DesktopSettings} from "./components/DesktopSettings";
+import { PriceAlerts, type AlertFeed, type Entry as PriceEvent, type AlertTarget, type WatchBand } from "./components/PriceAlerts";
 import { JevSetupButton } from "./components/JevSetup";
 import TabIcon from "./components/TabIcon";
 import { useEffect, useRef, useState } from "react";
@@ -301,6 +303,7 @@ export default function App() {
   const [macroReferenceError, setMacroReferenceError] = useState<string | null>(null);
   const [appPage, setAppPage] = useState<AppPage>(() => pageFromPathname(window.location.pathname));
   const [view, setView] = useState(performanceView);
+  const [feed,setFeed]=useState<AlertFeed>();
   const [priceEvents,setPriceEvents]=useState<PriceEvent[]>([]);
   const [watchBands,setWatchBands]=useState<WatchBand[]>([]);
   const [alertTarget,setAlertTarget]=useState<AlertTarget|null>(null);
@@ -1072,7 +1075,8 @@ const strategyName: Record<string, string> = {
             <TabIcon name={theme === "dark" ? "sun" : "moon"}/>
             <b>{theme === "dark" ? "라이트" : "다크"}</b>
           </button>
-          <PriceAlerts onEvents={setPriceEvents} onBands={setWatchBands} target={alertTarget} onClose={()=>setAlertTarget(null)} onSelect={stock=>{
+          <DesktopSettings/>
+          <PriceAlerts onFeed={setFeed} onEvents={setPriceEvents} onBands={setWatchBands} target={alertTarget} onClose={()=>setAlertTarget(null)} onSelect={stock=>{
             setAlertJump(n=>n+1);
             openHoldingsForStock(stock);
           }}/>
@@ -1149,6 +1153,7 @@ const strategyName: Record<string, string> = {
 
       <div className="layout backtest-layout">
         <main className="content backtest-page-content">
+          {feed && appPage!=="holdings" && <ActionPulse feed={feed} visible={appPage==="dashboard"} open={openHoldingsForStock}/>}
           {appPage === "dashboard" ? (
             <MarketOverviewWorkspace
               dashboard={dashboard}

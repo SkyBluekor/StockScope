@@ -146,7 +146,7 @@ export default function MarketOverviewWorkspace({
   const upPercent = breadth?.total ? (breadth.up / breadth.total) * 100 : 0;
   const downPercent = breadth?.total ? (breadth.down / breadth.total) * 100 : 0;
   const macroHorizons = new Map(
-    (macroReference?.reference_diagnostic.horizons ?? []).map((item) => [
+    (macroReference?.reference_diagnostic?.horizons ?? []).map((item) => [
       item.feature_id,
       item,
     ]),
@@ -154,7 +154,7 @@ export default function MarketOverviewWorkspace({
   const macroValue = (featureId: MacroReferenceFeatureId) =>
     macroHorizons.get(featureId)?.current_feature_value ?? null;
   const macroDate =
-    macroReference?.reference_diagnostic.source.current_observation_date ?? null;
+    macroReference?.reference_diagnostic?.source?.current_observation_date ?? null;
 
   return (
     <section className="market-overview-workspace" aria-label="시장 현황">
@@ -317,7 +317,7 @@ export default function MarketOverviewWorkspace({
 
                 {macroReferenceLoading ? (
                   <p className="macro-reference-state">금리 참고 데이터를 확인하는 중입니다.</p>
-                ) : macroReferenceError || !macroReference ? (
+                ) : macroReferenceError || !macroReference?.reference_diagnostic ? (
                   <p className="macro-reference-state">{macroReferenceError ?? "금리 참고 데이터가 아직 준비되지 않았습니다."}</p>
                 ) : (
                   <>

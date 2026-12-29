@@ -1,3 +1,4 @@
+import {nativeWindow} from "./DesktopSettings";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import "./priceAlerts.css";
@@ -16,6 +17,7 @@ type Rule = Stock & {
   stock_id: string;
   mode: Mode;
   setting: string;
+  revision?:string; quantity?:string; average?:string;
   position_id?: string;
   account?: string;
   stop?: string;
@@ -29,11 +31,13 @@ type Rule = Stock & {
   status: string;
   zone?: string;
   price?: string;
-  trade_at?: string;
+  trade_at?: string; transport?:string;
 };
 export type WatchBand = Pick<Rule,"stock_id"|"low"|"high">;
 export type Entry = Rule & { phase?: string; revision?: string; observed?: string; seq: number; seen: boolean; zone: string; trade_at: string };
+export type AlertFeed = Data;
 type Data = {
+  phase?:string;
   version: string;
   rules: Rule[];
   events: Entry[];
@@ -42,6 +46,7 @@ type Data = {
   dropped: number;
 };
 type Props = {
+  onFeed?:(feed:Data|undefined)=>void;
   onEvents?: (events: Entry[])=>void;
   onBands?: (bands: WatchBand[])=>void;
   target: AlertTarget | null;
@@ -263,7 +268,7 @@ function Monitor({ rule: r }: { rule: Rule }) {
         </b>
         <span className={r.status === "LIVE" ? "pa-live" : "pa-warn"}>
           {r.environment === "virtual" ? "모의 · " : ""}
-          {status[r.status]}
+          {status[r.status]}{r.transport==="REST" && r.status==="LIVE"?" · REST 보완":""}
         </span>
       </div>
       <small>{summary(r)}</small>
@@ -277,7 +282,7 @@ function Monitor({ rule: r }: { rule: Rule }) {
   );
 }
 
-export function PriceAlerts({ target, onClose, onSelect, onBands, onEvents }: Props) {
+export function PriceAlerts({ target, onClose, onSelect, onBands, onEvents, onFeed }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [inbox, setInbox] = useState(false);
   const open = !!target || inbox;
@@ -318,6 +323,7 @@ export function PriceAlerts({ target, onClose, onSelect, onBands, onEvents }: Pr
   function receive(next: Data) {
     setOffline(false);
     setData(next);
+    onFeed?.(next.error?undefined:next);
     onEvents?.(next.error ? [] : next.events.filter(e=>e.mode==="held" && e.environment==="real" &&
       next.rules.some(r=>r.setting===e.setting && r.position_id===e.position_id && r.environment==="real")));
     onBands?.(next.error ? [] : next.rules.filter(rule=>rule.mode==="watch"));
@@ -336,6 +342,7 @@ export function PriceAlerts({ target, onClose, onSelect, onBands, onEvents }: Pr
     );
     if (!fresh.length) return;
     setToast(fresh.find((e) => e.zone === "STOP") ?? fresh[0]);
+    if (nativeWindow) return;
     if (!desktop) return;
     for (const e of fresh) {
       try {
@@ -363,7 +370,7 @@ export function PriceAlerts({ target, onClose, onSelect, onBands, onEvents }: Pr
     window.addEventListener("storage", sync);
     return () => window.removeEventListener("storage", sync);
   }, []);
-  const polling = active || open;
+  const polling = active || open || !!nativeWindow;
   useEffect(() => {
     if (!polling || busy) return;
     let stopped = false,
@@ -387,6 +394,7 @@ export function PriceAlerts({ target, onClose, onSelect, onBands, onEvents }: Pr
       } catch {
         if (stopped || current !== epoch.current) return;
         setOffline(true);
+        onFeed?.(undefined);
         onBands?.([]);
         onEvents?.([]);
         timer = window.setTimeout(poll, retry);

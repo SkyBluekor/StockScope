@@ -157,7 +157,9 @@ async def lifespan(_app: FastAPI):
     )
     await quote_websocket_manager.start()
     await watch_coordinator.start()
-    alerts = PersonalAlerts(holdings_db)
+    from app.quotes import quote_service
+    alerts = PersonalAlerts(holdings_db, fallback=quote_service.get_quote)
+    alerts.desktop_notice = getattr(_app.state, "desktop_notice", None)
     _app.state.price_alerts = alerts
     await alerts.start()
     try:

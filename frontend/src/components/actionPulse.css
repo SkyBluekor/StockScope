@@ -1,0 +1,10 @@
+.action-pulse {display:grid;gap:.45rem;margin:0 0 1rem}
+.action-pulse button {display:grid;grid-template-columns:minmax(8rem,1fr) 1fr 2fr auto;align-items:center;gap:.7rem;
+ text-align:left;border:1px solid #8494b638;border-left:4px solid #5488df;background:#5488df0d;
+ color:inherit;border-radius:12px;padding:1rem;font-variant-numeric:tabular-nums}
+.action-pulse button[data-priority="0"] {border-left-color:#ed5469;background:#ed546910}
+.action-pulse button[data-priority="1"] {border-left-color:#e9a64b;background:#e9a64b10}
+.action-pulse button[data-priority="2"] {border-left-color:#29ac91;background:#29ac9110}
+.action-pulse button:hover {outline:1px solid #5488df}
+.action-pulse small {opacity:.8}
+@media(max-width:760px){.action-pulse button{grid-template-columns:1fr auto}.action-pulse small{text-align:right}}

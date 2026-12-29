@@ -30,7 +30,7 @@ export const tradingDay=(ms:number)=>new Date(ms+9*3600000).toISOString().slice(
 export const windowMs=300000;
 
 export function sample(stock:string,market:string,code:string,phase:string,stamp:number,expires:number,
-    plan:HoldingManagementPlan,price:number,avg:number,qty:number): Sample | undefined {
+    plan:Pick<HoldingManagementPlan,"position_id"|"plan_id"|"version"|"stop_price"|"target1_price"|"target2_price">,price:number,avg:number,qty:number): Sample | undefined {
   const stop=Number(plan.stop_price),first=Number(plan.target1_price),second=Number(plan.target2_price);
   if (!["REGULAR","PRE_MARKET","AFTER_MARKET"].includes(phase) || !Number.isFinite(stamp) ||
       !Number.isFinite(expires) || expires<=stamp || !Number.isSafeInteger(qty) || qty<1 ||

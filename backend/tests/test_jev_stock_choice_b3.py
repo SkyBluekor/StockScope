@@ -195,6 +195,7 @@ def test_real_capture_full_route_fake_transport_one_call_persisted_reloaded(tmp_
         history = review_activity(db)
         assert history["successes"] == history["requests"] == 1
         assert history["last_success"] and history["last_status"] == "VALID"
+        assert history["tokens"] == 122 and history["today"] == 1
         assert len(calls) == 1
         saved = client.get("/api/simulation/jev/stock-choice/preview",
                            params=params).json()["latest_review"]
@@ -315,3 +316,12 @@ def test_restart_marks_reserved_unknown_billing_without_resending(tmp_path):
     assert saved[0]["status"] == "UNKNOWN_BILLING"
     assert saved[0]["error_code"] == "CHOICE_PROCESS_RESTART_UNKNOWN_BILLING"
     assert calls == []
+
+
+def test_daily_cap_blocks_new_provider_reservation(tmp_path, monkeypatch):
+    path, _ = _db(tmp_path)
+    migrate_stock_choice(path)
+    monkeypatch.setenv("STOCKSCOPE_JEV_CHOICE_DAILY_LIMIT","0")
+    with pytest.raises(StockChoiceStorageError, match="CHOICE_DAILY_LIMIT"):
+        StockChoiceCatalog(path).reserve(review_identity="a", candidate={}, input_hash="a",
+          question_hash="b", model_requested="c", request_body_sha256="d", approval_digest="e")

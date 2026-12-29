@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 from queue import Empty, Queue
 import subprocess
+import sqlite3
 import sys
 import threading
 import tkinter as tk
@@ -106,6 +107,8 @@ def spawn(messages):
     def read():
         with child.stdout:
             for line in child.stdout:
+                if NATIVE and line.strip() == b"ALERT":
+                    print("ALERT", flush=True)
                 if line.strip() in [b"BUILD", b"READY", *(b"ERROR "+s.encode() for s in ERRORS)]:
                     messages.put(line.strip().decode())
         messages.put(("EXIT", child.wait()))
@@ -119,7 +122,7 @@ def tray_commands(messages):
         with os.fdopen(0, "rb", buffering=0, closefd=False) as pipe:
             for line in pipe:
                 command = line.decode("ascii", errors="ignore").strip()
-                if command in {"open", "options", "settings"}:
+                if command in {"open", "options", "settings", "update"}:
                     messages.put(command)
                 elif command == "exit":
                     break
@@ -131,6 +134,7 @@ def tray_commands(messages):
 class Launcher:
     def __init__(self, root, smoke=False, tray=False):
         root.withdraw()
+        self.updating = False
         self.tray = tray
         self.root, self.smoke = root, smoke
         self.child = self.failure = None
@@ -311,6 +315,12 @@ class Launcher:
             self.settings.config(state="normal")
             self.connect.config(text="다시 접속", state="normal")
 
+    def update(self, release=None):
+        from .update import request
+        self.updating = True
+        folder = Path(os.environ["LOCALAPPDATA"]) / "StockScope" / "Updates"
+        threading.Thread(target=request, args=(self.messages, folder, release), daemon=True).start()
+
     def poll(self):
         self.root.after(100, self.poll)
         if self.tray and self.root.state() == "iconic":
@@ -319,7 +329,23 @@ class Launcher:
             event = self.messages.get_nowait()
         except Empty:
             return
-        if event in ("open", "options", "settings", "exit"):
+        if event == "update":
+            if not self.updating and not self.closing:
+                self.update()
+        elif isinstance(event, tuple) and event[0] in ("VERSION", "INSTALL", "UPDATE_FAILED"):
+            self.updating = False
+            if self.closing:
+                return
+            if event[0] == "UPDATE_FAILED":
+                messagebox.showerror("StockScope", "다운로드 또는 출처·무결성 확인 실패 · 현재 버전을 유지합니다.")
+            elif event[0] == "INSTALL":
+                print("INSTALL " + event[1], flush=True)
+                self.close()
+            elif not event[1]:
+                messagebox.showinfo("StockScope", "설치 가능한 새 정식 버전이 없습니다.")
+            elif messagebox.askyesno("StockScope", event[1][0] + " 다운로드 후 앱을 종료하고 설치할까요?"):
+                self.update(event[1])
+        elif event in ("open", "options", "settings", "exit"):
             self.command(event)
         elif isinstance(event, tuple):
             if event[1] and self.passed:
@@ -364,11 +390,24 @@ if __name__ == "__main__":
             folder = Path(sys.base_prefix) / "tcl" / (lib + str(version))
             if folder.is_dir():
                 os.environ[lib.upper() + "_LIBRARY"] = str(folder)
+    root = tk.Tk()
+    root.withdraw()
     if NATIVE and (ROOT / "runtime/python.exe").exists():
         from tools.data.bootstrap_runtime import bootstrap_runtime, _domain_paths, RuntimeLocations
         if not any(path.exists() for path in _domain_paths(RuntimeLocations.current()).values()):
+            if (not ENV.exists() and not (ROOT / "backend/runtime").exists() and "--smoke" not in sys.argv
+                    and messagebox.askyesno("StockScope", "이전 버전의 API 설정과 기록을 복사할까요?\n기존 프로그램을 종료한 뒤 StockScope 폴더를 선택하세요.")):
+                from tkinter import filedialog
+                from .transfer import import_checkout
+                selected = filedialog.askdirectory(initialdir=r"C:\Projects" if Path(r"C:\Projects").exists() else str(Path.home()))
+                if not selected:
+                    raise SystemExit(0)
+                try:
+                    import_checkout(Path(selected), ROOT)
+                except (OSError, ValueError, sqlite3.Error):
+                    messagebox.showerror("StockScope", "이전 폴더와 저장 공간을 확인하세요. 원본은 유지됩니다.")
+                    raise SystemExit(1)
             bootstrap_runtime()
-    root = tk.Tk()
     ui = Launcher(root, "--smoke" in sys.argv, "--tray" in sys.argv)
     if ui.smoke:
         from tempfile import TemporaryDirectory

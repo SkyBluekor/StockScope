@@ -863,7 +863,7 @@ export function getHoldingDecisionSupport(
 }
 
 type RiskScenario = { levels:string[]; at_stop:string; at_target:string; reward_risk:string|null };
-export type PlanReviewResult = { time:string; reason:string; plan_id:string|null; version:number|null; price:string|null;
+export type PlanReviewResult = { id:string; fee:string; flow?:{transport?:string;signal?:{risk:string[];rsi:number;ma20:number;regime:string}|null};time:string; reason:string; plan_id:string|null; version:number|null; price:string|null;
   applied:boolean; approval:string|null; restore:string|null; undo:string|null;
   before:RiskScenario|null; candidate:RiskScenario|null };
 
@@ -872,7 +872,7 @@ export function planReviews(id:string,signal:AbortSignal){
 }
 
 export function evaluateHoldingDecision(
-  positionId: string, manage?: {restore?:string|null; approval?:string|null},
+  positionId: string, manage?: {fee:number;restore?:string|null; approval?:string|null},
 ): Promise<{ decision: HoldingDecisionRecord; review?:PlanReviewResult }> {
   return requestJson<{ decision: HoldingDecisionRecord; review?:PlanReviewResult }>(
     `/api/holdings/positions/${encodeURIComponent(positionId)}/decisions/evaluate`,

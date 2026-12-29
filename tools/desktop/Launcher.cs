@@ -5,8 +5,20 @@ using System.IO;
 using System.Threading;
 using System.Windows.Forms;
 
+[assembly: System.Reflection.AssemblyInformationalVersion("0.6.0")]
 [assembly: System.Reflection.AssemblyFileVersion("0.6.0.0")]
 static class Launcher {
+    static string install;
+    static void InstallVerified() {
+        string path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+            "StockScope", "Updates", "StockScopeSetup.exe");
+        using (var stream = File.OpenRead(path))
+        using (var hash = System.Security.Cryptography.SHA256.Create()) {
+            if (!String.Equals(BitConverter.ToString(hash.ComputeHash(stream)).Replace("-", ""), install,
+                StringComparison.OrdinalIgnoreCase)) throw new IOException();
+            Process.Start(path, "/SILENT /NORESTART");
+        }
+    }
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool SetProcessDpiAwarenessContext(IntPtr value);
 
@@ -68,8 +80,10 @@ static class Launcher {
             tray.Text = "StockScope";
             tray.Icon = icon ?? SystemIcons.Application;
             using (var window = new StockWindow(action => Send(proc, action),tray,check)) {
-            int ready = 0;
-            proc.OutputDataReceived += (s,e) => { if (e.Data == "READY") Interlocked.Exchange(ref ready,1); };
+            int ready = 0, alert = 0;
+            proc.OutputDataReceived += (s,e) => { if (e.Data == "ALERT") Interlocked.Exchange(ref alert,1);
+                if (e.Data == "READY") Interlocked.Exchange(ref ready,1);
+                if (!check && e.Data != null && e.Data.StartsWith("INSTALL ")) install = e.Data.Substring(8); };
             proc.BeginOutputReadLine();
             menu.Items.Add("StockScope 열기", null, delegate { window.Reveal(); });
             menu.Items.Add("API 설정", null, delegate { Send(proc, "settings"); });
@@ -80,11 +94,14 @@ static class Launcher {
             menu.Items.Add("종료", null, delegate { window.Quit(); });
             tray.ContextMenuStrip = menu;
             tray.DoubleClick += delegate { window.Reveal(); };
+            tray.BalloonTipClicked += delegate { window.Reveal(); };
             tray.Visible = true;
             timer.Interval = 200;
             timer.Tick += delegate {
                 if (proc.HasExited) Application.ExitThread();
                 else if (Interlocked.Exchange(ref ready,0) == 1) window.Ready();
+                else if (Interlocked.Exchange(ref alert,0) == 1)
+                    tray.ShowBalloonTip(4000,"StockScope","가격 조건 도달 · 내 종목에서 대응을 확인하세요.", ToolTipIcon.Info);
                 else if (reopen.WaitOne(0)) window.Reveal();
             };
             timer.Start();
@@ -124,6 +141,8 @@ static class Launcher {
                 info.EnvironmentVariables.Remove("PYTHONPATH");
                 using (var proc = Process.Start(info)) {
                     int result = Supervise(proc, reopen, check);
+                    proc.WaitForExit();
+                    if (result == 0 && install != null) InstallVerified();
                     if (check || result == 0) return result;
                 }
             } catch (Exception) {}

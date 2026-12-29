@@ -232,6 +232,14 @@ jobs:
             & .\runtime\python.exe -X utf8 -m tools.desktop.launcher --smoke
             throw "Installed app failed: $($app.ExitCode)"
           }
+          $db = "$dir\backend\runtime\holdings\holdings.db"
+          $before = (Get-FileHash $db).Hash
+          $config = "$dir\.env"
+          'KRX_API_KEY=local-ci-fixture' | Set-Content -Encoding Ascii $config
+          $second = Start-Process ".\StockScopeSetup.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+          if ($second.ExitCode -or $before -ne (Get-FileHash $db).Hash -or (Get-Content $config) -ne 'KRX_API_KEY=local-ci-fixture') {
+            throw "Upgrade modified local data"
+          }
       - name: Package Windows installer
         uses: actions/upload-artifact@v4
         with:

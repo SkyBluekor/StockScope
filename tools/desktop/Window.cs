@@ -11,13 +11,11 @@ sealed class StockWindow : Form {
     readonly WebView2 browser = new WebView2();
     readonly Action<string> send;
     readonly bool smoke;
-    readonly NotifyIcon tray;
     bool started, closing;
     public int Result;
     string FileAt(string name) { return Path.Combine(folder, name); }
 
     public StockWindow(Action<string> command, NotifyIcon icon, bool check) {
-        tray = icon;
         send = command;
         smoke = check;
         Result = check ? 43 : 0;
@@ -64,7 +62,6 @@ sealed class StockWindow : Form {
                 string msg;
                 try { msg = e.TryGetWebMessageAsString(); } catch (Exception) { return; }
                 if (msg == "settings") send("settings");
-                if (msg == "alert") tray.ShowBalloonTip(4000,"StockScope","가격 조건 도달 · 내 종목에서 대응을 확인하세요.", ToolTipIcon.Info);
             };
             if (smoke) view.NavigationCompleted += async (s,e) => {
                 try {

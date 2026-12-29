@@ -730,6 +730,7 @@ def stock_decision_trade_history(
 
 
 class ReviewRequest(BaseModel):
+    fee: Decimal = Field(default=Decimal("0"), ge=0, le=5)
     restore: str | None = None
     approval: str | None = None
 
@@ -743,7 +744,7 @@ def evaluate_holding_decision(position_id: str, request: ReviewRequest | None = 
         result = {}
         if request is not None:
             result["review"] = review(service, _kis_sync_service(catalog), position_id,
-                                      restore=request.restore, approval=request.approval)
+                                      restore=request.restore, approval=request.approval, fee=request.fee)
         return {**result, "decision": service.evaluate(position_id)}
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
@@ -1579,3 +1580,22 @@ def target_outcomes(stock_id: str, day: str = Query(pattern=r"^[0-9]{8}$")):
 def holding_reviews(position_id: str):
     from app.holdings.plan_review import history
     return {"reviews": history(_catalog(), position_id)}
+
+
+@router.get("/positions/{position_id}/reviews/{review_id}/comparison")
+def compare_holding_review(position_id: str, review_id: str, slip_bps: int = Query(ge=0, le=1000)):
+    from app.holdings.plan_review import history, compare_plans
+    from app.holdings.target_flow import store_path
+    from app.market.kst import now_kst
+    catalog = _catalog()
+    record = next((r for r in history(catalog,position_id) if r.get("id")==review_id),None)
+    with catalog.connection() as db:
+        stock = db.execute("""SELECT s.market,s.ticker FROM monitored_stock s JOIN holding_position p
+                              ON s.id=p.monitored_stock_id WHERE p.id=?""", (position_id,)).fetchone()
+    if not record or not stock:
+        raise HTTPException(404, detail="비교할 최근 판단이 없어요.")
+    try:
+        return {"rows":compare_plans(store_path(), stock["market"], stock["ticker"], record,
+                                     now_kst().strftime("%Y%m%d"), slip_bps)}
+    except (ValueError, TypeError, KeyError, ArithmeticError, sqlite3.Error) as exc:
+        raise HTTPException(503, detail="저장 시세 확인 필요") from exc

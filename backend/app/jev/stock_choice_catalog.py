@@ -7,7 +7,8 @@ claimed. In-flight failures are unknown-billing and never automatically retried.
 """
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+import os
 import json
 from pathlib import Path
 import sqlite3
@@ -28,6 +29,18 @@ class StockChoiceStorageError(ValueError):
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
+
+
+def daily_limit():
+    try:
+        return max(0, int(os.getenv("STOCKSCOPE_JEV_CHOICE_DAILY_LIMIT", "10")))
+    except ValueError:
+        return 0
+
+
+def today_start():
+    return datetime.now(timezone(timedelta(hours=9))).replace(
+        hour=0, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
 
 
 def _connect(path: Path, *, readonly: bool = False) -> sqlite3.Connection:
@@ -211,6 +224,10 @@ class StockChoiceCatalog:
             if row is not None:
                 db.rollback()
                 return self._public(row), False
+            count = db.execute("SELECT count(*) FROM jev_stock_choice_review WHERE requested_at>=?",
+                               (today_start(),)).fetchone()[0]
+            if count >= daily_limit():
+                raise StockChoiceStorageError("CHOICE_DAILY_LIMIT")
             db.execute("""INSERT INTO jev_stock_choice_review(
                 id,review_identity,canonical_capture_id,sample_index,market,ticker,
                 snapshot_hash,input_hash,question_hash,model_requested,

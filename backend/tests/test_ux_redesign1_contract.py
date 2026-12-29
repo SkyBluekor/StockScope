@@ -684,7 +684,7 @@ def test_ux_redesign1j4_prioritizes_held_management_and_separates_opening_balanc
     # STALE decisions remain review-only until the user explicitly rebuilds them.
     # NEXT-2 supplies saved decision state from the parent workspace facade instead
     # of letting the child issue its own GET.
-    assert "지금 다시 판단" in decision_panel
+    assert "판단 다시 하기" in decision_panel
     assert "onClick={()=>void evaluate(position)}" in decision_panel
     assert 'decision.stale || decision.effective_status === "STALE"' in plan_review
     assert "!decision.stale && decision.status !== \"INSUFFICIENT_DATA\"" in decision_panel
