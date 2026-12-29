@@ -24,7 +24,7 @@ static class Launcher {
                     ShowWindow(window, 9);
                     SetForegroundWindow(window);
                 }
-                return check ? 1 : 0;
+                return check ? 10 : 0;
             }
             string root = AppDomain.CurrentDomain.BaseDirectory;
             string python = Path.Combine(root, @".venv\Scripts\python.exe");
@@ -37,11 +37,11 @@ static class Launcher {
                 info.EnvironmentVariables.Remove("PYTHONPATH");
                 using (var proc = Process.Start(info)) {
                     proc.WaitForExit();
-                    if (proc.ExitCode == 0) return 0;
+                    if (check || proc.ExitCode == 0) return proc.ExitCode;
                 }
             } catch (Exception) {}
             if (!check) MessageBox.Show("프로젝트 폴더에서 setup.ps1로 Python 및 Tk 설치 상태를 확인해 주세요.", "StockScope");
-            return 1;
+            return 11;
         }
     }
 }

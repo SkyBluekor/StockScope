@@ -193,6 +193,25 @@ jobs:
         shell: powershell
         run: .\setup.ps1
 
+      - name: Verify desktop executable, UI, health and graceful exit
+        shell: powershell
+        run: |
+          $p = Start-Process -FilePath "$PWD\StockScope.exe" -ArgumentList '--smoke' -PassThru
+          if (-not $p.WaitForExit(90000)) { throw 'Desktop startup timed out' }
+          if ($p.ExitCode -ne 0) {
+            Write-Host "Desktop check failed ($($p.ExitCode))"
+            # No credentials on this empty CI checkout. Show module initialization failures.
+            & .\.venv\Scripts\python.exe -X utf8 -m tools.desktop.launcher --smoke
+            throw "Desktop startup failed. Codes 22-26: restore, ports, assets, backend, HTTP."
+          }
+
+      - name: Package Windows launcher only
+        uses: actions/upload-artifact@v4
+        with:
+          name: StockScope-Windows
+          path: StockScope.exe
+          if-no-files-found: error
+
       - name: Parse S17 Windows task installer without registering a task
         shell: powershell
         run: |
@@ -418,18 +437,3 @@ jobs:
       - name: Verify JEV-LIVE-01 TypeSafe V4 service integration (Windows HTTP mock, no network)
         shell: powershell
         run: .\\.venv\\Scripts\\python.exe -m tools.data.jev_live_01_synthetic_smoke --mode mock
-
-
-      - name: Verify desktop executable, UI, health and graceful exit
-        shell: powershell
-        run: |
-          $p = Start-Process -FilePath "$PWD\StockScope.exe" -ArgumentList '--smoke' -PassThru
-          if (-not $p.WaitForExit(90000)) { throw 'Desktop startup timed out' }
-          if ($p.ExitCode -ne 0) { throw "Desktop check failed ($($p.ExitCode))" }
-
-      - name: Package Windows launcher only
-        uses: actions/upload-artifact@v4
-        with:
-          name: StockScope-Windows
-          path: StockScope.exe
-          if-no-files-found: error

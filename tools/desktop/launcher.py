@@ -136,6 +136,7 @@ class Launcher:
     def __init__(self, root, smoke=False):
         self.root, self.smoke = root, smoke
         self.child = self.failure = None
+        self.code = 21
         self.ready = self.closing = self.restart = self.passed = False
         self.messages = Queue()
         root.title("StockScope Launcher")
@@ -237,10 +238,13 @@ class Launcher:
         except Empty:
             return
         if isinstance(event, tuple):
+            if event[1] and self.passed:
+                self.code = 29
             self.passed = self.passed and event[1] == 0
             self.stopped()
         elif not self.closing and not self.restart:
             if event.startswith("ERROR "):
+                self.code = 22 + list(ERRORS).index(event.split()[1])
                 self.failure = ERRORS[event.split()[1]]
             elif event == "BUILD":
                 self.note.config(text="업데이트된 화면을 준비하는 중…")
@@ -250,6 +254,7 @@ class Launcher:
                 self.connect.config(text="다시 열기", state="normal")
                 self.settings.config(state="normal")
                 if self.smoke:
+                    self.code = 26
                     import httpx
                     try:
                         with httpx.Client(base_url=URL, trust_env=False) as client:
@@ -262,8 +267,14 @@ class Launcher:
 
 
 if __name__ == "__main__":
+    if os.name == "nt":
+        # A venv may not have its own Tcl tree. Use the matching base Python.
+        for lib, version in (("tcl", tk.TclVersion), ("tk", tk.TkVersion)):
+            folder = Path(sys.base_prefix) / "tcl" / (lib + str(version))
+            if folder.is_dir():
+                os.environ[lib.upper() + "_LIBRARY"] = str(folder)
     root = tk.Tk()
     ui = Launcher(root, "--smoke" in sys.argv)
     root.mainloop()
     if ui.smoke and not ui.passed:
-        raise SystemExit(1)
+        raise SystemExit(ui.code)
