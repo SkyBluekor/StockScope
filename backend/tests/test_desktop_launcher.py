@@ -121,3 +121,40 @@ def test_existing_key_starts_directly_without_rewriting_env(env, key):
     contents = env.read_bytes()
     assert settings.configured(env)
     assert env.read_bytes() == contents
+
+
+@pytest.mark.parametrize("saved", [None, "app", "browser", "missing|app", "../other.exe|app"])
+def test_default_browser_including_old_edge_preference(tmp_path, monkeypatch, saved):
+    from tools.desktop import browser
+    pref = tmp_path / "window-mode"
+    if saved:
+        pref.write_text(saved, encoding="utf-8")
+    choices = {"Edge": tmp_path / "msedge.exe"}
+    selected = browser.load(choices, pref)
+    assert selected == (browser.DEFAULT, False)
+    opened = []
+    monkeypatch.setattr(browser.os, "startfile", opened.append, raising=False)
+    monkeypatch.setattr(browser.subprocess, "Popen", lambda *args: pytest.fail("forced browser"))
+    browser.display(server.URL, *selected, choices)
+    assert opened == [server.URL]
+
+
+def test_remember_specific_browser_and_fallback_if_removed(tmp_path, monkeypatch):
+    from tools.desktop import browser
+    for env in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        monkeypatch.setenv(env, str(tmp_path))
+    exe = tmp_path / browser.BROWSERS["네이버 웨일"]
+    exe.parent.mkdir(parents=True)
+    exe.touch()
+    choices = browser.installed()
+    pref = tmp_path / "window-mode"
+    opened = []
+    monkeypatch.setattr(browser.subprocess, "Popen", opened.append)
+    monkeypatch.setattr(browser.os, "startfile", opened.append, raising=False)
+    for app in (False, True):
+        browser.save("네이버 웨일", app, pref)
+        browser.display(server.URL, *browser.load(choices, pref), choices)
+    exe.unlink()
+    choices = browser.installed()
+    browser.display(server.URL, *browser.load(choices, pref), choices)
+    assert opened == [[str(exe), server.URL], [str(exe), "--app=" + server.URL], server.URL]

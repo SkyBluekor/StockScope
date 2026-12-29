@@ -10,15 +10,7 @@ from tkinter import messagebox
 
 from .settings import ENV, FIELDS, ROOT, SettingsError, configured, save, status
 from .server import URL
-
-PREF = Path(os.getenv("LOCALAPPDATA") or Path.home()) / "StockScope" / "window-mode"
-
-def app_mode():
-    try:
-        return PREF.read_text(encoding="ascii") != "browser"
-    except (OSError, UnicodeError):
-        return True
-
+from . import browser
 
 BG, PANEL, FG, MUTED, BLUE = "#101720", "#1c2838", "#f3f7ff", "#aabbd0", "#3968d9"
 FONT = "Malgun Gothic"
@@ -28,21 +20,6 @@ ERRORS = {
     "ASSETS": "화면 준비 실패 · Node.js와 설치 상태를 확인하세요.",
     "BACKEND": "시작 실패 · .env 설정과 설치 상태를 확인하세요.",
 }
-
-
-def display(url, app_mode):
-    if app_mode:
-        for base in ("ProgramFiles(x86)", "ProgramFiles", "LOCALAPPDATA"):
-            if not os.environ.get(base):
-                continue
-            edge = Path(os.environ[base]) / "Microsoft/Edge/Application/msedge.exe"
-            if edge.is_file():
-                try:
-                    subprocess.Popen([str(edge), "--app=" + url])
-                    return
-                except OSError:
-                    continue
-    os.startfile(url)
 
 
 def label(parent, text, size=10, color=FG, bold=False):
@@ -179,10 +156,22 @@ class Launcher:
         self.note = label(box, "기존 .env 설정으로 접속합니다.", color=MUTED)
         self.note.configure(width=45, wraplength=400)
         self.note.pack(anchor="w", pady=(14, 8))
-        self.app = tk.BooleanVar(value=app_mode())
-        tk.Checkbutton(box, text="앱 창으로 열기", variable=self.app, font=(FONT, 10),
+        self.choices = browser.installed()
+        initial, app = browser.load(self.choices)
+        self.selection = tk.StringVar(value=initial)
+        self.app = tk.BooleanVar(value=app)
+        selector = tk.OptionMenu(box, self.selection, browser.DEFAULT, *self.choices,
+                                 command=self.select_browser)
+        selector.config(bg=PANEL, fg=FG, activebackground=BLUE, activeforeground=FG,
+                        relief="flat", highlightthickness=0, font=(FONT, 10), anchor="w")
+        selector.pack(fill="x", pady=(4, 8))
+        mode_row = tk.Frame(box, bg=BG)
+        mode_row.pack(fill="x")
+        self.app_toggle = tk.Checkbutton(mode_row, text="앱 창으로 열기", variable=self.app,
+                       command=self.remember, font=(FONT, 10),
                        fg=FG, bg=BG, selectcolor=PANEL, activebackground=BG,
-                       activeforeground=FG).pack(anchor="w", pady=(0, 14))
+                       activeforeground=FG)
+        self.select_browser(initial, persist=False)
         actions = tk.Frame(box, bg=BG)
         actions.pack(fill="x")
         self.settings = button(actions, "API 설정", lambda: preferences(root, self.apply))
@@ -208,6 +197,21 @@ class Launcher:
         else:
             self.note.config(text="API 설정에서 사용할 키를 등록하세요.")
             self.root.deiconify()
+
+    def select_browser(self, name, persist=True):
+        if name in (browser.DEFAULT, "Firefox"):
+            self.app.set(False)
+            self.app_toggle.pack_forget()
+        else:
+            self.app_toggle.pack(anchor="w", pady=(0, 8))
+        if persist:
+            self.remember()
+
+    def remember(self):
+        try:
+            browser.save(self.selection.get(), self.app.get())
+        except OSError:
+            self.note.config(text="브라우저 설정을 저장하지 못했어요.")
 
     def dismiss(self):
         if self.tray and self.child:
@@ -237,13 +241,7 @@ class Launcher:
     def open(self):
         if self.ready:
             try:
-                if app_mode() != self.app.get():
-                    try:
-                        PREF.parent.mkdir(parents=True, exist_ok=True)
-                        PREF.write_text("app" if self.app.get() else "browser", encoding="ascii")
-                    except OSError:
-                        pass
-                display(URL, self.app.get())
+                browser.display(URL, self.selection.get(), self.app.get(), self.choices)
                 if self.tray:
                     self.root.withdraw()
                 else:
@@ -300,6 +298,8 @@ class Launcher:
 
     def poll(self):
         self.root.after(100, self.poll)
+        if self.tray and self.root.state() == "iconic":
+            self.root.withdraw()
         try:
             event = self.messages.get_nowait()
         except Empty:
@@ -371,7 +371,15 @@ if __name__ == "__main__":
             root.update_idletasks()
             if root.state() == "withdrawn":
                 raise SystemExit(33)
-            root.withdraw()
+            if ui.tray:
+                root.iconify()
+                settled = tk.BooleanVar(value=False)
+                root.after(350, lambda: settled.set(True))
+                root.wait_variable(settled)
+                if root.state() != "withdrawn":
+                    raise SystemExit(34)
+            else:
+                root.withdraw()
     else:
         ui.start()
     root.mainloop()

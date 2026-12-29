@@ -6,27 +6,45 @@ using System.Threading;
 using System.Windows.Forms;
 
 static class Launcher {
-    static int Shortcut() {
+    static string Shortcut() {
         try {
             string exe = Application.ExecutablePath;
             string desktop = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
-            if (String.IsNullOrEmpty(desktop)) return 12;
+            if (String.IsNullOrEmpty(desktop)) return null;
             dynamic shell = Activator.CreateInstance(Type.GetTypeFromProgID("WScript.Shell"));
             foreach (string name in new[] { "StockScope.lnk", "StockScope (local).lnk" }) {
                 string path = Path.Combine(desktop, name);
                 dynamic link = shell.CreateShortcut(path);
                 // Leave unrelated shortcuts with the same name untouched.
-                if (File.Exists(path) && !String.Equals((string)link.TargetPath, exe,
-                    StringComparison.OrdinalIgnoreCase)) continue;
+                if (File.Exists(path)) {
+                    if (!String.Equals((string)link.TargetPath, exe, StringComparison.OrdinalIgnoreCase))
+                        continue;
+                    if (String.Equals((string)link.WorkingDirectory, Path.GetDirectoryName(exe),
+                            StringComparison.OrdinalIgnoreCase) && String.IsNullOrEmpty((string)link.Arguments))
+                        return path;
+                }
+                link.Arguments = "";
                 link.TargetPath = exe;
                 link.WorkingDirectory = Path.GetDirectoryName(exe);
                 link.IconLocation = exe + ",0";
                 link.Description = "StockScope";
                 link.Save();
-                return File.Exists(path) ? 0 : 12;
+                return File.Exists(path) ? path : null;
             }
         } catch (Exception) {}
-        return 12;
+        return null;
+    }
+
+    static void RevealShortcut() {
+        string path = Shortcut();
+        if (path != null) {
+            try {
+                Process.Start(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),
+                    "explorer.exe"), "/select,\"" + path + "\"");
+                return;
+            } catch (Exception) {}
+        }
+        MessageBox.Show(path ?? "바탕화면 바로가기를 만들지 못했어요. 바탕화면 폴더 권한과 기존 바로가기를 확인하세요.", "StockScope");
     }
 
     static void Send(Process proc, string action) {
@@ -47,7 +65,8 @@ static class Launcher {
             tray.Icon = icon ?? SystemIcons.Application;
             menu.Items.Add("StockScope 열기", null, delegate { Send(proc, "open"); });
             menu.Items.Add("API 설정", null, delegate { Send(proc, "settings"); });
-            menu.Items.Add("실행 방식", null, delegate { Send(proc, "options"); });
+            menu.Items.Add("브라우저 설정", null, delegate { Send(proc, "options"); });
+            menu.Items.Add("바탕화면 바로가기 찾기", null, delegate { RevealShortcut(); });
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add("종료", null, delegate { Send(proc, "exit"); });
             tray.ContextMenuStrip = menu;
@@ -67,7 +86,7 @@ static class Launcher {
 
     [STAThread]
     static int Main(string[] args) {
-        if (args.Length == 1 && args[0] == "--shortcut") return Shortcut();
+        if (args.Length == 1 && args[0] == "--shortcut") return Shortcut() == null ? 12 : 0;
         bool check = args.Length == 1 && args[0] == "--smoke";
         bool first;
         using (var reopen = new EventWaitHandle(false, EventResetMode.AutoReset,
@@ -76,6 +95,8 @@ static class Launcher {
                 if (!check) reopen.Set();
                 return check ? 10 : 0;
             }
+            // Also handle a directly downloaded executable or a missing shortcut.
+            if (Shortcut() == null && check) return 12;
             string root = AppDomain.CurrentDomain.BaseDirectory;
             string python = Path.Combine(root, @".venv\Scripts\python.exe");
             try {

@@ -203,6 +203,8 @@ jobs:
           if ($shortcut.TargetPath -ne "$PWD\StockScope.exe" -or $shortcut.WorkingDirectory -ne $PWD.Path) {
             throw 'Wrong shortcut target or working directory'
           }
+          # Exercise first launch with no shortcut, as when launching a downloaded EXE.
+          Rename-Item -LiteralPath $link -NewName 'stockscope-test-backup.lnk'
           $p = Start-Process -FilePath "$PWD\StockScope.exe" -ArgumentList '--smoke' -PassThru
           if (-not $p.WaitForExit(90000)) { throw 'Desktop startup timed out' }
           if ($p.ExitCode -ne 0) {
@@ -211,6 +213,8 @@ jobs:
             & .\.venv\Scripts\python.exe -X utf8 -m tools.desktop.launcher --smoke
             throw "Desktop startup failed. Codes 22-26: restore, ports, assets, backend, HTTP."
           }
+
+          if (-not (Test-Path -LiteralPath $link)) { throw 'Shortcut was not restored on startup' }
 
       - name: Package Windows launcher only
         uses: actions/upload-artifact@v4
