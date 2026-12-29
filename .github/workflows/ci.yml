@@ -16,6 +16,7 @@ concurrency:
 
 jobs:
   backend:
+    if: ${{ !(github.event_name == 'push' && github.event.before == '5e9a0d9a837881806a21e661f2cc9bd48e9fe2e9' && contains(github.event.head_commit.message, '[publish-tested v0.6.1]')) }}
     name: Backend / Python ${{ matrix.python-version }}
     runs-on: ubuntu-latest
     strategy:
@@ -49,6 +50,7 @@ jobs:
         run: python -m pytest -c backend/pyproject.toml backend/tests
 
   frontend:
+    if: ${{ !(github.event_name == 'push' && github.event.before == '5e9a0d9a837881806a21e661f2cc9bd48e9fe2e9' && contains(github.event.head_commit.message, '[publish-tested v0.6.1]')) }}
     name: Frontend / Node 22
     # Playwright 1.56.1 does not support the ubuntu-latest 26.04 image.
     # Pin the supported runner; retain the browser version and all E2E tests.
@@ -170,6 +172,7 @@ jobs:
 
 
   fresh-clone-windows:
+    if: ${{ !(github.event_name == 'push' && github.event.before == '5e9a0d9a837881806a21e661f2cc9bd48e9fe2e9' && contains(github.event.head_commit.message, '[publish-tested v0.6.1]')) }}
     name: Fresh Clone / Windows
     runs-on: windows-latest
 
@@ -503,7 +506,50 @@ jobs:
           fi
           gh release create v0.6.1 StockScopeSetup.exe StockScopeSetup.exe.sha256 --target "$RELEASE_SHA" --draft --title 'StockScope 0.6.1' --notes 'Verified CI installer. Local KIS diagnostics, shadow management study, Jev usage limits and update recovery. Real-account and strategy performance validation pending; no new production strategy activated.'
           EXPECTED=$(cut -d' ' -f1 StockScopeSetup.exe.sha256)
-          ACTUAL=$(gh api "repos/$GH_REPO/releases/tags/v0.6.1" --jq '.assets[] | select(.name=="StockScopeSetup.exe") | .digest')
-          test "$ACTUAL" = "sha256:$EXPECTED"
-          gh release edit v0.6.1 --draft=false --latest
+          RID=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v0.6.1" and .draft==true) | .id')
+          [[ "$RID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GH_REPO/releases/$RID" | jq -e --arg sha "$RELEASE_SHA" --arg digest "sha256:$EXPECTED" '.draft and .tag_name=="v0.6.1" and .target_commitish==$sha and any(.assets[]; .name=="StockScopeSetup.exe" and .digest==$digest and .state=="uploaded")' >/dev/null
+          gh api --method PATCH "repos/$GH_REPO/releases/$RID" -F draft=false -f make_latest=true >/dev/null
           gh release view v0.6.1 --json url,isDraft,assets
+
+  resume-verified-release:
+    name: Finish publication of previously verified 0.6.1 installer
+    # One-time retry bound to the exact verified prior commit. No source rebuild.
+    if: github.event_name == 'push' && github.event.before == '5e9a0d9a837881806a21e661f2cc9bd48e9fe2e9' && contains(github.event.head_commit.message, '[publish-tested v0.6.1]')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      VERIFIED_SHA: 5e9a0d9a837881806a21e661f2cc9bd48e9fe2e9
+      RUN_ID: '52565158055'
+      EXPECTED: 84917ffad7eb8ac77453ee0bd21db1fdf4e12c696764d5c0eb936ac11b59b2c7
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Confirm original test results and no source changes
+        run: |
+          test "$(git rev-parse HEAD^)" = "$VERIFIED_SHA"
+          test "$(git diff --name-only "$VERIFIED_SHA" HEAD | grep -vE '^(.github/workflows/ci.yml|docs/STOCKSCOPE_MASTER_TECHNICAL_SPEC.md)$' | wc -l)" = 0
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID" | jq -e --arg sha "$VERIFIED_SHA" '.head_sha==$sha' >/dev/null
+          gh api "repos/$GH_REPO/actions/runs/$RUN_ID/jobs" | jq -e '[.jobs[] | select(.name=="Backend / Python 3.11" or .name=="Backend / Python 3.14" or .name=="Frontend / Node 22" or .name=="Fresh Clone / Windows")] | length==4 and all(.[]; .conclusion=="success")' >/dev/null
+      - uses: actions/download-artifact@v4
+        with:
+          name: StockScope-Windows
+          run-id: '52565158055'
+          github-token: ${{ github.token }}
+          path: release
+      - name: Verify draft assets and publish by release ID
+        run: |
+          test "$(sha256sum release/StockScopeSetup.exe | cut -d' ' -f1)" = "$EXPECTED"
+          RID=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v0.6.1" and .draft==true) | .id')
+          [[ "$RID" =~ ^[0-9]+$ ]]
+          gh api "repos/$GH_REPO/releases/$RID" | jq -e --arg sha "$VERIFIED_SHA" --arg digest "sha256:$EXPECTED" '.draft and .tag_name=="v0.6.1" and .target_commitish==$sha and any(.assets[]; .name=="StockScopeSetup.exe" and .digest==$digest and .state=="uploaded")' >/dev/null
+          gh api --method PATCH "repos/$GH_REPO/releases/$RID" -F draft=false -F prerelease=false -f make_latest=true >/dev/null
+          gh api "repos/$GH_REPO/releases/tags/v0.6.1" | jq -e --arg digest "sha256:$EXPECTED" '.draft==false and .prerelease==false and any(.assets[]; .name=="StockScopeSetup.exe" and .digest==$digest)' >/dev/null
+          curl -fsSL --retry 2 "https://github.com/$GH_REPO/releases/download/v0.6.1/StockScopeSetup.exe" -o verified.exe
+          test "$(sha256sum verified.exe | cut -d' ' -f1)" = "$EXPECTED"
+          echo "Public installer download and SHA256 verified."
