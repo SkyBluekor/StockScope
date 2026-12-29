@@ -3182,7 +3182,7 @@ test("Live search uses after-market prices and keeps stale, mismatched and unaff
   expect(await live.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(2);
   await page.setViewportSize({width:1280,height:800});
   await expect(live).toContainText("11,500원");
-  await expect(live).toContainText("지금은 진입 보류");
+  await expect(live).toContainText("지금은 진입 보류 · 분석 미완료 2개");
   await expect(live).toContainText("20일 고점을 넘었다가 다시 밀림");
   await live.locator(".live-open").filter({hasText:"11,500원"}).click();
   await live.locator("dialog summary").first().click();

@@ -223,7 +223,7 @@ export function LiveScanner({scan,cap,fee,invalid,analyze,review,live,setLive,no
       <strong role="status">{invalid?"시드머니를 확인하세요":expired?"시세 만료 · 다시 조회하세요":
         !page.length?"분석할 후보가 없습니다":!finished?"시세 확인 중":!rows.length?"시세 미확인 · KIS 연결 확인":
         !closed && !current?"전략 재계산 중":closed?"장 마감 · 마지막 조회가 기준":ready.length?
-        "추가 검토 "+ready.length+"개":incomplete?"검토 0개 · 분석 미완료 "+incomplete+"개":
+        "추가 검토 "+ready.length+"개":incomplete?"지금은 진입 보류 · 분석 미완료 "+incomplete+"개":
         !affordable.length?"이번 목록은 모두 예산 초과":"지금은 진입 보류 · 검토 후보 없음"}</strong>
       {finished && !expired && !invalid && rows.length>0 && <>
         {!ready.length && frequent && (closed || current) && <small>{frequent[0]} · {frequent[1]}개</small>}
