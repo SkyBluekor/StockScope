@@ -162,6 +162,12 @@ Write-Host ""
 Write-Host "[StockScope] Setup complete." -ForegroundColor Green
 Write-Host "Google Drive is not required for a new project."
 Write-Host "If API settings are still blank, edit .env before using provider-dependent features."
+& "$root\StockScope-Start.cmd" --build
+if ($LASTEXITCODE -eq 0) {
+    Write-Host "Double-click StockScope.exe to launch the app." -ForegroundColor Green
+} else {
+    Write-Warning "Desktop launcher not built. StockScope-Start.cmd can rebuild it later."
+}
 Write-Host "Run .\run-dev.ps1 and open http://127.0.0.1:5173"
 Write-Host "Manual .venv activation is optional; run-dev.ps1 uses .venv directly."
 Write-Host "P4 research: optional Shadow journal is not created automatically."

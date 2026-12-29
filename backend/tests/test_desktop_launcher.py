@@ -1,0 +1,104 @@
+from pathlib import Path
+import socket
+
+from dotenv import dotenv_values
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+import pytest
+
+from tools.desktop import settings, server
+
+
+@pytest.fixture
+def env(tmp_path, monkeypatch):
+    for key in settings.FIELDS:
+        monkeypatch.delenv(key, raising=False)
+    return tmp_path / ".env"
+
+
+def test_reuse_without_exposing_keys_and_update_only_one(env):
+    original = b"# settings\r\nKIS_ENV=virtual\r\nKIS_APP_KEY=abc\r\nJEV_API_KEY=key1\r\nOTHER='preserve this'\r\n"
+    env.write_bytes(original)
+    for _ in range(2):
+        state = settings.status(env)
+        assert state["KIS_ENV"] == "virtual"
+        assert state["KIS_APP_KEY"] is True and state["JEV_API_KEY"] is True
+        assert state["KIS_APP_SECRET"] is False
+        assert "key1" not in repr(state)
+        settings.save({}, env)
+        assert env.read_bytes() == original
+    settings.save({"JEV_API_KEY": "change#1=+"}, env)
+    assert env.read_bytes() == original.replace(b"key1", b"'change#1=+'")
+    assert dotenv_values(env)["KIS_APP_KEY"] == "abc"
+    assert dotenv_values(env)["JEV_API_KEY"] == "change#1=+"
+    assert list(env.parent.iterdir()) == [env]
+
+
+def test_initialize_or_add_missing_entries(env):
+    assert not settings.status(env)["KRX_API_KEY"]
+    changes = {"KIS_ENV": "virtual", "KRX_API_KEY": "single'quote", "KIS_ACCOUNT_NO": "00123456"}
+    settings.save(changes, env)
+    settings.save({"KIS_APP_SECRET": "sample+/=="}, env)
+    assert dict(dotenv_values(env)) == {**changes, "KIS_APP_SECRET": "sample+/=="}
+
+
+@pytest.mark.parametrize("key,value", [
+    ("OTHER", "oops"), ("KIS_APP_KEY", "oops\nANOTHER=key"),
+    ("KIS_ENV", "oops"), ("KIS_ACCOUNT_NO", "123"), ("JEV_API_KEY", "${PATH}"),
+])
+def test_invalid_input_never_rewrites_env(env, key, value):
+    env.write_text("JEV_API_KEY='existing'", encoding="utf-8")
+    with pytest.raises(settings.SettingsError):
+        settings.save({key: value}, env)
+    assert dotenv_values(env)["JEV_API_KEY"] == "existing"
+
+
+def test_ambiguous_binding_or_external_override_preserves_env(env, monkeypatch):
+    contents = b"JEV_API_KEY=first\njev_api_key=second"
+    env.write_bytes(contents)
+    with pytest.raises(settings.SettingsError):
+        settings.save({"JEV_API_KEY": "replacement"}, env)
+    monkeypatch.setenv("KIS_APP_SECRET", "external")
+    with pytest.raises(settings.SettingsError):
+        settings.save({"KIS_APP_SECRET": "other"}, env)
+    assert env.read_bytes() == contents
+
+
+def test_same_origin_and_no_credential_file_serving(tmp_path):
+    (tmp_path/"index.html").write_text("StockScope", encoding="utf-8")
+    (tmp_path/".env").write_text("dummy", encoding="utf-8")
+    api = FastAPI()
+    @api.get("/api/health")
+    async def health():
+        return {"status": "ok"}
+    with TestClient(server.desktop_app(api, tmp_path), base_url=server.URL) as client:
+        assert client.get("/").text == "StockScope"
+        assert client.get("/api/health").json() == {"status": "ok"}
+        assert client.get("/.env").status_code == 404
+        for hdr in ({"host": "example.com"}, {"origin": "https://example.com"}):
+            assert client.get("/api/health", headers=hdr).status_code == 403
+
+
+def test_rebuild_only_after_source_change(tmp_path, monkeypatch):
+    for name in ("src", "public", "dist/assets"):
+        (tmp_path/name).mkdir(parents=True)
+    for name in ("src/App.tsx", "public/logo.png", "index.html", "vite.config.ts",
+                 "package.json", "package-lock.json", "dist/assets/main.js", "dist/index.html"):
+        (tmp_path/name).touch()
+    calls = []
+    monkeypatch.setattr(server.subprocess, "run", lambda *a, **kw: calls.append(a))
+    server.prepare_ui(tmp_path)
+    assert not calls
+    import os
+    future = (tmp_path/"dist/index.html").stat().st_mtime + 3
+    os.utime(tmp_path/"src/App.tsx", (future, future))
+    server.prepare_ui(tmp_path)
+    assert len(calls) == 1
+
+
+def test_port_conflict_never_adopts_another_app():
+    with socket.socket() as other:
+        other.bind((server.HOST, 0))
+        other.listen(1)
+        with pytest.raises(OSError):
+            server.bind(other.getsockname()[1])

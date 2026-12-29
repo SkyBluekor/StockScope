@@ -192,3 +192,6 @@ desktop.ini
 backups/
 *.db-shm
 *.db-wal
+
+# Built locally by StockScope-Start.cmd
+/StockScope.exe
