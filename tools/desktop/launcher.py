@@ -145,12 +145,16 @@ class Launcher:
         root.protocol("WM_DELETE_WINDOW", self.close)
         box = tk.Frame(root, padx=24, pady=22, bg=BG)
         box.pack()
-        self.logo = tk.PhotoImage(file=str(ROOT/"frontend/public/stockscope-icon-dark.png"))
-        root.iconphoto(True, self.logo)
         heading = tk.Frame(box, bg=BG)
         heading.pack(anchor="w")
-        self.mini = self.logo.subsample(2)
-        tk.Label(heading, image=self.mini, bg=BG).pack(side="left", padx=(0, 8))
+        try:
+            self.logo = tk.PhotoImage(file=str(ROOT/"frontend/public/stockscope-icon-light.png"))
+            root.iconphoto(True, self.logo)
+            self.mini = self.logo.subsample(2)
+            tk.Label(heading, image=self.mini, bg=BG).pack(side="left", padx=(0, 8))
+        except tk.TclError:
+            # A missing application icon must never block access to the portfolio.
+            pass
         label(heading, "StockScope", 17, bold=True).pack(side="left")
         self.note = label(box, "기존 .env 설정으로 접속합니다.", color=MUTED)
         self.note.configure(width=45, wraplength=400)
@@ -275,6 +279,12 @@ if __name__ == "__main__":
                 os.environ[lib.upper() + "_LIBRARY"] = str(folder)
     root = tk.Tk()
     ui = Launcher(root, "--smoke" in sys.argv)
+    if ui.smoke:
+        preferences(root, lambda: None)
+        form = root.grab_current()
+        if form is None:
+            raise SystemExit(30)
+        form.destroy()
     root.mainloop()
     if ui.smoke and not ui.passed:
         raise SystemExit(ui.code)

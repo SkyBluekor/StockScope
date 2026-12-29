@@ -11,7 +11,7 @@ if not exist "%CSC%" (
   echo Windows .NET Framework 4 compiler not found.
   goto failed
 )
-".venv\Scripts\python.exe" -c "import tkinter,struct,pathlib; p=pathlib.Path('frontend/public/stockscope-icon-dark.png').read_bytes(); pathlib.Path('.venv/stockscope.ico').write_bytes(struct.pack('<HHHBBBBHHII',0,1,1,64,64,0,0,1,32,len(p),22)+p)" || goto failed
+".venv\Scripts\python.exe" -c "import tkinter,struct,pathlib; p=pathlib.Path('frontend/public/stockscope-icon-light.png').read_bytes(); pathlib.Path('.venv/stockscope.ico').write_bytes(struct.pack('<HHHBBBBHHII',0,1,1,64,64,0,0,1,32,len(p),22)+p)" || goto failed
 "%CSC%" /nologo /codepage:65001 /target:winexe /optimize+ /reference:System.Windows.Forms.dll /win32icon:.venv\stockscope.ico /out:StockScope.exe tools\desktop\Launcher.cs || goto failed
 if /i not "%~1"=="--build" start "" "%CD%\StockScope.exe"
 popd
