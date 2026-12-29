@@ -1,8 +1,8 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import TabIcon from "./TabIcon";
 import {
   applyHoldingDecisionPlan,
-  evaluateHoldingDecision,
+  evaluateHoldingDecision, planReviews, type PlanReviewResult,
   resolveHoldingDecision,
   type HoldingDecisionAction,
   type HoldingDecisionRecord,
@@ -166,7 +166,17 @@ export default function HoldingDecisionPanel({
     return map;
   }, [data]);
 
-  async function evaluate(position: HoldingPosition) {
+  const [log,setLog]=useState<PlanReviewResult[]>([]);
+  const id=positions[0]?.position_id;
+  useEffect(()=>{
+    if (!id || !onPrepare || compact) return;
+    const ctrl=new AbortController();
+    planReviews(id,ctrl.signal).then(({reviews})=>{
+      if (!ctrl.signal.aborted && Array.isArray(reviews)) setLog(old=>old.length?old:reviews);
+    }).catch(()=>{});
+    return ()=>ctrl.abort();
+  },[id,compact]);
+  async function evaluate(position: HoldingPosition, change?:{restore?:string|null; approval?:string|null}) {
     const positionId=position.position_id;
     if (busyPositionId !== null) return;
     setPendingPlanReview(null);
@@ -174,11 +184,12 @@ export default function HoldingDecisionPanel({
     setMessage(null);
     setError(null);
     try {
-      if (onPrepare && !await onPrepare(position)) {
+      if (onPrepare && !change && !await onPrepare(position)) {
         setError("분석 또는 보유 정보 갱신 실패 · 기존 계획 유지");
         return;
       }
-      const {decision} = await evaluateHoldingDecision(positionId);
+      const {decision,review:result} = await evaluateHoldingDecision(positionId,onPrepare ? change??{} : undefined);
+      if(result) setLog(rows=>[result,...rows].slice(0,20));
       const context=await onContextChanged?.();
       if (!onPrepare) {
         setMessage(decision.reused ? "판단 기준 동일 · 계획 유지" : "종가 판단 갱신 완료");
@@ -187,6 +198,10 @@ export default function HoldingDecisionPanel({
       const row=context?.positions.find(p=>p.position.position_id===positionId);
       if (!row?.decision || row.decision.decision_id!==decision.decision_id || row.decision.stale) {
         setError("최신 판단과 저장 기록이 달라요. 다시 확인해 주세요.");
+        return;
+      }
+      if (result) {
+        if ((row.management?.active_plan?.plan_id??null)!==result.plan_id) setError("계획이 다시 변경됐어요. 새로고침해 주세요.");
         return;
       }
       const review=holdingPlanReview(row.decision,row.management);
@@ -303,13 +318,15 @@ export default function HoldingDecisionPanel({
 
   const refresh = (position:HoldingPosition) => <button type="button" className="holdings-primary"
     disabled={loading || busyPositionId!==null} onClick={()=>void evaluate(position)}>
-    <TabIcon name="improvement"/> {busyPositionId ? "확인 중…" : "지금 다시 판단"}
+    <TabIcon name="improvement"/> {busyPositionId ? "확인 중…" : "판단 다시 하기"}
   </button>;
   if (compact) return <div className="portfolio-line holding-refresh">
     <small>현재가와 관리 계획 비교</small>{refresh(positions[0])}
   </div>;
   const position=positions[0];
   const active=management?.positions.find(item=>item.position_id===position.position_id)?.active_plan;
+  const last=log[0];
+  const matches=last && (active?.plan_id??null)===last.plan_id;
   return (
     <section id="holdings-decision-panel" className="holding-decision-panel" aria-label="보유 판단">
       {guidance ? <div className="holding-next" role="status" data-urgency={guidance.priority}>
@@ -324,6 +341,21 @@ export default function HoldingDecisionPanel({
       </div> : <h3>관리 계획 선택</h3>}
 
       {loading && <div className="holding-decision-loading">저장된 판단을 확인하는 중입니다.</div>}
+      {matches && <div className="holding-decision-message" role="status">
+        <strong>{last.applied ? `계획 v${last.version} 적용` : active?"기존 계획 유지":"계획 미적용"}</strong> · {last.reason}
+        <small> · {new Date(last.time).toLocaleString("ko-KR")}</small>
+        {last.applied && last.before && last.candidate && <div>손절 {money(last.before.levels[0])} → {money(last.candidate.levels[0])}</div>}
+        {last.approval && last.candidate && <div>손절 {money(last.before?.levels[0])} → {money(last.candidate.levels[0])}
+          {" · "}손절 시 손익 {money(last.candidate.at_stop)} (비용 전){" "}
+          <button disabled={loading || !!busyPositionId} onClick={()=>void evaluate(position,{approval:last.approval,restore:last.restore})}>손절가 하향 승인</button></div>}
+        {last.undo && !last.approval && <button disabled={loading || !!busyPositionId} onClick={()=>void evaluate(position,{restore:last.undo})}>이전 계획 복원</button>}
+      </div>}
+      {log.length>0 && <details><summary>판단 이력 · 비용 전 손익 비교</summary>
+        {log.map((item,i)=><p key={i}>{new Date(item.time).toLocaleString("ko-KR")} · {item.reason}
+          {[item.before,item.candidate].map((v,j)=>v && <span key={j} style={{display:"block"}}>
+            {j?"제안":"기존"} · 손절 시 {money(v.at_stop)} · 1차 도달 시 {money(v.at_target)} · 손익비 {v.reward_risk??"—"}
+          </span>)}</p>)}
+      </details>}
       {message && <div className="holding-decision-message">{message}</div>}
       {error && <div className="holding-decision-error">{error}</div>}
 
@@ -364,7 +396,7 @@ export default function HoldingDecisionPanel({
                   </>
                 ) : (
                   <>
-                    <strong>새 계획은 ‘지금 다시 판단’에서 확인하세요.</strong>
+                    <strong>새 계획은 ‘판단 다시 하기’에서 확인하세요.</strong>
                   </>
                 )}
               </div>

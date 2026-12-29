@@ -1575,7 +1575,7 @@ test("UX-R05 Holdings separates actual recorded quantities, valuation and applie
   await expect(pnlBlock).toContainText("+4.17%");
   await expect(pnlBlock).toContainText("미확인");
   await tab("관리 계획").click();
-  await expect(detail.getByRole("button",{name:"지금 다시 판단"})).toBeVisible();
+  await expect(detail.getByRole("button",{name:"판단 다시 하기"})).toBeVisible();
   await expect(managementBlock).toBeVisible();
   await expect(managementBlock.locator(".holdings-management-plan-grid")).toContainText("11,000원");
   await expect(managementBlock.locator(".holdings-management-plan-grid")).not.toContainText("11,800원");
@@ -3341,7 +3341,7 @@ test("Budget fallback compares verified reserve once, deduplicates and retries a
   expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
 });
 
-test("Holding refresh prepares new prices once, waits for consent, then evaluates the applied plan",async({page})=>{
+test("Holding refresh prepares new prices once, automatically applies protection once, verifies persistence",async({page})=>{
   const {pageErrors}=await setup(page);
   const {stock,writes}=await mockHoldingDetail(page,()=>"complete");
   const pos=stock.positions[0], calls=[];
@@ -3354,12 +3354,16 @@ test("Holding refresh prepares new prices once, waits for consent, then evaluate
     return fulfill(r,{...stock.current_analysis,data_freshness:{status:"UPDATED"}});
   });
   await page.route("**/api/holdings/positions/r05-position/decisions/evaluate",r=>{
+    expect(r.request().postDataJSON()).toEqual({});
+    const applied=version===1;
+    if(applied){version++;calls.push("apply");}
     calls.push("evaluate-"+version);
     decision={decision_id:"decision-"+version,position_id:pos.position_id,status:"ACTIONABLE",primary_action:"HOLD",
       source_active_plan_id:plan().plan_id,source_active_plan_version:version,source_analysis_revision_id:"r05-revision",
       valuation_price:"12500",valuation_market_date:"2026-12-02",stale:false,alternatives:[],limitations:[],
       evidence:{proposal_ready:true,new_plan_horizon_activatable:true,latest_analysis_differs_from_active_plan:version===1}};
-    return fulfill(r,{decision});
+    return fulfill(r,{decision,review:{applied,version,plan_id:plan().plan_id,time:new Date().toISOString(),
+      reason:applied?"위험 축소":"적용 중인 계획과 동일"}});
   });
   await page.route("**/api/holdings/decisions/decision-1/apply-plan",r=>{
     calls.push("apply");
@@ -3399,16 +3403,13 @@ test("Holding refresh prepares new prices once, waits for consent, then evaluate
   await page.getByRole("button",{name:"시세 재평가"}).click();
   await expect.poll(()=>received_at).not.toBe(firstReceipt);
   await expect(summary).toContainText("보유 유지");
-  await page.getByRole("button",{name:"지금 다시 판단"}).click();
+  await page.getByRole("button",{name:"판단 다시 하기"}).click();
   const panel=page.locator("#holdings-decision-panel");
-  await expect(panel.getByRole("group",{name:"새 관리 계획 적용 확인"})).toContainText("11,000원 → 11,800원");
-  expect(calls).toEqual(["analysis","evaluate-1"]);
-  await panel.getByRole("button",{name:"이 가격으로 관리 계획 적용"}).click();
   await expect(panel).toContainText("계획 v2 적용");
   await expect(panel.locator(".holding-next")).toContainText("손절선 이탈");
   await expect(page.locator(".action-overview")).toContainText("손절선 이탈");
-  expect(calls).toEqual(["analysis","evaluate-1","apply","evaluate-2"]);
-  await panel.getByRole("button",{name:"지금 다시 판단"}).click();
+  expect(calls).toEqual(["analysis","apply","evaluate-2"]);
+  await panel.getByRole("button",{name:"판단 다시 하기"}).click();
   await expect(panel).toContainText("적용 중인 계획과 동일");
   expect(calls.filter(x=>x==="apply")).toHaveLength(1);
   expect(writes).toEqual([]);

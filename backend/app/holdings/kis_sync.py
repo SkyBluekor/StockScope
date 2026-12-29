@@ -662,6 +662,26 @@ class KisAccountSyncService:
             unchanged_positions=unchanged,
         )
 
+    def matches_position(self, position, ticker: str) -> bool:
+        """Verify the linked account without importing trades or closing holdings."""
+        with self.catalog.connection() as conn:
+            account = conn.execute("SELECT * FROM position_account WHERE id=?",
+                                   (position["position_account_id"],)).fetchone()
+        if not account:
+            return False
+        if account["provider"] != "KIS":
+            return account["account_kind"] == "MANUAL"
+        cfg = validate_account_settings(self.settings or get_settings())
+        env = normalize_environment(cfg.kis_env).upper()
+        if env != account["broker_environment"] or account["external_account_fingerprint"] != account_fingerprint(
+            provider="KIS", broker_environment=env, account_number=cfg.kis_account_no or "",
+            product_code=cfg.kis_account_product_code,
+        ):
+            return False
+        rows, _ = self._validate_snapshot(self.balance_reader(cfg))
+        return any(h.ticker == ticker and Decimal(str(h.quantity)) == Decimal(position["current_quantity"])
+                   and Decimal(str(h.average_price)) == Decimal(position["current_average_price"]) for h in rows)
+
     def sync(self) -> KisAccountSyncResult:
         try:
             settings = validate_account_settings(self.settings or get_settings())

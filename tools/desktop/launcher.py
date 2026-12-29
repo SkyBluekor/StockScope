@@ -12,6 +12,7 @@ from .settings import ENV, FIELDS, ROOT, SettingsError, configured, save, status
 from .server import URL
 from . import browser
 
+NATIVE = "--native" in sys.argv
 BG, PANEL, FG, MUTED, BLUE = "#101720", "#1c2838", "#f3f7ff", "#aabbd0", "#3968d9"
 FONT = "Malgun Gothic"
 ERRORS = {
@@ -194,9 +195,19 @@ class Launcher:
         if direct:
             self.root.withdraw()
             self.open()
+        elif NATIVE and not self.smoke:
+            self.root.withdraw()
+            preferences(self.root, self.apply)
+            form = self.root.grab_current()
+            if form:
+                form.bind("<Destroy>", lambda e: self.root.after_idle(self.cancel_setup) if e.widget == form else None)
         else:
             self.note.config(text="API 설정에서 사용할 키를 등록하세요.")
             self.root.deiconify()
+
+    def cancel_setup(self):
+        if not self.child and not self.closing:
+            self.close()
 
     def select_browser(self, name, persist=True):
         if name in (browser.DEFAULT, "Firefox"):
@@ -241,6 +252,10 @@ class Launcher:
     def open(self):
         if self.ready:
             try:
+                if NATIVE:
+                    self.root.withdraw()
+                    print("READY", flush=True)
+                    return
                 browser.display(URL, self.selection.get(), self.app.get(), self.choices)
                 if self.tray:
                     self.root.withdraw()
@@ -334,7 +349,10 @@ class Launcher:
                             self.passed = (client.get("/api/health").json()["status"] == "ok"
                                            and "StockScope" in client.get("/").text)
                     finally:
-                        self.close()
+                        if NATIVE and self.passed:
+                            self.open()
+                        else:
+                            self.close()
                 else:
                     self.open()
 
@@ -346,6 +364,10 @@ if __name__ == "__main__":
             folder = Path(sys.base_prefix) / "tcl" / (lib + str(version))
             if folder.is_dir():
                 os.environ[lib.upper() + "_LIBRARY"] = str(folder)
+    if NATIVE and (ROOT / "runtime/python.exe").exists():
+        from tools.data.bootstrap_runtime import bootstrap_runtime, _domain_paths, RuntimeLocations
+        if not any(path.exists() for path in _domain_paths(RuntimeLocations.current()).values()):
+            bootstrap_runtime()
     root = tk.Tk()
     ui = Launcher(root, "--smoke" in sys.argv, "--tray" in sys.argv)
     if ui.smoke:

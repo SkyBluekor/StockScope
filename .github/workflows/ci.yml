@@ -216,11 +216,27 @@ jobs:
 
           if (-not (Test-Path -LiteralPath $link)) { throw 'Shortcut was not restored on startup' }
 
-      - name: Package Windows launcher only
+      - name: Install and exercise the self-contained Windows app
+        shell: powershell
+        run: |
+          & .\.venv\Scripts\python.exe -X utf8 -m tools.desktop.bundle
+          if ($LASTEXITCODE) { throw "Bundle failed" }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp tools\desktop\setup.iss
+          if ($LASTEXITCODE) { throw "Installer build failed" }
+          $dir = "$env:RUNNER_TEMP\StockScope"
+          $setup = Start-Process ".\StockScopeSetup.exe" -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$dir`" /LOG=setup.log" -Wait -PassThru
+          if ($setup.ExitCode) { Get-Content setup.log -Tail 25; throw "Install failed" }
+          $app = Start-Process "$dir\StockScope.exe" -WorkingDirectory $dir -ArgumentList '--smoke' -PassThru
+          if (!$app.WaitForExit(90000) -or $app.ExitCode) {
+            Push-Location $dir
+            & .\runtime\python.exe -X utf8 -m tools.desktop.launcher --smoke
+            throw "Installed app failed: $($app.ExitCode)"
+          }
+      - name: Package Windows installer
         uses: actions/upload-artifact@v4
         with:
           name: StockScope-Windows
-          path: StockScope.exe
+          path: StockScopeSetup.exe
           if-no-files-found: error
 
       - name: Parse S17 Windows task installer without registering a task

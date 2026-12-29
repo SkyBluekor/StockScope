@@ -21,6 +21,8 @@ UI = ROOT / "frontend"
 def prepare_ui(folder=UI):
     dist = folder / "dist"
     index = dist / "index.html"
+    if folder == UI and (ROOT / "runtime/python.exe").is_file() and index.is_file():
+        return dist
     inputs = [folder / name for name in ("index.html", "vite.config.ts", "package.json", "package-lock.json")]
     for tree in ("src", "public"):
         inputs.extend(p for p in (folder / tree).rglob("*") if p.is_file())
@@ -102,6 +104,7 @@ def main():
             dist = prepare_ui()
             stage = "BACKEND"
             os.chdir(ROOT / "backend")
+            sys.path.insert(0, str(ROOT / "backend"))
             from app.main import app
             server = DesktopServer(uvicorn.Config(desktop_app(app, dist), host=HOST, port=PORT,
                 log_config=None, access_log=False, proxy_headers=False, lifespan="on"))

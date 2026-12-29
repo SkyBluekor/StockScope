@@ -417,7 +417,7 @@ function projectHoldingOverview(stock: HoldingStock, context: HoldingWorkspaceCo
       const reduction=bound && d?.status==="ACTIONABLE" &&
         (d.primary_action==="REDUCE" || d.primary_action==="EXIT") &&
         d.alternatives?.some(o=>o.action===d.primary_action && o.state==="AVAILABLE") ? d.primary_action : undefined;
-      const conflict=d?.status==="CONFLICT" && !d.stale;
+      const conflict=d?.status==="CONFLICT" && d.evidence.proposal_conflict!=="STOP_LOOSENING_BLOCKED" && !d.stale;
       const action=holdingPlanAction(active,quote.price,conflict,
         {closed,confirmedPrice:verified?valuation.price:null,reduction,quantity:Number(p.quantity)});
       const flow=!closed && !conflict
@@ -2319,7 +2319,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
     : (receipt || !planQuote || !freshQuote)
       ? {priority:1,title:receipt?"적용 계획 재확인":"현재가 확인 필요",reason:receipt?"적용 계획과 평가 시점이 달라요.":snapshot?.previous?snapshot.valuationNote:"시세 재평가를 눌러 주세요."}
     : holdingPlanAction(plan, freshQuote.current_price, workspaceDecisionData?.positions.some(row=>
-        row.position_id===account.position_id && row.decision?.status==="CONFLICT" && !row.decision.stale) ?? false,{quantity:Number(account.quantity)});
+        row.position_id===account.position_id && row.decision?.status==="CONFLICT" && row.decision.evidence.proposal_conflict!=="STOP_LOOSENING_BLOCKED" && !row.decision.stale) ?? false,{quantity:Number(account.quantity)});
   const currentPrice=receipt?.price ?? freshQuote?.current_price;
   const linked=snapshot?.actions.find(a=>a.id===account?.position_id && a.planId===plan?.plan_id &&
     a.version===plan?.version)?.flow;
@@ -2328,7 +2328,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
     linked.stop===Number(plan?.stop_price) && linked.first===Number(plan?.target1_price) &&
     linked.second===Number(plan?.target2_price) && !selectedDetailError &&
     !workspaceDecisionData?.positions.some(p=>p.position_id===account?.position_id &&
-      p.decision?.status==="CONFLICT" && !p.decision.stale) ? linked : undefined;
+      p.decision?.status==="CONFLICT" && p.decision.evidence.proposal_conflict!=="STOP_LOOSENING_BLOCKED" && !p.decision.stale) ? linked : undefined;
   const eventSample=useMemo(()=>{
     if(!targetLinked || shared || !freshQuote)return targetLinked;
     const stamp=Date.parse(freshQuote.received_at);

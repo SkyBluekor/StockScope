@@ -729,13 +729,26 @@ def stock_decision_trade_history(
         _raise_holdings_error(error)
 
 
+class ReviewRequest(BaseModel):
+    restore: str | None = None
+    approval: str | None = None
+
+
 @router.post("/positions/{position_id}/decisions/evaluate")
-def evaluate_holding_decision(position_id: str) -> dict[str, Any]:
+def evaluate_holding_decision(position_id: str, request: ReviewRequest | None = None) -> dict[str, Any]:
+    from app.holdings.plan_review import review
     catalog = _catalog()
+    service = _decision_support_service(catalog)
     try:
-        return {
-            "decision": _decision_support_service(catalog).evaluate(position_id)
-        }
+        result = {}
+        if request is not None:
+            result["review"] = review(service, _kis_sync_service(catalog), position_id,
+                                      restore=request.restore, approval=request.approval)
+        return {**result, "decision": service.evaluate(position_id)}
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except HoldingsManagementError as exc:
+        _raise_holdings_error(exc)
     except (
         HoldingsCatalogError,
         HoldingsDecisionSupportError,
@@ -1560,3 +1573,9 @@ def target_outcomes(stock_id: str, day: str = Query(pattern=r"^[0-9]{8}$")):
                     rows=outcomes(store_path(), stock.market, stock.ticker, day, now_kst().strftime("%Y%m%d")))
     except Exception as exc:
         raise HTTPException(status_code=503, detail="사후 가격 확인 불가") from exc
+
+
+@router.get("/positions/{position_id}/reviews")
+def holding_reviews(position_id: str):
+    from app.holdings.plan_review import history
+    return {"reviews": history(_catalog(), position_id)}

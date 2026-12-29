@@ -12,7 +12,8 @@ if not exist "%CSC%" (
   goto failed
 )
 ".venv\Scripts\python.exe" -c "import tkinter,struct,pathlib; p=pathlib.Path('frontend/public/stockscope-icon-light.png').read_bytes(); pathlib.Path('.venv/stockscope.ico').write_bytes(struct.pack('<HHHBBBBHHII',0,1,1,64,64,0,0,1,32,len(p),22)+p)" || goto failed
-"%CSC%" /nologo /codepage:65001 /target:winexe /optimize+ /reference:System.Windows.Forms.dll,System.Drawing.dll,Microsoft.CSharp.dll /win32icon:.venv\stockscope.ico /out:StockScope.exe tools\desktop\Launcher.cs || goto failed
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File tools\desktop\webview.ps1 || goto failed
+"%CSC%" /nologo /platform:x64 /reference:Microsoft.Web.WebView2.Core.dll,Microsoft.Web.WebView2.WinForms.dll /codepage:65001 /target:winexe /optimize+ /reference:System.Windows.Forms.dll,System.Drawing.dll,Microsoft.CSharp.dll /win32icon:.venv\stockscope.ico /out:StockScope.exe tools\desktop\Launcher.cs tools\desktop\Window.cs || goto failed
 start "" /wait "%CD%\StockScope.exe" --shortcut
 if errorlevel 1 echo Unable to create the desktop shortcut. You can still use StockScope.exe.
 if /i not "%~1"=="--build" start "" "%CD%\StockScope.exe"
