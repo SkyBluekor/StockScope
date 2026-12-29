@@ -32,7 +32,7 @@ type Rule = Stock & {
   trade_at?: string;
 };
 export type WatchBand = Pick<Rule,"stock_id"|"low"|"high">;
-type Entry = Rule & { seq: number; seen: boolean; zone: string; trade_at: string };
+export type Entry = Rule & { phase?: string; revision?: string; observed?: string; seq: number; seen: boolean; zone: string; trade_at: string };
 type Data = {
   version: string;
   rules: Rule[];
@@ -42,6 +42,7 @@ type Data = {
   dropped: number;
 };
 type Props = {
+  onEvents?: (events: Entry[])=>void;
   onBands?: (bands: WatchBand[])=>void;
   target: AlertTarget | null;
   onClose: () => void;
@@ -53,6 +54,8 @@ const labels: Record<string, string> = {
   STOP: "손절가 도달",
   TARGET1: "1차 목표 도달",
   TARGET2: "2차 목표 도달",
+  LOST_TARGET1: "1차 목표 재이탈",
+  LOST_TARGET2: "2차 목표 재이탈",
   BETWEEN: "계획 범위 안",
   REVIEW: "진입가 도달 · 진입 검토",
   HOLD: "진입가 도달 · 진입 보류",
@@ -78,8 +81,11 @@ function guidance(r: Rule) {
   switch (r.zone) {
     case "STOP":
       return "손절 기준과 보유 수량 확인";
+    case "LOST_TARGET1":
+    case "LOST_TARGET2":
+      return "목표가 아래로 하락 · 수익 보호선 확인";
     case "TARGET1":
-      return "잔여 수량과 손절 기준 검토";
+      return "추가 상승 근거 확인 · 보유 관리에서 재평가";
     case "TARGET2":
       return "남은 보유 계획 재검토";
     case "OVER_TARGET":
@@ -227,7 +233,7 @@ function Setup({
           </small>
         </>
       ) : (
-        <small>각 보유 계좌의 적용된 손절가와 1·2차 목표가를 따라갑니다.</small>
+        <small>손절가와 1·2차 목표가 도달, 당일 목표 재이탈을 알려요.</small>
       )}
       {rules.map((r) => (
         <Monitor key={r.position_id ?? r.setting} rule={r} />
@@ -271,7 +277,7 @@ function Monitor({ rule: r }: { rule: Rule }) {
   );
 }
 
-export function PriceAlerts({ target, onClose, onSelect, onBands }: Props) {
+export function PriceAlerts({ target, onClose, onSelect, onBands, onEvents }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [inbox, setInbox] = useState(false);
   const open = !!target || inbox;
@@ -312,6 +318,8 @@ export function PriceAlerts({ target, onClose, onSelect, onBands }: Props) {
   function receive(next: Data) {
     setOffline(false);
     setData(next);
+    onEvents?.(next.error ? [] : next.events.filter(e=>e.mode==="held" && e.environment==="real" &&
+      next.rules.some(r=>r.setting===e.setting && r.position_id===e.position_id && r.environment==="real")));
     onBands?.(next.error ? [] : next.rules.filter(rule=>rule.mode==="watch"));
     if (!next.error) {
       setActive(next.rules.length > 0);
@@ -332,7 +340,7 @@ export function PriceAlerts({ target, onClose, onSelect, onBands }: Props) {
     for (const e of fresh) {
       try {
         const notice = new Notification(headline(e), {
-          body: money(e.price) + " · " + stamp(e.trade_at),
+          body: money(e.price) + " · " + guidance(e) + " · " + stamp(e.trade_at),
           tag: "stockscope-" + e.seq,
         });
         notice.onclick = () => {
@@ -380,6 +388,7 @@ export function PriceAlerts({ target, onClose, onSelect, onBands }: Props) {
         if (stopped || current !== epoch.current) return;
         setOffline(true);
         onBands?.([]);
+        onEvents?.([]);
         timer = window.setTimeout(poll, retry);
         retry = Math.min(retry * 2, 10000);
       } finally {

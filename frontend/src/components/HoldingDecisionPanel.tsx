@@ -121,7 +121,7 @@ function statusSummary(decision: HoldingDecisionRecord) {
     return "현재 확정 EOD가 이미 적용 중인 손절 가격 이하입니다. StockScope는 주문을 실행하지 않습니다.";
   }
   if (decision.primary_action === "TAKE_PROFIT") {
-    return "현재 적용 계획의 목표 가격에 도달했습니다. 일부/전량 실현 여부는 사용자가 결정합니다.";
+    return "적용 중인 목표가에 도달했습니다. 남은 수량을 확인하세요.";
   }
   if (decision.primary_action === "HOLD") {
     return "현재 확정 EOD는 적용 중인 손절·목표 범위 안에 있습니다.";
@@ -332,7 +332,7 @@ export default function HoldingDecisionPanel({
         const busy = busyPositionId !== null;
 
         const visibleOptions = decision?.alternatives.filter(
-          (item) => item.state !== "NOT_TRIGGERED",
+          (item) => item.state !== "NOT_TRIGGERED" && !(Number(position.quantity)===1 && item.action==="REDUCE"),
         ) ?? [];
         const hasApplicableAnalysis = Boolean(
           decision?.source_analysis_revision_id

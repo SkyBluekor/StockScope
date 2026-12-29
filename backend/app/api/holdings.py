@@ -1530,3 +1530,33 @@ def sync_kis_balance() -> dict[str, Any]:
         "closed": result.closed_positions,
         "unchanged": result.unchanged_positions,
     }
+
+
+@router.get("/stocks/{stock_id}/target-flow")
+def target_flow(stock_id: str):
+    """Observe only an existing open holding. No order or plan changes."""
+    from app.holdings.target_flow import read_flow
+
+    catalog = _live_performance_service().catalog
+    try:
+        stock = catalog.get_monitored_stock(stock_id)
+        if not stock or not catalog.list_positions(stock_id, status="OPEN"):
+            return {"status": "ABSENT"}
+        return read_flow(stock)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="장중 흐름 확인 불가") from exc
+
+
+@router.get("/stocks/{stock_id}/target-outcomes")
+def target_outcomes(stock_id: str, day: str = Query(pattern=r"^[0-9]{8}$")):
+    from app.holdings.target_flow import outcomes, store_path
+    from app.market.kst import now_kst
+
+    try:
+        stock = _live_performance_service().catalog.get_monitored_stock(stock_id)
+        if not stock:
+            return {"rows": []}
+        return dict(stock_id=stock.id, market=stock.market, ticker=stock.ticker, day=day,
+                    rows=outcomes(store_path(), stock.market, stock.ticker, day, now_kst().strftime("%Y%m%d")))
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="사후 가격 확인 불가") from exc

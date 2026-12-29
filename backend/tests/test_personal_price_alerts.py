@@ -91,19 +91,22 @@ async def test_held_targets_on_crossings_only_with_read_and_restart(api_env, run
     assert [item["zone"] for item in entries[::-1]] == [
         "TARGET1",
         "TARGET2",
+        "LOST_TARGET2",
+        "LOST_TARGET1",
         "TARGET2",
         "STOP",
     ]
-    assert count == 4
+    assert count == 6
+    assert all(item['phase'] == 'REGULAR' for item in entries)
     runtime.store.mark(entries[0]["seq"], False)
     runtime.ticks.clear()
     runtime.zones.clear()
     await runtime.reconcile()
     await runtime.ingest(KEY, _snapshot(10, "90"))
-    assert runtime.store.inbox()[1] == 3
+    assert runtime.store.inbox()[1] == 5
     await runtime.ingest(KEY, _snapshot(11, "101"))
     await runtime.ingest(KEY, _snapshot(12, "88"))
-    assert runtime.store.inbox()[1] == 4
+    assert runtime.store.inbox()[1] == 6
     runtime.store.mark(entries[0]["seq"], True)
     assert runtime.store.inbox()[1] == 1
 

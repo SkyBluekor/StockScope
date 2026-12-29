@@ -180,3 +180,12 @@
 .portfolio .holding-next .portfolio-tiles {margin-top:7px}
 .portfolio .holding-next .portfolio-tiles>div {padding:10px}
 .portfolio .holding-next .portfolio-tiles strong {font-size:clamp(14px,3cqw,19px)}
+
+.portfolio .target-flow {margin:10px 0;padding:12px 14px;border-radius:10px;background:var(--bg-hover);
+  font-size:14px;line-height:1.55;word-break:keep-all;overflow-wrap:anywhere}
+.portfolio section.target-flow {display:grid;gap:7px;border-left:3px solid var(--accent-primary)}
+.portfolio .target-flow summary {cursor:pointer;color:var(--accent-primary)}
+.portfolio .target-flow :is(input,button,select) {max-width:100%;min-width:0;border:1px solid var(--border-subtle);
+  background:var(--bg-surface);color:var(--text-primary);padding:8px;border-radius:8px;justify-self:start}
+.portfolio .target-flow :is(p,small,label) {display:block;margin:5px 0;color:var(--text-secondary)}
+.portfolio .target-flow input {width:90px}

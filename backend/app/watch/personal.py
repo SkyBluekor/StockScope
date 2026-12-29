@@ -7,12 +7,13 @@ import json
 import sqlite3
 from contextlib import closing, contextmanager
 from dataclasses import asdict, dataclass
-from datetime import UTC
+from datetime import UTC, datetime
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
 from uuid import uuid4
 
 from app.holdings.read_only_catalog import ReadOnlyHoldingsCatalog
+from app.market.kst import SEOUL_TZ
 
 
 def amount(value):
@@ -259,7 +260,7 @@ class AlertStore:
                     db.execute("DELETE FROM states WHERE identity=?", (s["identity"],))
             return rules, states
 
-    def transition(self, rule, snapshot, zone):
+    def transition(self, rule, snapshot, zone, phase=None):
         # Re-read the source before firing, including between two subscription refreshes.
         with self.connection() as db:
             config = db.execute(
@@ -281,18 +282,23 @@ class AlertStore:
                 "INSERT OR REPLACE INTO states VALUES (?,?,?)",
                 (rule.identity, zone, observed),
             )
-            # A retreat from target 2 is not a new upward crossing of target 1.
-            if (
-                prior == zone
-                or zone == "BETWEEN"
-                or (prior == "TARGET2" and zone == "TARGET1")
-                or (prior is None and zone in {"ABOVE", "BELOW"})
-            ):
+            # Persist the real zone for deduplication. A downward crossing is
+            # distinct from a fresh target hit, and never outranks a stop.
+            event = zone
+            if prior == zone or (prior is None and zone in {"ABOVE", "BELOW"}):
                 return False
+            if zone == "BETWEEN" or (prior == "TARGET2" and zone == "TARGET1"):
+                if prior not in {"TARGET1", "TARGET2"}:
+                    return False
+                previous_day = datetime.fromisoformat(before["observed"]).astimezone(SEOUL_TZ).date()
+                if previous_day != snapshot.received_at.astimezone(SEOUL_TZ).date():
+                    return False
+                event = "LOST_TARGET1" if zone == "BETWEEN" else "LOST_TARGET2"
             body = dict(
                 **asdict(rule),
-                zone=zone,
+                zone=event,
                 previous=prior,
+                phase=phase,
                 price=str(snapshot.current_price),
                 trade_at=snapshot.provider_timestamp,
                 observed=observed,

@@ -21,7 +21,7 @@ def exit_reviews(db: Connection, limit: int, offset: int) -> dict:
         SELECT e.id, e.position_id, e.event_type, e.before_quantity, e.after_quantity,
                e.before_average_price, e.quantity_delta, e.unit_price,
                COALESCE(e.effective_at,e.observed_at) AS event_at,
-               s.market,s.ticker,s.name
+               s.id AS stock_id,s.market,s.ticker,s.name
         FROM holding_position_event e JOIN holding_position p ON e.position_id=p.id
         JOIN position_account a ON a.id=p.position_account_id
         JOIN monitored_stock s ON s.id=p.monitored_stock_id
@@ -46,6 +46,7 @@ def exit_reviews(db: Connection, limit: int, offset: int) -> dict:
         price = _amount(e["unit_price"]) if e["event_type"] == "SELL" else None
         pnl = (price - basis)*qty if price and basis and qty else None
         items.append({
+            "stock_id": e["stock_id"], "position_id": e["position_id"],
             "id": e["id"], "at": e["event_at"], "kind": e["event_type"],
             "market": e["market"], "ticker": e["ticker"], "name": e["name"],
             "quantity": str(qty) if qty else None, "remaining": e["after_quantity"],

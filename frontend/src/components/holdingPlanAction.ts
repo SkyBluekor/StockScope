@@ -1,3 +1,4 @@
+import { targetTick } from "./targetFlow.ts";
 import type { HoldingManagementPlan } from "../services/holdingsApi";
 
 const level = (s: string | null) => {
@@ -7,6 +8,7 @@ const level = (s: string | null) => {
 
 export type PlanObservation = {
   closed?: boolean;
+  quantity?: number;
   // Only a verified valuation of this position and active plan may confirm a close.
   confirmedPrice?: string | null;
   reduction?: "EXIT"|"REDUCE";
@@ -23,6 +25,7 @@ export function holdingPlanAction(plan: HoldingManagementPlan, current: string, 
     : "손절까지 " + amount + " (" + (gap / price * 100).toFixed(2) + "%)";
   const eod = plan.confirmation_policy === "EOD_CONFIRMED";
   const close = eod ? level(observation.confirmedPrice ?? null) : null;
+  const single = observation.quantity===1;
   const when = observation.closed ? "다음 거래 전 " : "";
   const basis = eod ? " · 확정 종가 기준" : "";
   const first = level(plan.target1_price), second = level(plan.target2_price);
@@ -42,12 +45,12 @@ export function holdingPlanAction(plan: HoldingManagementPlan, current: string, 
     return hold(distance + " · 목표가를 다시 설정하세요.");
   if (conflict) return {priority:1,title:"계획 충돌 · 기존 손절가 확인",
     reason:distance+" · 새 계획 적용 보류"};
-  if (observation.reduction) return {priority:1,title:when+(observation.reduction==="EXIT"?"매도 검토":"일부 매도 검토"),
+  if (observation.reduction) return {priority:1,title:when+(observation.reduction==="EXIT" || single?"매도 검토":"일부 매도 검토"),
     reason:"확정 판단과 잔여 수량 확인 · "+distance};
   // A later quote crossing another level must not replace the confirmed target.
   if (close && first && close>=first) {
     const last=second!=null && close>=second;
-    return {priority:2,title:last?"2차 목표 확인 · 잔여분 매도 검토":"1차 목표 확인 · 분할 매도 검토",
+    return {priority:2,title:single?(last?"2차":"1차")+" 목표 확인 · 1주 매도 검토":last?"2차 목표 확인 · 잔여분 매도 검토":"1차 목표 확인 · 분할 매도 검토",
       reason:"확정 종가 "+close.toLocaleString("ko-KR")+"원 · 이미 매도한 수량 확인"};
   }
   const target = second && price>=second ? second : first && price>=first ? first : null;
@@ -55,10 +58,10 @@ export function holdingPlanAction(plan: HoldingManagementPlan, current: string, 
     const last=target===second;
     return {priority:2,title:(last?"2차":"1차")+" 목표 도달 · "+(close?"관망":"익절 준비"),
       reason:close?"종가는 목표 아래 · 다음 거래가 확인":eod?
-        "확정 종가가 목표 이상이면 "+(last?"잔여분":"일부")+" 매도 검토":
+        "확정 종가가 목표 이상이면 "+(single?"1주":last?"잔여분":"일부")+" 매도 검토":
         "목표가 판정 조건과 잔여 수량 확인"};
   }
   if (gap / price <= 0.01) return {priority:1,title:"손절가 근접 · 관망",
     reason:distance + basis + " · 가격 알림 확인"};
-  return {priority:3,title:"보유 유지 · 관망",reason:distance+(first?" · "+first.toLocaleString("ko-KR")+"원에서 익절 검토":" · 목표가 설정 필요")};
+  return {priority:3,title:"보유 유지 · 관망",reason:distance+(first?" · "+targetTick(first).toLocaleString("ko-KR")+"원부터 재평가":" · 목표가 설정 필요")};
 }

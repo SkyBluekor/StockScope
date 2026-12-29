@@ -1,8 +1,9 @@
+import { TargetJournal } from "./TargetReview";
 import { useEffect, useRef, useState } from "react";
 import TabIcon from "./TabIcon";
 
 type Exit = {
-  id:string; at:string; kind:"SELL"|"RECONCILED"; name:string; ticker:string;
+  id:string; stock_id?:string; position_id?:string;market:string; at:string; kind:"SELL"|"RECONCILED"; name:string; ticker:string;
   average:string|null; price:string|null; pnl:string|null; quantity:string|null; remaining:string;
   plan:null|{stop_price:string; target1_price:string|null; target2_price:string|null;plan_version:number};
 };
@@ -45,6 +46,8 @@ function Review({row}:{row:Exit}) {
     {row.plan && <p>{synced?"잔고 확인":"매도"} 당시 계획 v{row.plan.plan_version} · 손절 {won(stop)}
       {row.plan.target1_price && " · 1차 "+won(Number(row.plan.target1_price))}
       {row.plan.target2_price && " · 2차 "+won(Number(row.plan.target2_price))}</p>}
+    {row.stock_id && row.position_id && <TargetJournal stock={row.stock_id} position={row.position_id}
+      code={row.ticker} market={row.market} before={row.at}/>}
     {pnl!=null && <div className="exit-feedback">
       <b>{loss?"평단보다 주당 "+won(avg-price)+" 낮게 매도":pnl===0?"평단과 같은 가격에 매도":"평단보다 주당 "+won(price-avg)+" 높게 매도"}</b>
       {stop>0 && price<stop && <p>손절 기준보다 주당 {won(stop-price)} 낮았어요. 기준가와 매도가 차이는 총 {won((stop-price)*qty)}입니다.

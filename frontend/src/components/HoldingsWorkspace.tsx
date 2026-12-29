@@ -1,7 +1,9 @@
+import { sample, type Sample } from "./targetFlow";
+import { useTargetFlow, TargetDetail, TargetJournal, AddScenario } from "./TargetReview";
 import { holdingPlanAction } from "./holdingPlanAction";
 import { ExitReviews } from "./ExitReviews";
 import { accountLabel, editable, HoldingSnapshot } from "./HoldingSnapshot";
-import { AlertBell, type WatchBand, type AlertTarget } from "./PriceAlerts";
+import { AlertBell, type Entry as PriceEvent, type WatchBand, type AlertTarget } from "./PriceAlerts";
 import { ReadingSwitch, MoreInfo, useFullExplanation } from "./ReadingMode";
 import TabIcon from "./TabIcon";
 import { useEffect, useMemo, useRef, useState } from "react";
@@ -58,6 +60,7 @@ import "../holdings.css";
 
 type PortfolioTab = "summary"|"plan"|"positions"|"chart"|"history";
 type Props = {
+  priceEvents?: PriceEvent[];
   watchBands?: WatchBand[];
   target?: HoldingsNavigationTarget | null;
   onAlerts?: (stock:AlertTarget)=>void;
@@ -264,7 +267,7 @@ type OverviewRow = {
   unchanged?: boolean;
   liveValuation?: HoldingPerformanceResponse;
   closed?: boolean;
-  actions: Array<{ id: string; account: string; priority: number; title: string; reason: string; plan: string | null; planId?:string; version?:number; stop?:string }>;
+  actions: Array<{ flow?:Sample; id: string; account: string; priority: number; title: string; reason: string; plan: string | null; planId?:string; version?:number; stop?:string }>;
 };
 
 const overviewNumber = (value: unknown): number | null => {
@@ -340,7 +343,7 @@ async function readOverviewQuote(stock: HoldingStock, signal: AbortSignal): Prom
   return { price:basis.price, received:basis.received_at, expires, performance:valuation };
 }
 
-function projectHoldingOverview(stock: HoldingStock, context: HoldingWorkspaceContext | null, quote?: OverviewQuote, closed=false): OverviewRow {
+function projectHoldingOverview(stock: HoldingStock, context: HoldingWorkspaceContext | null, quote?: OverviewQuote, closed=false, phase=""): OverviewRow {
   const positions = overviewActual(stock);
   if (!context || context.stock.stock_id !== stock.stock_id
     || context.context_identity.stock_id !== stock.stock_id
@@ -414,9 +417,13 @@ function projectHoldingOverview(stock: HoldingStock, context: HoldingWorkspaceCo
       const reduction=bound && d?.status==="ACTIONABLE" &&
         (d.primary_action==="REDUCE" || d.primary_action==="EXIT") &&
         d.alternatives?.some(o=>o.action===d.primary_action && o.state==="AVAILABLE") ? d.primary_action : undefined;
-      return {...base,stop:active.stop_price,planId:active.plan_id,version:active.version,...holdingPlanAction(active, quote.price,
-        d?.status==="CONFLICT" && !d.stale,
-        {closed,confirmedPrice:verified?valuation.price:null,reduction})};
+      const conflict=d?.status==="CONFLICT" && !d.stale;
+      const action=holdingPlanAction(active,quote.price,conflict,
+        {closed,confirmedPrice:verified?valuation.price:null,reduction,quantity:Number(p.quantity)});
+      const flow=!closed && !conflict
+        ? sample(stock.stock_id,stock.market,stock.ticker,phase,Date.parse(quote.received),quote.expires,
+          active,Number(quote.price),Number(p.average_price),Number(p.quantity)) : undefined;
+      return {...base,stop:active.stop_price,planId:active.plan_id,version:active.version,flow,...action};
     }
     if (!date || !management.valuation.available || management.valuation.market_date !== date)
       return defer("관리 계획에 대응하는 확정 시세 확인 필요");
@@ -450,7 +457,8 @@ function projectHoldingOverview(stock: HoldingStock, context: HoldingWorkspaceCo
     pnl: valid ? pnl : null, valuationNote, actions };
 }
 
-export function HoldingsActionOverview({ stocks, refreshKey, onSelect, onRows }: {
+export function HoldingsActionOverview({ stocks, refreshKey, onSelect, onRows, inspect }: {
+  inspect?:ReturnType<typeof useTargetFlow>["inspect"];
   stocks: HoldingStock[];
   refreshKey: number;
   onSelect: (stockId: string, positionId?:string) => void;
@@ -481,12 +489,13 @@ export function HoldingsActionOverview({ stocks, refreshKey, onSelect, onRows }:
       window.clearTimeout(poll);
       const started = Date.now();
       let sessionNote = "";
-      let closed=false;
+      let closed=false,phase="";
       let index = 0;
       const rows: OverviewRow[] = [];
       if (quotes) {
         const session = await fetchDomesticMarketSession({signal:AbortSignal.any([signal,AbortSignal.timeout(6000)])}).catch(()=>null);
-        closed=session?.phase==="CLOSED";
+        phase=session?.phase??"";
+        closed=phase==="CLOSED";
         transition=Date.parse(session?.next_transition_at??"");
         if (!session?.quote_polling_allowed || marketSessionIsPaused(session.phase) || session.phase==="UNKNOWN") {
           sessionNote = session?.phase==="CLOSED" ? "장 마감" : session?.phase==="INTERMISSION" ? "시장 전환 중" : "거래 시간 미확인";
@@ -537,7 +546,8 @@ export function HoldingsActionOverview({ stocks, refreshKey, onSelect, onRows }:
             else if(quote && (quote.expires<=Date.now() || transition>0 && Date.now()>=transition))
               rows.push(failed("시세 만료 · 다시 조회",context));
             else {
-              const row=projectHoldingOverview(stock,context,quote,closed);
+              if(quote && transition>0)quote.expires=Math.min(quote.expires,transition);
+              const row=projectHoldingOverview(stock,context,quote,closed,phase);
               if(quote && row.received) {
                 row.unchanged=prior?.price===row.price;
                 previous.current.set(key,row);
@@ -625,11 +635,13 @@ export function HoldingsActionOverview({ stocks, refreshKey, onSelect, onRows }:
                 <button type="button" disabled={result?.pending} onClick={()=>setRetry(x=>x+1)}>시세 다시 조회</button>
                 <button type="button" onClick={()=>onSelect(row.stock.stock_id,row.actions[0]?.id)}>관리 계획 보기 ›</button>
               </div></div></> :
-              row.actions.slice().sort((a,b)=>a.priority-b.priority).map(action=><div key={action.id} className="ao-guidance" data-level={action.priority}>
+              row.actions.map(action=>({...action,...inspect?.(action.flow)}))
+                .sort((a,b)=>a.priority-b.priority).map(action=><div key={action.id} className="ao-guidance" data-level={action.priority}>
               {row.actions.length>1 && <small>{action.account}</small>}
-              <strong>{action.title}</strong>
+              <strong role="status">{action.title}</strong>
               {action.stop && action.priority===0 && <small>손절가 {money(action.stop)}</small>}
               <small>{action.reason}</small>
+              {action.next && <small>{action.next}</small>}
               <div className="ao-links">
                 <button type="button" onClick={()=>onSelect(row.stock.stock_id,action.id)}>관리 계획 보기 ›</button>
                 <details><summary>근거</summary><small>{action.plan ?? "적용 계획 확인 필요"}</small>
@@ -992,7 +1004,7 @@ function timelineDescription(item: HoldingTimelineItem) {
   }
 }
 
-export default function HoldingsWorkspace({ watchBands, target, onAlerts, onAnalyzeStock, onTracking }: Props) {
+export default function HoldingsWorkspace({ priceEvents, watchBands, target, onAlerts, onAnalyzeStock, onTracking }: Props) {
   const full = useFullExplanation();
   const [overviewRows, setOverviewRows] = useState<OverviewRow[]>([]);
   const planRequest=useRef<{stock:string;position:string}|null>(null);
@@ -2299,7 +2311,7 @@ export default function HoldingsWorkspace({ watchBands, target, onAlerts, onAnal
   const receipt=shared ?? closedSnapshot;
   const matchedAction=receipt?.actions.find(a=>a.id===account?.position_id &&
     a.planId===plan?.plan_id && a.version===plan?.version);
-  const nextAction = !heldView || !account ? null
+  const baseAction = !heldView || !account ? null
     : !selectedPlan ? {priority:1,title:"계획 조회 필요",reason:"관리 계획에서 적용 상태를 확인하세요."}
     : !plan || plan.status!=="ACTIVE" || plan.position_id!==account.position_id
       ? {priority:1,title:"손절·목표 설정 필요",reason:"이 계좌에 적용할 관리 계획을 선택하세요."}
@@ -2307,8 +2319,27 @@ export default function HoldingsWorkspace({ watchBands, target, onAlerts, onAnal
     : (receipt || !planQuote || !freshQuote)
       ? {priority:1,title:receipt?"적용 계획 재확인":"현재가 확인 필요",reason:receipt?"적용 계획과 평가 시점이 달라요.":snapshot?.previous?snapshot.valuationNote:"시세 재평가를 눌러 주세요."}
     : holdingPlanAction(plan, freshQuote.current_price, workspaceDecisionData?.positions.some(row=>
-        row.position_id===account.position_id && row.decision?.status==="CONFLICT" && !row.decision.stale) ?? false);
+        row.position_id===account.position_id && row.decision?.status==="CONFLICT" && !row.decision.stale) ?? false,{quantity:Number(account.quantity)});
   const currentPrice=receipt?.price ?? freshQuote?.current_price;
+  const linked=snapshot?.actions.find(a=>a.id===account?.position_id && a.planId===plan?.plan_id &&
+    a.version===plan?.version)?.flow;
+  const targetLinked=heldView && linked && (shared || (planQuote && freshQuote && usingLivePerformance)) &&
+    linked.phase===selectedMarketSession?.phase && plan?.status==="ACTIVE" && plan.position_id===account?.position_id &&
+    linked.stop===Number(plan?.stop_price) && linked.first===Number(plan?.target1_price) &&
+    linked.second===Number(plan?.target2_price) && !selectedDetailError &&
+    !workspaceDecisionData?.positions.some(p=>p.position_id===account?.position_id &&
+      p.decision?.status==="CONFLICT" && !p.decision.stale) ? linked : undefined;
+  const eventSample=useMemo(()=>{
+    if(!targetLinked || shared || !freshQuote)return targetLinked;
+    const stamp=Date.parse(freshQuote.received_at);
+    if(stamp<targetLinked.stamp || targetLinked.price===Number(freshQuote.current_price))return targetLinked;
+    // Only substitute a newer receipt bound to this account's cash and plan.
+    return {...targetLinked,stamp,price:Number(freshQuote.current_price)};
+  },[targetLinked,shared,freshQuote]);
+  const samples=useMemo(()=>overviewRows.flatMap(row=>row.actions.flatMap(a=>
+    a.flow ? [a.flow.key===eventSample?.key?eventSample:a.flow]:[])),[overviewRows,eventSample]);
+  const targetFlow=useTargetFlow(samples,priceEvents);
+  const nextAction=targetFlow.inspect(eventSample) ?? baseAction;
   function reprice() {
     // The overview already polls. A concurrent second quote can replace
     // the selected receipt between the price and proximity requests.
@@ -2441,7 +2472,7 @@ export default function HoldingsWorkspace({ watchBands, target, onAlerts, onAnal
       </details>
       {summary.held>0 && stockFilter !== "watch" && stockListLoaded && !stockListError && !loadingStocks && <HoldingsActionOverview
         stocks={stocks} refreshKey={overviewRefreshKey}
-        onRows={setOverviewRows}
+        onRows={setOverviewRows} inspect={targetFlow.inspect}
         onSelect={(stockId,position) => {
           if (stockId===selectedStockId) {
             setAccountChoice(position??"");
@@ -2771,6 +2802,9 @@ export default function HoldingsWorkspace({ watchBands, target, onAlerts, onAnal
                 onPlan={()=>switchView("plan")} onBand={onAlerts?()=>onAlerts({stock_id:detail.stock_id,name:detail.name,
                   is_held:detail.is_held,watch_enabled:detail.watch_enabled,mode:detailPerspective,reference:selectedAnalysis?.reference_price}):undefined}/>}
 
+              {eventSample && (page==="summary" || page==="plan") &&
+                <TargetDetail sample={eventSample} flow={targetFlow}/>}
+              {eventSample && page==="plan" && <AddScenario key={eventSample.key} sample={eventSample}/>}
               <details className="portfolio-context" hidden={page!=="plan"}>
                 <summary>데이터와 감시 상태</summary>
               {detail.is_held && heldView && (
@@ -3538,6 +3572,8 @@ export default function HoldingsWorkspace({ watchBands, target, onAlerts, onAnal
       </section>
 
       <div className="portfolio-history" hidden={page!=="history" && !selectedDetailError}>
+      {page==="history" && detail && detail.stock_id===selectedStockId &&
+        <TargetJournal key={"target-"+detail.stock_id} stock={detail.stock_id} market={detail.market} code={detail.ticker}/>}
       {detail && detail.stock_id === selectedStockId && !selectedDetailError &&
         <HoldingDecisionTradeReview key={detail.stock_id} stock={detail} refreshKey={overviewRefreshKey + chartRefreshKey} />}
       <section className="holdings-timeline-pane">

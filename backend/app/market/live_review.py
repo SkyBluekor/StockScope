@@ -36,7 +36,7 @@ class LiveEngine(StrategyEngine):
         return super()._evaluate(strategy, data, [observed(c) for c in conditions], blockers, note)
 
 
-def timeframes(rows, start, cursor):
+def timeframes(rows, start, cursor, *, levels=False):
     """KST minute start times. Never carry forward missing or partial bars."""
     bars = {}
     for minute, raw in rows:
@@ -58,6 +58,9 @@ def timeframes(rows, start, cursor):
             out.update(status="CLOSED", end=f"{end//60:02}:{end%60:02}",
                        change=round((group[-1]["close"]/group[0]["open"]-1)*100, 3),
                        volume=sum(b["volume"] for b in group))
+            if levels:
+                out.update(open=group[0]["open"], close=group[-1]["close"],
+                           low=min(b["low"] for b in group), high=max(b["high"] for b in group))
         result.append(out)
     return result
 

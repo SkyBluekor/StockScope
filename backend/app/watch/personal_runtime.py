@@ -168,6 +168,7 @@ class PersonalAlerts:
     async def ingest(self, key, tick):
         if key not in self.keys or self.quality(key, tick) != "LIVE":
             return
+        phase = self.manager.session_phase
         prior = self.ticks.get(key)
         if prior and (
             tick.received_at <= prior.received_at
@@ -180,7 +181,7 @@ class PersonalAlerts:
             zone = rule.zone(tick.current_price)
             if zone == self.zones.get(rule.identity):
                 continue
-            applied = await asyncio.to_thread(self.store.transition, rule, tick, zone)
+            applied = await asyncio.to_thread(self.store.transition, rule, tick, zone, phase)
             if applied is None:
                 # An incoming price raced a plan edit, removal, or newer observation.
                 await self.reconcile()
