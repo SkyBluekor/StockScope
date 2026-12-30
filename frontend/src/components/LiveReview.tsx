@@ -1,32 +1,80 @@
-import {useEffect,useState} from "react";
+import {useEffect,useState,useRef} from "react";
 import type {Reading,Check,Review,diagnose} from "./liveScreen";
 
 const display=(x:number|null,unit="")=>x==null?"미확인":x.toLocaleString("ko-KR",{maximumFractionDigits:2})+unit;
 
+// Hold completed observations only for the current few view/session scopes.
+// They still must match the displayed receipt and pass the normal TTL.
+const remembered=new Map<string,Review>();
+function remember(scope:string,value:Review){
+  remembered.delete(scope);remembered.set(scope,value);
+  while(remembered.size>4)remembered.delete(remembered.keys().next().value!);
+}
+
+// Quote arrivals update the queue without cancelling a live assessment. Retain
+// each completed observation separately. Only an exact still-fresh receipt can pass.
 export function useReview(rows:Reading[],ready:boolean,active=ready,scope="") {
-  const [data,setData]=useState<{source:Reading[];review:Review;scope:string}>();
+  const latest=useRef(rows);latest.current=rows;
+  const [data,setData]=useState<{review:Review;scope:string}|undefined>(()=>remembered.has(scope)?{scope,review:remembered.get(scope)!}:undefined);
   useEffect(()=>{
-    if (!ready || !rows.length) return;
-    const params=new URLSearchParams();
-    for (const {source:{stock}} of rows) {
-      const s=stock.strategy?.toLowerCase();
-      if (s && s!=="no_trade") params.append("row",[stock.market,stock.code,s,stock.data_date.replace(/-/g,"")].join(","));
-    }
+    if(!active)return;
+    let disposed=false,running=false;
     const ctrl=new AbortController();
-    const empty={rows:[],markets:{}};
-    async function load() {
+    const cached=remembered.get(scope);
+    const results=new Map<string,Review["rows"][number]>((cached?.rows??[]).filter(r=>r.market).map(r=>[r.market+":"+r.code,r]));
+    const attempted=new Map<string,{receipt:string;at:number}>();
+    let markets:Review["markets"]={...cached?.markets};
+    let missing:NonNullable<Review["missing"]>=[];
+    if(cached)setData({scope,review:cached});
+    const run=async()=>{
+      if(disposed||running||document.hidden)return;
+      const now=Date.now();
+      const current=latest.current.filter(r=>r.quote.received_at &&
+        now-Date.parse(r.quote.received_at)<13000);
+      const key=(r:Reading)=>r.source.stock.market+":"+r.source.stock.code;
+      const due=current.filter(r=>{
+        const k=key(r), a=attempted.get(k), previous=results.get(k);
+        return Date.parse(previous?.received??"")!==Date.parse(r.quote.received_at) && (!a || a.receipt!==r.quote.received_at || now-a.at>=5000);
+      }).sort((a,b)=>(attempted.get(key(a))?.at??0)-(attempted.get(key(b))?.at??0)).slice(0,6);
+      if(!due.length)return;
+      const params=new URLSearchParams();
+      for(const r of due){
+        const stock=r.source.stock;
+        const s=stock.strategy?.toLowerCase();
+        params.append("row",[stock.market,stock.code,!s||s==="no_trade"?"auto":s,stock.data_date.replace(/-/g,""),r.quote.received_at].join(","));
+        attempted.set(key(r),{receipt:r.quote.received_at,at:now});
+      }
+      if(!params.size)return;
+      running=true;
       try {
-        if (!params.size) throw Error();
-        const r=await fetch("/api/market/live-review?"+params,{signal:ctrl.signal,cache:"no-store"});
-        const review=await r.json() as Review;
-        if (!r.ok || !Array.isArray(review?.rows) || !review.markets) throw Error();
-        if (!ctrl.signal.aborted) setData({source:rows,review,scope});
-      } catch { if (!ctrl.signal.aborted) setData({source:rows,review:empty,scope}); }
-    }
-    void load();
-    return ()=>ctrl.abort();
-  },[rows,ready,scope]);
-  // diagnose still requires the exact price, receipt time and strategy for each row.
+        const res=await fetch("/api/market/live-review?"+params,{signal:AbortSignal.any([ctrl.signal,AbortSignal.timeout(12000)]),cache:"no-store"});
+        const review=await res.json() as Review;
+        if(!res.ok||!Array.isArray(review?.rows)||!review.markets)throw Error();
+        if(disposed)return;
+        for(const signal of review.rows){
+          const r=due.find(v=>v.source.stock.code===signal.code && (!signal.market||signal.market===v.source.stock.market));
+          if(r && Date.parse(signal.received)===Date.parse(r.quote.received_at) && signal.price===Number(r.quote.current_price))
+            results.set(key(r),signal);
+        }
+        markets={...markets,...review.markets};
+        missing=missing.filter(m=>!due.some(r=>r.source.stock.code===m.code && r.source.stock.market===m.market))
+          .concat(review.missing??[]);
+      }catch {
+        if(!disposed)missing=missing.filter(m=>!due.some(r=>r.source.stock.code===m.code && r.source.stock.market===m.market))
+          .concat(due.map(r=>({code:r.source.stock.code,market:r.source.stock.market,reason:"분석 자료 조회 실패"})));
+      }finally{
+        if(!disposed){
+          running=false;
+          const review={rows:[...results.values()],markets,missing};
+          remember(scope,review);
+          setData({scope,review});
+        }
+      }
+    };
+    const timer=setInterval(()=>void run(),400);
+    void run();
+    return ()=>{disposed=true;ctrl.abort();clearInterval(timer);};
+  },[active,scope]);
   return active && data?.scope===scope?data.review:undefined;
 }
 
@@ -74,6 +122,7 @@ export function Evidence({check,verdict}:{check:Check;verdict:ReturnType<typeof 
       {!!s.positive.length && <small>충족 · {s.positive.join(" / ")}</small>}
       {!!s.missing.length && <small>미충족 또는 미확인 · {s.missing.join(" / ")}</small>}
       {!!s.risk.length && <small>주의 · {s.risk.join(" / ")}</small>}
+    {s.alternative && <div><b>새 전략 관찰 · 검증 전</b><small>{({breakout:"돌파",pullback:"눌림",trend_following:"추세 추종",momentum_continuation:"추세 지속",support_bounce:"지지 반등",oversold_bounce:"과매도 반등",range_trading:"박스권",volatility_squeeze:"변동성 축소",ma20_rebound:"20일선 회복",trend_recovery:"추세 회복"} as Record<string,string>)[s.alternative.strategy]??"전략 재검토"} · 참고 손절 {display(s.alternative.stop,"원")} · 목표 {display(s.alternative.target,"원")}</small></div>}
     </>}
     <small>왕복 비용 반영 1차 손익비 {display(ratio,"배")} · {evidence?.sample_sufficient && evidence.verified?
       "기존 전략 "+evidence.sample_count+"건 · 평균 순수익 "+display(evidence.average_net_return_pct,"%"):"과거 검증 자료 부족"} · 장중 조건 성과 별도 검증 필요</small>

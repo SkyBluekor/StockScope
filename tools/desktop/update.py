@@ -4,9 +4,10 @@ import os
 from pathlib import Path
 import re
 import tempfile
+from contextlib import contextmanager
 import httpx
 
-VERSION = (0, 6, 2)
+VERSION = (0, 7, 0)
 REPO = "SkyBluekor/StockScope"
 NAME = "StockScopeSetup.exe"
 API = "https://api.github.com/repos/" + REPO + "/releases/latest"
@@ -14,8 +15,6 @@ API = "https://api.github.com/repos/" + REPO + "/releases/latest"
 
 def latest(client):
     response = client.get(API, headers={"Accept": "application/vnd.github+json"})
-    if response.status_code == 404:
-        return None
     response.raise_for_status()
     release = response.json()
     tag = release["tag_name"]
@@ -31,18 +30,30 @@ def latest(client):
     return tag, url, asset["digest"][7:], asset["size"]
 
 
+@contextmanager
+def release_stream(client, url):
+    allowed = {"github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"}
+    current = httpx.URL(url)
+    for _ in range(6):
+        if current.scheme != "https" or current.host not in allowed or current.username or current.password or current.port not in (None,443):
+            raise ValueError("redirect")
+        with client.stream("GET", current, follow_redirects=False) as response:
+            if response.is_redirect:
+                current = current.join(response.headers["location"])
+                continue
+            yield response
+            return
+    raise ValueError("redirect limit")
+
+
 def download(client, release, folder: Path):
     _, url, expected, size = release
     folder.mkdir(exist_ok=True, parents=True)
     hasher = hashlib.sha256()
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
         path = Path(tmp) / NAME
-        with client.stream("GET", url, follow_redirects=True) as response, path.open("xb") as out:
+        with release_stream(client,url) as response, path.open("xb") as out:
             response.raise_for_status()
-            if response.url.scheme != "https" or response.url.host not in {
-                "github.com", "release-assets.githubusercontent.com", "objects.githubusercontent.com"
-            }:
-                raise ValueError("redirect")
             for block in response.iter_bytes():
                 if out.tell()+len(block) > size:
                     raise ValueError("size")
@@ -53,13 +64,24 @@ def download(client, release, folder: Path):
         os.replace(path, folder / NAME)
 
 
+def failure_message(exc):
+    if isinstance(exc, httpx.HTTPStatusError):
+        status = exc.response.status_code
+        return {404:"공식 릴리스 또는 설치 파일을 찾을 수 없습니다 (404).",
+                403:"GitHub 접근 제한 (403). 잠시 후 다시 확인하세요.",
+                429:"GitHub 요청 제한 (429). 잠시 후 다시 확인하세요."}.get(status, f"GitHub 응답 오류 ({status}).")
+    if isinstance(exc, (httpx.TransportError, ImportError)):
+        return "GitHub 연결 실패 · 네트워크, 프록시 또는 인증서를 확인하세요."
+    if isinstance(exc, OSError):
+        return "설치 파일을 저장하지 못했습니다 · 디스크 공간과 권한을 확인하세요."
+    return "공식 설치 파일의 출처·크기·SHA256 확인 실패."
+
+
 def request(messages, folder, release=None):
+    # Respect the user's HTTPS proxy/CA configuration. Never disable validation.
     try:
-        with httpx.Client(timeout=30, trust_env=False) as client:
-            if release:
-                download(client, release, folder)
-                messages.put(("INSTALL", release[2]))
-            else:
-                messages.put(("VERSION", latest(client)))
-    except Exception:
-        messages.put(("UPDATE_FAILED", None))
+        with httpx.Client(timeout=httpx.Timeout(30, connect=10), trust_env=True) as client:
+            result = download(client, release, folder) if release else latest(client)
+            messages.put(("INSTALL", release[2]) if release else ("VERSION", result))
+    except Exception as exc:
+        messages.put(("UPDATE_FAILED", failure_message(exc)))

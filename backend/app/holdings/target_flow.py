@@ -44,7 +44,7 @@ def daily(path, market, code, day, base):
 @lru_cache(maxsize=96)
 def _evidence(key, phase, day, end, base, path):
     # One request group per completed five-minute window. A failed group can
-    # be retried after 30s. Never block the normal price/stop polling loop.
+    # be retried after 10s. Never block the normal price/stop polling loop.
     start = START[phase]
     code = key.ticker
     rows = screen.minutes(code, day, end, start)
@@ -108,7 +108,7 @@ def read_flow(stock):
         except Exception:
             if len(_failures) >= 96:
                 _failures.clear()
-            _failures[ident] = monotonic()+30
+            _failures[ident] = monotonic()+10
             return {"status": "GAP"}
         finally:
             _slots.release()

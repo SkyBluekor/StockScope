@@ -142,6 +142,19 @@ def test_live_rechecks_price_without_day_duplication(tmp_path, monkeypatch):
     assert signal["ma20"]==100.2 and signal["high"]==108 and signal["rsi"]==100
     assert signal["volume"]==.1 and any("거래량" in s for s in signal["missing"])
     assert any("밀림" in s for s in signal["risk"])
+    # A later provider observation must not overwrite the receipt shown to the user.
+    from copy import copy
+    delivered = copy(q)
+    monkeypatch.setattr(live.quote_service.store,"delivered",lambda key,stamp: delivered if stamp==now else None)
+    q.current_price=107
+    replay=live.review(path,[("KOSPI","000001","breakout","20261224",now)])
+    assert replay["rows"][0]["price"]==104
+    assert not live.review(path,[("KOSPI","000001","breakout","20261224",now-timedelta(seconds=1))])["rows"]
+    monkeypatch.setattr(live.screen,"discovery_codes",lambda:["000001","999999"])
+    discovered=live.discover(path,"KOSPI","20261224")
+    assert discovered["rows"][0]["code"]=="000001"
+    assert discovered["rows"][0]["strategy"]=="auto"
+    assert discovered["unmatched"]==1
     q.base_price=99
     assert not run()["rows"]
     q.base_price=100

@@ -263,6 +263,50 @@ class AlertStore:
                     db.execute("DELETE FROM states WHERE identity=?", (s["identity"],))
             return rules, states
 
+    @staticmethod
+    def _milestone_key(rule, event):
+        level = rule.target1 if event == "TARGET1" else rule.target2
+        return json.dumps([rule.position_id,event,str(amount(level).normalize())])
+
+    def _first_goal(self, db, rule, event, observed):
+        # The applied plan may be re-saved, or quantity may change. The episode
+        # and actual target price define the milestone, not alert settings.
+        db.execute("CREATE TABLE IF NOT EXISTS milestones (identity TEXT PRIMARY KEY, observed TEXT)")
+        identity = self._milestone_key(rule,event)
+        # Migrate lazily from immutable prior events, without inventing old observations.
+        if db.execute("SELECT 1 FROM milestones WHERE identity=?", (identity,)).fetchone():
+            return False
+        history = db.execute("""SELECT body FROM events
+            WHERE json_extract(body,'$.position_id')=? AND
+              (json_extract(body,'$.zone')=? OR (?='TARGET1' AND json_extract(body,'$.zone')='TARGET2'))
+            ORDER BY seq""", (rule.position_id,event,event))
+        field = "target1" if event=="TARGET1" else "target2"
+        old = next((v for v in map(lambda r:json.loads(r[0]),history)
+                    if amount(v.get(field))==amount(getattr(rule,field))),None)
+        db.execute("INSERT INTO milestones VALUES (?,?)", (identity,old["observed"] if old else observed))
+        return old is None
+
+    def contact(self, rule):
+        if not self.path.exists() or rule.mode!="held":
+            return None
+        with self.connection() as db:
+            rows = db.execute("""SELECT body FROM events WHERE json_extract(body,'$.position_id')=?
+                AND json_extract(body,'$.zone') IN ('TARGET1','TARGET2','STOP') ORDER BY seq""",
+                (rule.position_id,)).fetchall()
+        result = None
+        for row in rows:
+            e=json.loads(row[0])
+            if e["zone"]=="STOP":
+                result=None
+            elif e["zone"]=="TARGET1" and amount(e.get("target1"))==amount(rule.target1) and result is None:
+                result=(e["zone"],datetime.fromisoformat(e["observed"]))
+            elif e["zone"]=="TARGET2":
+                if amount(e.get("target2"))==amount(rule.target2) and (not result or result[0]!="TARGET2"):
+                    result=(e["zone"],datetime.fromisoformat(e["observed"]))
+                elif amount(e.get("target1"))==amount(rule.target1) and result is None:
+                    result=("TARGET1",datetime.fromisoformat(e["observed"]))
+        return result
+
     def transition(self, rule, snapshot, zone, phase=None):
         # Re-read the source before firing, including between two subscription refreshes.
         with self.connection() as db:
@@ -308,11 +352,17 @@ class AlertStore:
                 observed=observed,
                 environment=snapshot.environment,
             )
-            db.execute(
-                "INSERT INTO events(body) VALUES (?)",
-                (json.dumps(body, ensure_ascii=False),),
-            )
-            return True
+            notify = True
+            if rule.mode=="held":
+                if event in {"TARGET1","TARGET2"}:
+                    notify=self._first_goal(db,rule,event,observed)
+                    if event=="TARGET2":
+                        self._first_goal(db,rule,"TARGET1",observed)
+                elif event.startswith("LOST_TARGET"):
+                    notify=False
+            body["notification"] = notify
+            db.execute("INSERT INTO events(body,seen) VALUES (?,?)", (json.dumps(body,ensure_ascii=False),int(not notify)))
+            return notify
 
     def advisory(self, rule, snapshot, phase, data, advice):
         """Keep derived follow-ups out of the crossing state machine."""
@@ -324,12 +374,12 @@ class AlertStore:
                 if rule not in _rules(conn, config, self.catalog.db_path):
                     return False
             latest = db.execute("""SELECT body FROM events WHERE json_extract(body,'$.position_id')=?
-                AND json_extract(body,'$.revision')=? ORDER BY seq DESC LIMIT 1""",
+                AND json_extract(body,'$.revision')=? AND json_extract(body,'$.zone') IN ('ADVICE','STOP') ORDER BY seq DESC LIMIT 1""",
                 (rule.position_id,rule.revision)).fetchone()
             when = snapshot.received_at.astimezone(UTC).isoformat()
             if latest:
                 old = json.loads(latest[0])
-                if old["observed"]>when or (old["observed"][:10]==when[:10] and old.get("advice")==advice):
+                if old["observed"]>when or (old.get("advice")==advice):
                     return False
                 if old["zone"]=="STOP" and snapshot.current_price<=Decimal(rule.stop):
                     return False

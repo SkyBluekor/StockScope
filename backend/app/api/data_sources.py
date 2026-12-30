@@ -537,21 +537,43 @@ def screen_comparison(market: Literal["KOSPI", "KOSDAQ"], horizon: Literal["1", 
         raise HTTPException(status_code=503, detail="저장 기록 조회 실패") from exc
 
 
+@router.get("/market/live-discovery")
+def live_discovery(market: str, asof: str):
+    from app.market.live_review import discover
+    if market not in ("ALL", "KOSPI", "KOSDAQ") or len(asof)!=8 or not asof.isascii() or not asof.isdigit():
+        raise HTTPException(status_code=422, detail="탐색 범위 오류")
+    try:
+        return discover(_screen_store(),market,asof)
+    except Exception:
+        return {"status":"UNAVAILABLE","rows":[]}
+
+
 @router.get("/market/live-review")
 def live_review(row: list[str] = Query(min_length=1, max_length=18)):
     import re
     from app.market.live_review import review
     from app.strategy.models import StrategyName
 
+    from datetime import datetime
     requests = []
     seen = set()
     for entry in row:
-        match = re.fullmatch(r"(KOSPI|KOSDAQ),([0-9]{6}),([a-z_]{1,40}),([0-9]{8})", entry)
+        match = re.fullmatch(r"(KOSPI|KOSDAQ),([0-9]{6}),([a-z_]{1,40}),([0-9]{8})(?:,([^,]{1,45}))?", entry)
         if (not match or match[2] in seen or match[3] not in
-                {item.value for item in StrategyName if item != StrategyName.NO_TRADE}):
+                ({item.value for item in StrategyName if item != StrategyName.NO_TRADE} | {"auto"})):
             raise HTTPException(status_code=422, detail="탐색 후보 형식 오류")
         seen.add(match[2])
-        requests.append(match.groups())
+        received = match[5]
+        if received:
+            try:
+                stamp = datetime.fromisoformat(received.replace("Z", "+00:00"))
+                if not stamp.tzinfo:
+                    raise ValueError()
+            except ValueError:
+                raise HTTPException(status_code=422, detail="시세 수신 시각 오류")
+            requests.append((*match.groups()[:4], stamp))
+        else:
+            requests.append(match.groups()[:4])
     try:
         return review(_screen_store(), requests)
     except Exception as exc:

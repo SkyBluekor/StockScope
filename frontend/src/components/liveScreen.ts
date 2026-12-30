@@ -119,18 +119,19 @@ export function strongGroups(readings: Reading[], members: Membership) {
 }
 
 type Signal = {
-  code:string; price:number; received:string; trade_time:boolean; strategy:string;
+  code:string; market?:string; price:number; received:string; trade_time:boolean; strategy:string;
+  alternative?:{strategy:string;stop:number|null;target:number|null;reasons:string[];reference_only:true}|null;
   high:number; volume:number; liquidity:number|null; excess:number|null; sector:number|null; peers:number;
   ma20:number; rsi:number; atr:number; risk:string[]; missing:string[]; positive:string[]; crossing:boolean;
 };
 type Market = {regime:string; up:number; down:number; flat:number; ratio:number|null; change:number; momentum:number};
-export type Review = {rows:Signal[]; markets:Record<string,Market>};
+export type Review = {rows:Signal[]; markets:Record<string,Market>; missing?:{code:string;market:string;reason:string}[]};
 export type Check = ReturnType<typeof compareNow>;
 
 export function diagnose(c:Check,review:Review|undefined,expired:boolean,fee:number){
   const {stock,candidate}=c.source;
   const signal=review?.rows.find(r=>r.code===stock.code && r.price===c.price &&
-    Date.parse(r.received)===Date.parse(c.quote.received_at) && r.strategy===stock.strategy?.toLowerCase());
+    Date.parse(r.received)===Date.parse(c.quote.received_at) && r.strategy===(!stock.strategy||stock.strategy.toLowerCase()==="no_trade"?"auto":stock.strategy.toLowerCase()) && (!r.market || r.market===stock.market));
   const market=review?.markets[stock.market];
   const risk=candidate?.entry_risk_guide?.risk;
   const ev=candidate?.historical_evidence;
@@ -138,8 +139,9 @@ export function diagnose(c:Check,review:Review|undefined,expired:boolean,fee:num
   const cost=c.price*fee/100;
   const ratio=stop && stop>0 && target && target>c.price && c.price>stop?
     (target-c.price-cost)/(c.price-stop+cost):null;
-  const hold=expired?"시세 만료 · 새로고침":c.group>1?c.label:!review?"전략 재계산 중":
-    !signal?"당일 시세·과거 일봉 연결 미확인":signal.risk[0] ||
+  const hold=expired?"시세 만료 · 새로고침":c.group===4?c.label:!review?"전략 재계산 중":
+    !signal?(review.missing?.find(r=>r.code===stock.code&&r.market===stock.market)?.reason??"최신 가격 재검증 중"):
+    c.group>1?signal.alternative?"새 전략 관찰 · 검증 전":c.label:signal.risk[0] ||
     (!market || !["RANGE","TREND_UP","TREND_DOWN"].includes(market.regime)?"시장 방향 미확인":
       candidate?.action!=="ENTRY_CANDIDATE"?"기존 진입 근거 미확인":
       candidate.risk?.warning!==false || (candidate.priority?.tier ??
@@ -162,12 +164,12 @@ export function closedVerdict(check:Check) {
   return {signal:undefined,ratio:null,hold};
 }
 export function liveAction(check:Check,hold:string,closed:boolean) {
-  if (!hold) return "추가 검토";
+  if (!hold) return "매수 검토 가능";
   if (check.group===4 || hold==="전략 근거 약함" || hold==="목표까지 남은 이익이 손실폭보다 작음") return "매수 제외";
-  if (check.group===3) return "가격 대기";
-  if (check.group===2 || /미확인|근거 부족|재계산|확인 필요/.test(hold)) return "분석 미완료";
+  if (check.group===3) return "매수 대기";
+  if (check.group===2 || /미확인|근거 부족|재계산|재검증 중|확인 필요|조회 실패|일봉 부족/.test(hold)) return "분석 미완료";
   if (closed && check.group<=1) return "관심";
-  return "대기";
+  return "관망";
 }
 
 export function mostFrequent(reasons:string[]) {

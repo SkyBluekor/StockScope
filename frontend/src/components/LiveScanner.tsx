@@ -52,11 +52,31 @@ function JevCheck({check,capture,review,preload}:{
 
 export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review,live,setLive,note,setNote,managed,holdingsReady,adding,addWatch,openHolding,notice}:Props) {
   const memory=useMemo(()=>liveView(viewKey),[viewKey]);
-  const all=useMemo(()=>screenPool(scan),[scan]);
+  const base=useMemo(()=>screenPool(scan),[scan]);
+  const [discovery,setDiscovery]=useState<ExplorationRow[]>([]);
+  const [discoveryMode,setDiscoveryMode]=useState(false);
+  const [discoveryStatus,setDiscoveryStatus]=useState("");
+  useEffect(()=>{
+    if(!live)return;
+    const ctrl=new AbortController();
+    setDiscoveryStatus("장중 발굴 확인 중");
+    const params=new URLSearchParams({market:scan.market_scope,asof:scan.requested_as_of.replace(/-/g,"")});
+    void fetch("/api/market/live-discovery?"+params,{signal:ctrl.signal}).then(async r=>{
+      if(!r.ok)throw Error();
+      const d=await r.json();
+      if(ctrl.signal.aborted)return;
+      if(d.status!=="READY"||!Array.isArray(d.rows))throw Error();
+      setDiscovery(d.rows.filter((v:ExplorationRow)=>/^[0-9]{6}$/.test(v.code)&&["KOSPI","KOSDAQ"].includes(v.market)));
+      setDiscoveryStatus("");
+    }).catch(()=>{if(!ctrl.signal.aborted)setDiscoveryStatus("장중 순위 미확인");});
+    return ()=>ctrl.abort();
+  },[live,request,scan]);
+  const all=useMemo(()=>[...base,...discovery.filter(x=>!base.some(b=>b.stock.code===x.code)).map(stock=>({stock}))],[base,discovery]);
   const [leaders,setLeaders]=useState<Leader[]>(()=>cachedThemes(Date.now())?.leaders??[]);
   const [rotation,setRotation]=useState<Leader|undefined>(memory.rotation);
-  const pool=useMemo(()=>rotation?all.filter(({stock})=>stock.market===rotation.market &&
-    rotation.codes.includes(stock.code)):all,[all,rotation]);
+  const pool=useMemo(()=>discoveryMode?discovery.flatMap(d=>{
+    const found=all.find(x=>x.stock.code===d.code&&x.stock.market===d.market);return found?[found]:[];
+  }):rotation?base.filter(({stock})=>stock.market===rotation.market&&rotation.codes.includes(stock.code)):base,[all,base,discovery,discoveryMode,rotation]);
   const [themes,setThemes]=useState<Membership>(()=>cachedThemes(Date.now())?.themes??{});
   const [filter,setFilter]=useState(memory.filter);
   useEffect(()=>{
@@ -142,7 +162,7 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
         setSession(isClosed?"장 마감":phases[market.phase]);setSessionKey(id);setValidUntil(end);setNote("");
         const todo=dueSources(page,memory,id,isClosed,checked,attempted,manual);
         manual=false;
-        publish(id,page.length-todo.length);
+        publish(id,page.length);
         if(todo.length){
           setBusy(true);
           let cursor=0;
@@ -159,10 +179,14 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
                       Date.parse(q.provider_timestamp)>=Date.parse(old.provider_timestamp))){
                     savePrice(memory,source,q,id);
                     received=true;accepted=quoteDeadline(q)-Date.now()>3000;
+                    publish(id,page.length);
                   }
                 }
               }catch{ /* Keep the last verified reading, never label it fresh after expiry. */ }
-              if(!received&&!disposed&&!signal.aborted)priceFailed(memory,source,id);
+              if(!received&&!disposed&&!signal.aborted){
+                const prior=quoteForSession(memory,source,id);
+                if(!prior || !usableQuote(source.stock,prior,Date.now()))priceFailed(memory,source,id);
+              }
               attempted.set(sourceKey(source),Date.now()+(accepted?3000:RETRY_MS));
             }
           }
@@ -215,35 +239,29 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
   const freshSignature=batch.rows.map(r=>sessionValid && page.includes(r.source) &&
     (!r.failed&&(closed||usableQuote(r.source.stock,r.quote,now)))?"1":"0").join("");
   const freshRows=useMemo(()=>batch.rows.filter((_,i)=>freshSignature[i]==="1"),[batch.rows,freshSignature]);
-  const current=useReview(freshRows,live && sessionValid && !closed && batch.done===page.length && !busy,
-    live && sessionValid && !closed,sessionKey);
-  const heldLevels=useHeldLevels(live && sessionValid && batch.done===page.length && !busy?freshRows:empty,managed);
+  const current=useReview(freshRows,live && sessionValid && !closed,
+    live && sessionValid && !closed,sessionKey+":"+viewKey+":"+offset+":"+(discoveryMode?"discovery":rotation?.name??"base"));
+  const heldLevels=useHeldLevels(live && sessionValid?freshRows:empty,managed);
   if (!live) return null;
   const expiredCount=batch.rows.filter(r=>page.includes(r.source)&&(!sessionValid || r.failed || !closed&&!usableQuote(r.source.stock,r.quote,now))).length;
-  const groups=batch.done===page.length ? strongGroups(freshRows,themes) : [];
+  const groups=strongGroups(freshRows,themes);
   const strength=(code:string)=>groups.find(g=>g.codes.has(code));
-  const leadership=(r:Reading)=>{
-    const group=strength(r.source.stock.code);
-    return group && Number(r.quote.change_rate)>=group.median ? group.median : 0;
-  };
   const activeGroup=groups.find(g=>g.key===filter);
   const rows=batch.rows.filter(r=>page.includes(r.source)).map(r=>{
     const expired=!sessionValid || !!r.failed || (!closed && !usableQuote(r.source.stock,r.quote,now));
     const check=compareNow(r,cap,fee);
     const held=!!owner(r.source.stock)?.is_held;
     const verdict=closed && !expired?closedVerdict(check):diagnose(check,current,expired,fee);
-    if(scan.partial_data || r.source.stock.data_date!==scan.requested_as_of)
+    if(scan.partial_data || r.source.stock.strategy!=="auto" && r.source.stock.data_date!==scan.requested_as_of)
       verdict.hold="시장 자료·기준일 확인 필요";
     if(!holdingsReady) verdict.hold="보유 여부 확인 필요";
     if(held) verdict.hold=expired?"시세 만료":heldLevels?.get(r.source.stock.code)??"보유 중 · 관리 계획 확인";
     if(expired) verdict.hold=closed?"이전 시세 · 시세 재시도":"이전 시세 · 자동 갱신 대기";
     return {...check,held,verdict,expired};
-  }).sort((a,b)=>Number(!!a.verdict.hold)-Number(!!b.verdict.hold) || a.group-b.group ||
-      leadership(b)-leadership(a) ||
-      page.indexOf(a.source)-page.indexOf(b.source));
+  });
   const originals=rows.filter(r=>!r.expired && r.source.sample!=null && r.source.candidate?.action==="ENTRY_CANDIDATE" &&
     r.quote.change_rate?.trim() && Number.isFinite(Number(r.quote.change_rate)));
-  const affordable=rows.filter(r=>r.expired || !r.over || r.held);
+  const affordable=rows.filter(r=>!r.over || r.held);
   const primary=affordable.filter(r=>!r.held && !r.expired && r.group<=1);
   const ready=primary.filter(c=>!c.verdict.hold);
   const crowded=groups.find(g=>ready.filter(c=>g.codes.has(c.source.stock.code)).length>1);
@@ -256,7 +274,7 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
   const selected=rows.find(r=>r.source.stock.code===chosen);
   const won=(n?:number|null)=>n!=null && Number.isFinite(n)?n.toLocaleString("ko-KR")+"원":"미확인";
   const options=leaders.filter(g=>all.some(({stock})=>g.market===stock.market && g.codes.includes(stock.code)));
-  const finished=batch.done===page.length;
+  const finished=batch.done===page.length && !busy;
   const incomplete=affordable.filter(c=>!c.held && liveAction(c,c.verdict.hold,closed)==="분석 미완료").length;
   return <section id="scanner-candidate-list" tabIndex={-1} className="live-screen" aria-label="현재가 탐색">
     <div className="live-bar">
@@ -264,9 +282,15 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
         <TabIcon name="scanner"/>{finished && missing.length?"시세 재시도":"최신 시세로 찾기"}</button>
       <button type="button" aria-pressed={!live} onClick={()=>{setLive(false);setNote("");}}>확정 일봉</button>
       <small role="status">{note || (session ? session+" · KIS 통합 "+freshRows.length+"/"+page.length+"개 확인" : "장 상태 확인 중")}</small>
-      <small>기존 후보 · {scan.requested_as_of} 일봉 · {pool.length}개 중 {offset+Number(!!page.length)}~{offset+page.length}번째</small>
+      <small>{discoveryMode?"장중 순위 발굴":"일봉 기준 후보"} · {scan.requested_as_of} · {pool.length}개 중 {offset+Number(!!page.length)}~{offset+page.length}번째</small>
     </div>
-    {(options.length>0 || rotation) && <details className="live-note" open={!!rotation}>
+    {(discovery.length>0||discoveryMode) && <div className="live-bar">
+      <button aria-pressed={discoveryMode} onClick={()=>{setDiscoveryMode(!discoveryMode);setRotation(undefined);setFilter("");run(0);}}>
+        {discoveryMode?"기존 후보 보기":"장중 발굴 · "+discovery.length+"개"}</button>
+      <small>거래량 증가·거래대금 순위 · 신규 조건 검증 별도</small>
+    </div>}
+    {discoveryStatus && <small>{discoveryStatus}</small>}
+    {!discoveryMode && (options.length>0 || rotation) && <details className="live-note" open={!!rotation}>
       <summary>{rotation?rotation.name+" · "+pool.length+"개 탐색":"강세 테마로 다시 탐색 · "+options.length+"개"}</summary>
       <small>현재 구성표 · 확정 일봉 5일 기준, 직전 5일과 비교 · 3개 이상 중 과반 상승, 중앙값이 지수보다 강하고 시장 거래대금 비중 증가 · 기존 탐색 대상만 조회</small>
       <div className="live-bar">
@@ -286,12 +310,12 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
           onClick={()=>setTab(key)}>{key} {list.length}</button>)}
       </div>
       <strong role="status">{invalid?"시드머니를 확인하세요":
-        !page.length?"분석할 후보가 없습니다":!finished?"시세 확인 중":!rows.length?"시세 미확인 · KIS 연결 확인":
+        !page.length?"분석할 후보가 없습니다":!rows.length&&busy?"시세 확인 중":!rows.length?"시세 미확인 · KIS 연결 확인":
         closed?"장 마감 · 마지막 조회가 기준":ready.length?
-        "추가 검토 "+ready.length+"개":busy||!current?"시세·전략 갱신 중":expiredCount?"일부 시세 갱신 대기":incomplete?"지금은 진입 보류 · 분석 미완료 "+incomplete+"개":
-        !affordable.length?"이번 목록은 모두 예산 초과":"지금은 진입 보류 · 검토 후보 없음"}</strong>
-      {expiredCount>0 && <small role="status">{expiredCount}개 이전 시세 · {closed?"시세 재시도":"필요한 종목 자동 갱신"}</small>}
-      {finished && !invalid && freshRows.length>0 && <>
+        "매수 검토 가능 "+ready.length+"개":!current?"전략 확인 중":
+        !affordable.length?"이번 목록은 모두 예산 초과":"현재 매수 검토 가능 후보 없음"}</strong>
+      {rows.length>0 && !closed && <small>{expiredCount?expiredCount+"개 이전 시세 · ":""}{incomplete}개 분석 확인 중</small>}
+      {batch.done===page.length && !invalid && batch.rows.length>0 && <>
         {!ready.length && frequent && (closed || current) && <small>{frequent[0]} · {frequent[1]}개</small>}
         {current && <Regime review={current}/>}
         {crowded && <small>집중 주의 · {crowded.key}에 검토 후보가 겹칩니다.</small>}
@@ -300,7 +324,7 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
             onClick={()=>{setTab("전체");setFilter(g===activeGroup?"":g.key);}}>{g.key} +{g.median.toFixed(2)}% · {g.up}/{g.n} 상승</button>)}
         </div>}
         <details><summary>가격 조건 충족 {primary.length}개 · 예산 초과 {rows.length-affordable.length}개</summary>
-          <small>보유 제외 · 가격 조건은 매수 신호가 아닙니다. 조회 묶음 내 3종목 중 ⅔ 이상이 오른 그룹의 중앙값 이상만 우선 표시합니다.</small>
+          <small>가격 충족 ≠ 매수 신호 · 조회 종목 기준 강세 그룹</small>
           {originals.length>0 && <small>기존 진입 후보 전일 대비 {originals.filter(r=>Number(r.quote.change_rate)>0).length}/{originals.length} 상승 · 추천 이후 수익과 별도</small>}
         </details>
       </>}
@@ -315,7 +339,7 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
             <span><b>{stock.name}</b><small>{held?"보유 중":rotation?.codes[0]===stock.code?"테마 5일 상승률 1위":strength(stock.code)?.key || quote.industry || stock.market}</small></span>
             <span><b>{won(price)}</b><small>{clock.format(Date.parse(quote.received_at))} {expired?"이전 시세":"수신"}</small></span>
             <span><b className={verdict.hold?"":"reviewable"}>{expired?(closed?"이전 시세":"갱신 대기"):held?"계획 확인":liveAction(check,verdict.hold,closed)}</b>
-              <small>{!held && check.group===3 && verdict.hold===check.label && !expired ? check.condition.reference : verdict.hold || (verdict.signal?.crossing?"20일선 회복":"가격·손익비 충족 · 체결 확인")}</small></span>
+              <small>{!held && check.group===3 && verdict.hold===check.label && !expired ? check.condition.reference : verdict.hold || (verdict.signal?.crossing?"20일선 회복":"가격·손익비 충족 · 체결 확인")}</small>{verdict.signal?.alternative && !held && !expired && <small>장중 다른 전략 포착 · 검증 전</small>}</span>
           </button>
           <button type="button" onClick={()=>held?openHolding(stock):setChosen(stock.code)}>{held?"내 종목":"상세"} ›</button>
         </article>;
@@ -338,7 +362,7 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
       const watching=owner(stock)?.watch_enabled;
       return <Selection stock={stock} close={()=>setChosen("")}>
         <div className="drawer-price"><strong>{won(price)}</strong> <small>{clock.format(Date.parse(quote.received_at))} 수신 · {session}</small></div>
-        <b>{expired?"이전 시세 · 자동 갱신 대기":verdict.hold || "추가 검토 · 체결 가능 여부 확인"}</b>
+        <b>{expired?"이전 시세 · 자동 갱신 대기":liveAction(selected,verdict.hold,closed)+(verdict.hold?" · "+verdict.hold:" · 체결 가능 여부 확인")}</b>
         {held?<button onClick={()=>openHolding(stock)}>내 종목에서 관리 계획 확인 ›</button>:<>
           <div className="drawer-facts">
             <span><small>예산 내 최대</small>{expired?"갱신 대기":fit?fit.shares+"주":"한도 미설정"}</span>

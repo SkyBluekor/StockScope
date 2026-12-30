@@ -1,3 +1,4 @@
+import {watchSuggestion,type WatchSuggestion} from "../services/holdingsApi";
 import {nativeWindow} from "./DesktopSettings";
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -187,6 +188,21 @@ function Setup({
   const [high, setHigh] = useState(() =>
     String(data.rules.find((r) => r.stock_id === target.stock_id && r.mode === "watch")?.high ?? ""),
   );
+  const [suggestion,setSuggestion]=useState<WatchSuggestion>();
+  const edited=useRef(false);
+  useEffect(()=>{
+    if(mode!=="watch")return;
+    const ctrl=new AbortController();
+    void watchSuggestion(target.stock_id,ctrl.signal).then(v=>{
+      if(!ctrl.signal.aborted){
+        setSuggestion(v);
+        if(v.status==="READY" && v.low && v.high && !edited.current && !low && !high){
+          setLow(String(v.low));setHigh(String(v.high));
+        }
+      }
+    }).catch(()=>{if(!ctrl.signal.aborted)setSuggestion({status:"DATA_REQUIRED"});});
+    return ()=>ctrl.abort();
+  },[target.stock_id,mode]);
   const selection = { stock_id: target.stock_id, mode };
   const enabled = rules.length > 0;
   return (
@@ -217,37 +233,38 @@ function Setup({
       </div>
       {mode === "watch" ? (
         <>
+          {suggestion?.status==="READY"?<small>자동 제안 · {suggestion.date} 전략 관찰 구간 (매수 확정 아님)</small>:
+            <small>{suggestion?"유효한 관찰 구간 없음 · 직접 설정 가능":"관찰 구간 확인 중…"}</small>}
           <div className="pa-band">
             <label>
-              진입 하한가 (원)
+              관심 하한가 (원)
               <input
                 type="number"
                 min="1"
                 required
                 inputMode="numeric"
                 value={low}
-                onChange={(e) => setLow(e.target.value)}
+                onChange={(e) => {edited.current=true;setLow(e.target.value);}}
               />
             </label>
             <label>
-              진입 상한가 (원)
+              관심 상한가 (원)
               <input
                 type="number"
                 min={Number(low) || 1}
                 required
                 inputMode="numeric"
                 value={high}
-                onChange={(e) => setHigh(e.target.value)}
+                onChange={(e) => {edited.current=true;setHigh(e.target.value);}}
               />
             </label>
           </div>
           <small>
-            {target.reference ? "분석 기준가 " + money(target.reference) + " · " : ""}구간 진입과 이탈 시
-            알림
+            {target.reference ? "분석 기준가 " + money(target.reference) + " · " : ""}구간 진입·이탈 알림 (직접 활성화)
           </small>
         </>
       ) : (
-        <small>손절가와 1·2차 목표가 도달, 당일 목표 재이탈을 알려요.</small>
+        <small>손절·목표 최초 도달과 주요 판단 변화를 알려요.</small>
       )}
       {rules.map((r) => (
         <Monitor key={r.position_id ?? r.setting} rule={r} />

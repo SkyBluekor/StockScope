@@ -16,7 +16,7 @@ export type PlanObservation = {
 
 export function holdingPlanAction(plan: HoldingManagementPlan, current: string, conflict: boolean,
                                   observation: PlanObservation = {}) {
-  const hold = (reason: string) => ({ priority: 1, title: "판단 보류", reason });
+  const hold = (reason: string) => ({ priority: 1, title: "자료 확인 필요", reason });
   const price = level(current), stop = level(plan.stop_price);
   if (!price || !stop) return hold("시세와 손절가를 다시 확인하세요.");
   const gap = price - stop;

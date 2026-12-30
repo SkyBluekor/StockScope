@@ -1,3 +1,5 @@
+import {useEffect,useState} from "react";
+import {watchSuggestion,type WatchSuggestion} from "../services/holdingsApi";
 import type { HoldingStock, HoldingPosition, HoldingManagementResponse, HoldingPerformanceResponse,
   LiveHoldingManagementProximityResponse } from "../services/holdingsApi";
 import type { WatchBand } from "./PriceAlerts";
@@ -21,24 +23,35 @@ export function HoldingSnapshot({stock,position,managed,performance,liveTime,pro
   liveTime?:string; proximity:LiveHoldingManagementProximityResponse|null;
   watchBand?:WatchBand; price?:string; onPlan:()=>void; onBand?:()=>void;
 }) {
+  const [suggested,setSuggested]=useState<{stock:string;revision:string|undefined;value:WatchSuggestion}>();
+  const revision=stock.current_analysis?.revision_id;
+  useEffect(()=>{
+    if(position || !stock.watch_enabled)return;
+    const ctrl=new AbortController();
+    void watchSuggestion(stock.stock_id,ctrl.signal).then(value=>{
+      if(!ctrl.signal.aborted)setSuggested({stock:stock.stock_id,revision,value});
+    }).catch(()=>{if(!ctrl.signal.aborted)setSuggested({stock:stock.stock_id,revision,value:{status:"DATA_REQUIRED"}});});
+    return ()=>ctrl.abort();
+  },[stock.stock_id,revision,stock.watch_enabled,!!position]);
   if (!position) {
     const analysis=stock.current_analysis;
-    const low=Number(watchBand?.low), high=Number(watchBand?.high);
+    const proposal=suggested?.stock===stock.stock_id && suggested.revision===revision && suggested.value.status==="READY"?suggested.value:undefined;
+    const low=Number(watchBand?.low??proposal?.low), high=Number(watchBand?.high??proposal?.high);
     const hasBand=low>0 && high>=low;
     const current=Number(price);
-    const zone=!hasBand?"진입 가격대 설정 필요":!(current>0)?"현재가 확인 필요"
+    const zone=!hasBand?(suggested?.stock===stock.stock_id?"관망 · 유효 관심 가격대 없음":"관심 가격 확인 중"):!(current>0)?"현재가 확인 필요"
       : analysis?.stop_price && current<=Number(analysis.stop_price)?"손절 기준 이하 · 재검토"
       : analysis?.target1_price && current>=Number(analysis.target1_price)?"1차 목표 이상 · 재검토"
-      : current<low?"진입가 하단 이탈":current>high?"진입가 상단 초과":"진입 가격대 안 · 조건 재확인";
+      : current<low?"진입가 하단 이탈":current>high?"진입가 상단 초과":"관심 가격대 안 · 전략 재확인";
     return <section className="portfolio-snapshot" aria-label="관심 가격 비교">
       <div className="portfolio-line"><strong>{zone}</strong>
-        {onBand && <button onClick={onBand}>{hasBand?"진입가 수정":"진입가 설정"}</button>}</div>
+        {onBand && <button onClick={onBand}>{watchBand?"관심가 수정":"알림 설정"}</button>}</div>
       <div className="portfolio-tiles">
         <div><small>관심 하한</small><strong>{hasBand?won(String(low)):"—"}</strong></div>
         <div><small>관심 상한</small><strong>{hasBand?won(String(high)):"—"}</strong></div>
         <div><small>분석 기준가</small><strong>{won(analysis?.reference_price)}</strong></div>
       </div>
-      <small>{analysis?.market_date ?? "분석 미완료"} · {stock.decision_context?.entry.label ?? "진입 판단 미확인"} · 가격만 비교</small>
+      <small>{analysis?.market_date ?? "분석 미완료"} · {stock.decision_context?.entry.label ?? "진입 판단 미확인"} · {watchBand?"알림 사용 중":proposal?"자동 제안 · 알림 미설정":"가격대 없음"}</small>
     </section>;
   }
   const pnl=performance?.positions.find(item=>item.position_id===position.position_id);

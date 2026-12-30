@@ -316,3 +316,21 @@ def test_router_has_no_scanner_strategy_risk_or_order_implementation():
     assert "app.risk" not in source
     assert "place_order" not in source
     assert "order_cash" not in source
+
+def test_watch_auto_analysis_batch_and_no_invented_range(client, monkeypatch):
+    calls=[]
+    def analyze(*, monitored_stock_id):
+        calls.append(monitored_stock_id)
+        return SimpleNamespace(created_revision=len(calls)==1)
+    monkeypatch.setattr(holdings_api,"_history_service",lambda catalog:SimpleNamespace(analyze_latest_confirmed=analyze,
+        get_current_analysis=lambda sid:None))
+    r=client.post("/api/holdings/watch",json={"market":"KOSPI","ticker":"005930","name":"Test"})
+    assert r.status_code==200 and r.json()["watch_analysis"]["status"]=="READY"
+    sid=r.json()["stock"]["stock_id"]
+    assert calls==[sid]
+    assert client.get(f"/api/holdings/stocks/{sid}/watch-suggestion").json()["status"]=="DATA_REQUIRED"
+    r=client.post("/api/holdings/watch/refresh",json={"stock_ids":[sid,sid]})
+    assert r.json()["rows"]==[{"stock_id":sid,"status":"READY","created_revision":False}]
+    assert calls==[sid,sid]
+    client.patch(f"/api/holdings/stocks/{sid}/watch",json={"enabled":False})
+    assert client.post("/api/holdings/watch/refresh",json={"stock_ids":[sid]}).json()["rows"][0]["status"]=="REMOVED"

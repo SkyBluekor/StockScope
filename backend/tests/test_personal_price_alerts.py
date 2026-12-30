@@ -96,17 +96,18 @@ async def test_held_targets_on_crossings_only_with_read_and_restart(api_env, run
         "TARGET2",
         "STOP",
     ]
-    assert count == 6
+    assert count == 3
+    assert [e["zone"] for e in entries if not e["seen"]] == ["STOP","TARGET2","TARGET1"]
     assert all(item['phase'] == 'REGULAR' for item in entries)
     runtime.store.mark(entries[0]["seq"], False)
     runtime.ticks.clear()
     runtime.zones.clear()
     await runtime.reconcile()
     await runtime.ingest(KEY, _snapshot(10, "90"))
-    assert runtime.store.inbox()[1] == 5
+    assert runtime.store.inbox()[1] == 2
     await runtime.ingest(KEY, _snapshot(11, "101"))
     await runtime.ingest(KEY, _snapshot(12, "88"))
-    assert runtime.store.inbox()[1] == 6
+    assert runtime.store.inbox()[1] == 3
     runtime.store.mark(entries[0]["seq"], True)
     assert runtime.store.inbox()[1] == 1
 
@@ -273,10 +274,10 @@ async def test_rest_recovery_labels_receipts_and_deduplicates(api_env, runtime):
     assert runtime.store.inbox()[1] == 1
     assert notices == [True]
     await runtime.ingest(KEY, replace(_snapshot(7, "125"), transport="REST", provider_timestamp=None))
-    assert not runtime.contacts
+    assert runtime.store.contact(runtime.rules[0]) == ("TARGET1", _snapshot(7, "125").received_at)
     await runtime.ingest(KEY, _snapshot(8, "126"))
     await runtime.ingest(KEY, _snapshot(9, "127"))
-    assert runtime.contacts[runtime.rules[0].identity] == ("TARGET1", _snapshot(8, "126").received_at)
+    assert runtime.store.contact(runtime.rules[0]) == ("TARGET1", _snapshot(7, "125").received_at)
     assert notices == [True, True]
 
 

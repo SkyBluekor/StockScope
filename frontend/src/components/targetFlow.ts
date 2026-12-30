@@ -54,11 +54,11 @@ export function observedTouch(s:Sample, events:Hit[]=[], prior?:Touch, cleared=0
   let touch=prior;
   for(let i=events.length-1;i>=0;i--){
     const e=events[i];
-    if(e.transport==="REST" || e.mode!=="held" || e.environment!=="real" || e.stock_id!==s.stock || e.market!==s.market ||
-        e.ticker!==s.code || e.position_id!==s.position || e.revision!==s.revision || e.phase!==s.phase) continue;
+    if(e.mode!=="held" || e.environment!=="real" || e.stock_id!==s.stock || e.market!==s.market ||
+        e.ticker!==s.code || e.position_id!==s.position || e.revision!==s.revision) continue;
     const at=Date.parse(e.observed??""), price=Number(e.price);
     if(!Number.isFinite(at) || at<=cleared || at>s.stamp || at<=(touch?.at??0) ||
-       tradingDay(at)!==tradingDay(s.stamp) || !Number.isFinite(price) || price<=0)continue;
+       !Number.isFinite(price) || price<=0)continue;
     if(e.zone==="STOP" && price<=s.stop)touch=undefined;
     if((e.zone==="TARGET1" && price>=s.first) || (e.zone==="TARGET2" && s.second && price>=s.second))
       touch=advance({...s,price,stamp:at},touch);
@@ -89,7 +89,9 @@ export function reassess(s:Sample, touch:Touch|undefined, data:Evidence|undefine
   const e=validFlow(s,data,now)?data:undefined;
   const five=e?.bars.find(b=>b.size===5), fifteen=e?.bars.find(b=>b.size===15), hour=e?.bars.find(b=>b.size===60);
   const risk={priority:1,touch,evidence:e};
-  const next="다음 5분봉 마감 · "+won(targetTick(goal))+" 재확인";
+  const expected=(Math.floor(touch.at/windowMs)+1)*windowMs;
+  const hhmm=new Intl.DateTimeFormat("ko-KR",{timeZone:"Asia/Seoul",hourCycle:"h23",hour:"2-digit",minute:"2-digit"}).format(expected);
+  const next=now<expected?hhmm+" 마감 후 재평가":!e||Date.parse(e.end)<expected?hhmm+" 마감 자료 확인 중":"다음 조건 · "+won(targetTick(goal))+" 재확인";
   if(guard && guard>s.stop && s.price<=guard)
     return {...risk,kind:"PROTECT",title:"보호선 도달 · "+exit,
       reason:won(guard)+" 이하 · 적용 손절가는 그대로",next:"보유 수량과 현재 호가 확인"};
@@ -102,7 +104,7 @@ export function reassess(s:Sample, touch:Touch|undefined, data:Evidence|undefine
     return {...risk,kind:"RETEST",title:tag+" 이탈 · 관망",reason:"목표가를 찍고 다시 밀렸어요",next};
   }
   if(!validBar(five) || !closedAfterTouch)
-    return {...risk,priority:2,kind:"WAIT",title:tag+" 도달 · 익절 준비",
+    return {...risk,priority:2,kind:"WAIT",title:tag+" 도달 · "+(now>=expected?"평가 자료 대기":"마감 대기"),
       reason:!e ? "분봉 확인 전 · 기존 계획 유지" : "도달 이후 첫 5분봉 확인 중",next};
   if(five.close<five.open && s.price<=five.close && (s.price<five.low ||
       (validBar(fifteen)&&fifteen.close<fifteen.open)))
@@ -115,7 +117,7 @@ export function reassess(s:Sample, touch:Touch|undefined, data:Evidence|undefine
     five.volume>e.prior_volume && (!validBar(hour)||hour.close>=hour.open) &&
     market && [market.up,market.down,market.change].every(Number.isFinite) &&
     market.up>0 && market.down>=0 && market.up>=market.down && market.change>=0 &&
-    daily && Number.isFinite(daily.ma20_slope_pct) && Number.isFinite(daily.ma20) && daily.ma20>0 && s.price>daily.ma20 && daily.ma20_slope_pct>=0;
+    daily && Number.isFinite(daily.ma20_slope_pct) && Number.isFinite(daily.ma20) && daily.ma20>0 && s.price>daily.ma20 && daily.ma20_slope_pct>0;
   if(sustained && line && (!guard || line>=guard) && !last && s.second>s.price)
     return {...risk,kind:"RUN",title:"1차 목표 돌파 · 보유 유지 검토",
       reason:"5분·15분봉 상승 · 직전 5분보다 거래량 증가",line,

@@ -48,7 +48,7 @@ export function savePrice(view:LiveView,source:Source,quote:StockQuoteResponse,s
   while(view.prices.size>72) view.prices.delete(view.prices.keys().next().value!);
 }
 export const RETRY_MS=15000;
-export const REFRESH_LEAD_MS=2000;
+export const REFRESH_LEAD_MS=6000;
 export const MIN_ROUND_MS=1000;
 export function dueSources(page:Source[],view:LiveView,session:string,closed:boolean,now:number,
                            attempted:Map<string,number>,force:boolean) {

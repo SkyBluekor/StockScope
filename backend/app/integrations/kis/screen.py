@@ -13,6 +13,7 @@ from .token_cache import get_access_token
 _INDEX = {"KOSPI": "0001", "KOSDAQ": "1001"}
 _cache = {}
 _lock = Lock()
+_discovery_lock = Lock()
 
 
 def _request(settings, path, tr, params):
@@ -85,3 +86,31 @@ def minutes(code, day, cursor, start):
             break
         cursor = min(times)-1
     return rows
+
+
+def discovery_codes():
+    """KIS volume-rank: trade amount and volume increase (bounded, not entire market)."""
+    settings = _real()
+    # Cache under the settings fingerprint used for normal quote calls.
+    key = quote_service.resolve_key(market="KOSPI", ticker="005930").credential_fingerprint
+    with _discovery_lock:
+        cached = _cache.get("discovery")
+        if cached and cached[0] == key and monotonic()-cached[1] < 60:
+            return cached[2]
+        codes = []
+        for kind in ("1", "3"):
+            try:
+                raw = _request(settings, "volume-rank", "FHPST01710000", {
+                    "FID_COND_MRKT_DIV_CODE": "UN", "FID_COND_SCR_DIV_CODE": "20171",
+                    "FID_INPUT_ISCD": "0000", "FID_DIV_CLS_CODE": "1", "FID_BLNG_CLS_CODE": kind,
+                    "FID_TRGT_CLS_CODE": "111111111", "FID_TRGT_EXLS_CLS_CODE": "1111111111",
+                    "FID_INPUT_PRICE_1": "", "FID_INPUT_PRICE_2": "", "FID_VOL_CNT": "", "FID_INPUT_DATE_1": "",
+                })["output"]
+                for row in raw[:30]:
+                    code = str(row.get("mksc_shrn_iscd",""))
+                    if len(code)==6 and code.isascii() and code.isdigit() and code not in codes:
+                        codes.append(code)
+            except (ValueError, TypeError, KeyError, httpx.HTTPError):
+                continue
+        _cache["discovery"] = key, monotonic(), codes
+        return codes

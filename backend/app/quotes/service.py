@@ -369,6 +369,7 @@ class QuoteService:
                     and websocket_snapshot.transport == "WEBSOCKET"
                     and self.store.age_ms(websocket_snapshot) < settings.kis_quote_freshness_seconds * 1000
                 ):
+                    self.store.remember_delivery(key, websocket_snapshot)
                     return QuoteResult(
                         snapshot=websocket_snapshot,
                         delivery_source="WEBSOCKET",
@@ -378,6 +379,7 @@ class QuoteService:
         ttl = self._cache_ttl(settings)
         cached = self._fresh_cached(key, ttl_seconds=ttl)
         if cached is not None:
+            self.store.remember_delivery(key, cached)
             return QuoteResult(
                 snapshot=cached,
                 delivery_source="CACHE",
@@ -387,6 +389,7 @@ class QuoteService:
         with self._flight_lock:
             cached = self._fresh_cached(key, ttl_seconds=ttl)
             if cached is not None:
+                self.store.remember_delivery(key, cached)
                 return QuoteResult(
                     snapshot=cached,
                     delivery_source="CACHE",
@@ -419,6 +422,7 @@ class QuoteService:
                     "KIS_QUOTE_UPSTREAM_FAILED",
                     "동일 종목 현재가 조회 결과를 확인하지 못했습니다.",
                 )
+            self.store.remember_delivery(key, snapshot)
             return QuoteResult(
                 snapshot=snapshot,
                 delivery_source="SINGLE_FLIGHT",
@@ -434,6 +438,7 @@ class QuoteService:
             )
             self.store.put(key, snapshot)
             flight.snapshot = snapshot
+            self.store.remember_delivery(key, snapshot)
             return QuoteResult(
                 snapshot=snapshot,
                 delivery_source="UPSTREAM",

@@ -206,3 +206,13 @@ def test_first_install_moves_only_credentials_and_database_copies(tmp_path):
     with pytest.raises(ValueError):
         import_checkout(old,new)
     assert (old/path).is_file()
+
+def test_update_missing_release_and_connectivity_report_reason():
+    import httpx
+    from tools.desktop import update
+    with httpx.Client(transport=httpx.MockTransport(lambda req:httpx.Response(404))) as client:
+        with pytest.raises(httpx.HTTPStatusError) as exc:
+            update.latest(client)
+    assert "404" in update.failure_message(exc.value)
+    assert "연결 실패" in update.failure_message(httpx.ConnectError("private proxy credential"))
+    assert "credential" not in update.failure_message(httpx.ConnectError("private proxy credential"))

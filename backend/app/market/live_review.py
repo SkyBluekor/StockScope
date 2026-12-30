@@ -128,8 +128,14 @@ def evaluate(q, f, strategy, state, peers):
                          **{k:t[k] for k in ("ma20","ma60","ma120","ma20_slope_pct","rsi14","atr_pct",
                                             "support_distance_pct","resistance_distance_pct",
                                             "higher_high","higher_low")})
+    all_results = LiveEngine().evaluate_all(data)
+    eligible = [r for r in all_results if r.strategy != StrategyName.NO_TRADE and r.eligible]
+    chosen = eligible[0] if eligible and all_results[0].strategy != StrategyName.NO_TRADE else None
+    original = strategy
+    if strategy == "auto":
+        strategy = chosen.strategy.value if chosen else "no_trade"
     results = LiveEngine().evaluate_all(data, {StrategyName(strategy)})
-    match = next(r for r in results if r.strategy == strategy)
+    match = next((r for r in results if r.strategy == strategy), results[0])
     reasons = []
     from app.backtest.engine import BacktestEngine
     if f["failed"]:
@@ -151,8 +157,19 @@ def evaluate(q, f, strategy, state, peers):
             reasons.append("단기 강도 과열 · 진정 여부 확인")
     if results[0].strategy == StrategyName.NO_TRADE or not match.eligible:
         reasons.append("기존 전략 기준 미달")
-    return dict(code=q.ticker, price=price, received=q.received_at.isoformat(),
-                trade_time=bool(q.provider_timestamp), strategy=strategy, risk=reasons,
+    alternative = None
+    if chosen and (chosen.strategy.value != original or original == "auto"):
+        from app.risk.engine import RiskEngine
+        try:
+            plan = RiskEngine().build_plan(data=data, strategy=chosen.strategy, technical=t,
+                        risk_gate_active=bool(reasons), risk_gate_reasons=reasons, basis="장중 관찰 · 검증 전")
+            alternative = dict(strategy=chosen.strategy.value, stop=plan.invalidation_price, target=plan.target1_price,
+                               reasons=chosen.reasons[:2], reference_only=True)
+        except (KeyError, ValueError, TypeError, ArithmeticError):
+            alternative = dict(strategy=chosen.strategy.value, stop=None, target=None,
+                               reasons=["참고 위험 자료 부족"], reference_only=True)
+    return dict(code=q.ticker, market=q.market, price=price, received=q.received_at.isoformat(),
+                trade_time=bool(q.provider_timestamp), strategy=original, risk=reasons, alternative=alternative,
                 positive=match.reasons, missing=match.unmet, crossing=f["crossing"],
                 high=f["high"], volume=f["volume"], liquidity=f["liquidity"], excess=excess, sector=sector,
                 peers=len(peers), rsi=t["rsi14"], ma20=t["ma20"], atr=t["atr_pct"])
@@ -174,15 +191,22 @@ def review(path, requests):
     now = now_kst()
     day = now.strftime("%Y%m%d")
     result, markets = [], {}
+    missing = []
     for market in sorted({r[0] for r in requests}):
-        codes = [(code, strategy, asof) for m,code,strategy,asof in requests if m == market]
+        codes = [r[1:] for r in requests if r[0] == market]
         cached = []
-        for code, strategy, asof in codes:
+        for code, strategy, asof, *receipt in codes:
             key = quote_service.resolve_key(market=market, ticker=code)
-            q = quote_service.store.peek(key)
+            q = quote_service.store.delivered(key, receipt[0]) if receipt else quote_service.store.peek(key)
+            if q is None and receipt:
+                q = quote_service.store.peek(key)
+                if q and q.received_at != receipt[0]:
+                    q = None
             if (q and q.environment == "real" and q.venue == "INTEGRATED"
                     and (q.market, q.ticker) == (market, code) and fresh(q, now)):
                 cached.append((q, strategy, asof))
+            else:
+                missing.append(dict(code=code, market=market, reason="시세 다시 확인 필요"))
         if not cached:
             continue
         breadth = None
@@ -194,6 +218,7 @@ def review(path, requests):
         with closing(_read(path)) as db:
             days = series_days(db, market, (now-timedelta(days=1)).strftime("%Y%m%d"), 119)
             if len(days) < 60 or gap(days + [day]):
+                missing.extend(dict(code=q.ticker, market=market, reason="연속 일봉 부족") for q,_,_ in cached)
                 continue
             try:
                 state = market_state(db, market, days, breadth)
@@ -203,10 +228,12 @@ def review(path, requests):
             group = []
             for q, strategy, asof in cached:
                 if asof != days[-1] and not (session.phase == "AFTER_MARKET" and asof == day):
+                    missing.append(dict(code=q.ticker, market=market, reason="분석 기준일 갱신 필요"))
                     continue
                 try:
                     group.append((q, strategy, facts(q, prices(db, market, q.ticker, days), day)))
                 except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
+                    missing.append(dict(code=q.ticker, market=market, reason="전일 종가·시세 기준 또는 지표 자료 미확인"))
                     continue
             for q, strategy, f in group:
                 peers = [other["momentum"] for peer, _, other in group
@@ -215,4 +242,33 @@ def review(path, requests):
     end = now_kst()
     if session.next_transition_at and end >= datetime.fromisoformat(session.next_transition_at):
         return {"rows": [], "markets": {}}
-    return {"rows": [r for q,r in result if fresh(q,end)], "markets": markets}
+    missing.extend(dict(code=q.ticker, market=q.market, reason="분석 중 시세 만료") for q,r in result if not fresh(q,end))
+    return {"rows": [r for q,r in result if fresh(q,end)], "markets": markets, "missing": missing}
+
+
+def discover(path, scope, asof):
+    """Cross-sectional discovery for the current session; no fabricated historical eligibility."""
+    if not path.is_file() or market_session_service.get_session().phase != "REGULAR":
+        return {"status":"UNAVAILABLE","rows":[]}
+    codes = screen.discovery_codes()
+    if not codes:
+        return {"status":"UNAVAILABLE","rows":[]}
+    with closing(_read(path)) as db:
+        matched = {}
+        for market in ("KOSPI","KOSDAQ"):
+            if scope not in ("ALL",market):
+                continue
+            days = series_days(db,market,min(asof,(now_kst()-timedelta(days=1)).strftime("%Y%m%d")),1)
+            if not days:
+                continue
+            for code,raw in db.execute(
+                f"SELECT stock_code,row_json FROM stock_daily WHERE market=? AND bas_dd=? AND stock_code IN ({','.join('?' for _ in codes)})",
+                (market,days[-1],*codes)):
+                row=json.loads(raw)
+                price=float(row.get("close") or 0)
+                if isfinite(price) and price>0:
+                    matched[code]=dict(code=code,market=market,name=row.get("name") or code,
+                        current_price=price,data_date=datetime.strptime(days[-1],"%Y%m%d").date().isoformat(),
+                        action_label="장중 발굴 · 검증 필요",strategy_easy_name="장중 전략 탐색",strategy="auto")
+    return {"status":"READY","rows":[matched[c] for c in codes if c in matched],
+            "observed_at":now_kst().isoformat(),"unmatched":len(codes)-len(matched)}

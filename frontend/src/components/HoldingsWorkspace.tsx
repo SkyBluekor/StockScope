@@ -22,7 +22,7 @@ import HoldingRecoveryPanel from "./HoldingRecoveryPanel";
 import HoldingWatchStatus from "./HoldingWatchStatus";
 import StockQuoteStrip from "./StockQuoteStrip";
 import {
-  addWatchStock,
+  addWatchStock, refreshWatchStocks,
   evaluateHoldingDecision,
   getLiveHoldingPerformance,
   getLiveHoldingManagementProximity,
@@ -1009,6 +1009,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
   const full = useFullExplanation();
   const [overviewRows, setOverviewRows] = useState<OverviewRow[]>([]);
   const planRequest=useRef<{stock:string;position:string}|null>(null);
+  const [watchBatch,setWatchBatch]=useState(false);
   const [stocks, setStocks] = useState<HoldingStock[]>([]);
   const [overviewRefreshKey, setOverviewRefreshKey] = useState(0);
   const [navigationTarget] = useState<HoldingsNavigationTarget | null>(() => target ?? readHoldingsNavigationTarget());
@@ -1279,6 +1280,24 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
   ]);
 
   selectedStockIdRef.current = selectedStockId;
+
+  async function refreshAllWatch(){
+    if(watchBatch)return;
+    const ids=stocks.filter(s=>s.watch_enabled).map(s=>s.stock_id);
+    setWatchBatch(true);setError(null);
+    let count=0,failed=0;
+    try{
+      for(let i=0;i<ids.length;i+=20){
+        const out=await refreshWatchStocks(ids.slice(i,i+20));
+        count+=out.rows.filter(r=>r.status==="READY").length;
+        failed+=out.rows.filter(r=>r.status!=="READY").length;
+      }
+      await reloadStocks(selectedStockIdRef.current,"preserve-current");
+      if(selectedStockIdRef.current)await loadSelected(selectedStockIdRef.current);
+      setMessage("관심 분석 "+count+"개 완료"+(failed?" · 자료 확인 필요 "+failed+"개":""));
+    }catch(e){setError(readableError(e,"관심 분석 중단 · 완료 "+count+"개"));}
+    finally{setWatchBatch(false);}
+  }
 
   async function reloadStocks(
     preferredId?: string | null,
@@ -1787,7 +1806,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
       setView("summary");
       await reloadStocks(stockId);
       if (selectedStockIdRef.current===stockId) await loadSelected(stockId);
-      setMessage(result.created ? "관심 종목에 추가했습니다." : "이미 등록된 종목을 관심 상태로 변경했습니다.");
+      setMessage(result.watch_analysis?.status==="READY"?"관심 등록 · 분석 완료":"관심 등록 · 분석 자료 확인 필요");
     } catch (addError) {
       setError(readableError(addError, "관심 종목을 추가하지 못했습니다."));
     } finally {
@@ -2493,6 +2512,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
               <h2>내 종목 목록</h2>
               <span>{stockListLoaded ? `${stocks.length}개 종목${stockListError ? " · 이전 조회" : ""}` : "목록 미확인"}</span>
             </div>
+            {stockFilter==="watch" && stocks.some(s=>s.watch_enabled) && <button className="holdings-secondary" disabled={watchBatch} onClick={()=>void refreshAllWatch()}>{watchBatch?"분석 중…":"전체 관심 재분석"}</button>}
           </div>
 
           {stockListError && <div className="holdings-notice error" role="alert">
@@ -2500,7 +2520,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
             <p>{stockListError}</p>
             <button type="button" className="holdings-secondary" onClick={() => void reloadStocks()} disabled={loadingStocks}>목록 다시 조회</button>
           </div>}
-          {loadingStocks ? (
+          {loadingStocks && !stockListLoaded ? (
             <div className="holdings-empty" role="status">목록을 불러오는 중입니다.</div>
           ) : stockListError && !stockListLoaded ? (
             <div className="holdings-empty">등록된 종목 수를 확인할 수 없습니다.</div>

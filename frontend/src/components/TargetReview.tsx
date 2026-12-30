@@ -7,6 +7,8 @@ import { addScenario, observedTouch, reassess, tradingDay, validFlow, windowMs, 
 type Trace={touch:Touch;guard?:number;last?:string};
 type Entry={sample:Sample;review:Review;guard?:number};
 const logKey="stockscope.target.v1";
+const milestoneKey="stockscope.target.milestones.v2";
+const identity=(s:Sample)=>JSON.stringify([s.stock,s.position,s.market,s.code,s.first,s.second]);
 function read<T>(storage:"localStorage"|"sessionStorage",key:string,fallback:T):T{
   try{return JSON.parse(window[storage].getItem(key)??"null")??fallback;}catch{return fallback;}
 }
@@ -25,10 +27,12 @@ function journal():Entry[]{
 export function useTargetFlow(samples:Sample[], events?:PriceEvent[]){
   const cleared=useRef(new Map<string,number>());
   const [records,setRecords]=useState(traces);
+  const milestones=useRef(read<Record<string,Touch>>("localStorage",milestoneKey,{}));
   const [feeds,setFeeds]=useState<Record<string,Evidence>>({});
   const [unavailable,setUnavailable]=useState(false);
   const requests=useRef(new Map<string,{until:number;ctrl:AbortController}>());
-  const [,clock]=useState(0);
+  const [clockTick,clock]=useState(0);
+  const [status,setStatus]=useState<Record<string,string>>({});
   useEffect(()=>{
     const pending=requests.current;
     return ()=>{pending.forEach(r=>r.ctrl.abort()); pending.clear();};
@@ -36,17 +40,25 @@ export function useTargetFlow(samples:Sample[], events?:PriceEvent[]){
   useEffect(()=>{
     let next=Infinity;
     const now=Date.now(), updated={...records};
-    let changed=false;
+    let changed=false,milestoneChanged=false;
     for(const s of samples){
       if(s.expires<=now)continue;
       const old=updated[s.key];
-      if(s.price<=s.stop)cleared.current.set(s.key,s.stamp);
-      const touch=observedTouch(s,events,old?.touch,cleared.current.get(s.key));
+      const id=identity(s);
+      if(s.price<=s.stop){
+        cleared.current.set(s.key,s.stamp);
+        if(milestones.current[id]){delete milestones.current[id];milestoneChanged=true;}
+      }
+      const touch=observedTouch(s,events,old?.touch??milestones.current[id],cleared.current.get(s.key));
+      if(touch && (!milestones.current[id] || touch.level!==milestones.current[id].level || touch.at!==milestones.current[id].at)){
+        milestones.current[id]=touch;milestoneChanged=true;
+      }
       if(!touch){
         if(old){delete updated[s.key];changed=true;}
         continue;
       }
-      const trace=old?.touch.level===touch.level && old.touch.at!==touch.at ? {touch,guard:undefined,last:undefined} : {...old,touch};
+      const trace=old && (old.touch.level!==touch.level || old.touch.at!==touch.at) ? {touch,guard:old.guard,last:undefined} : {...old,touch};
+      if(!old || old.touch.level!==touch.level || old.touch.at!==touch.at){updated[s.key]=trace;changed=true;}
       const review=reassess(s,touch,feeds[s.stock],now,trace.guard);
       if(!review)continue;
       const signature=touch.level+"-"+review.kind;
@@ -63,36 +75,53 @@ export function useTargetFlow(samples:Sample[], events?:PriceEvent[]){
           }
         }catch{setUnavailable(true);}
       }
-      const bucket=Math.floor(s.stamp/windowMs)*windowMs;
-      if(now>=bucket+windowMs)continue;
-      next=Math.min(next,bucket+windowMs);
-      if(validFlow(s,feeds[s.stock],now))continue;
+      const end=Math.floor(now/windowMs)*windowMs;
+      const expected=(Math.floor(touch.at/windowMs)+1)*windowMs;
+      next=Math.min(next,end+windowMs,s.expires);
+      if(now<expected){next=Math.min(next,expected);continue;}
+      if(validFlow(s,feeds[s.stock],now) && Date.parse(feeds[s.stock].end)>=expected)continue;
       const prev=requests.current.get(s.stock);
-      if(prev && prev.until>now)continue;
+      if(prev && prev.until>now){next=Math.min(next,prev.until);continue;}
       prev?.ctrl.abort();
       const ctrl=new AbortController();
-      requests.current.set(s.stock,{ctrl,until:Math.min(now+30000,bucket+windowMs)});
+      requests.current.set(s.stock,{ctrl,until:now+20000});
+      next=Math.min(next,now+20000);
+      setStatus(v=>({...v,[s.stock]:"마감 자료 확인 중"}));
       void fetch("/api/holdings/stocks/"+encodeURIComponent(s.stock)+"/target-flow",{
         cache:"no-store",signal:AbortSignal.any([ctrl.signal,AbortSignal.timeout(18000)])})
         .then(async res=>{
-          if(!res.ok)return;
+          if(!res.ok)throw Error();
           const e=await res.json() as Evidence;
-          if(!ctrl.signal.aborted && validFlow(s,e,Date.now()))setFeeds(v=>({...v,[s.stock]:e}));
-        }).catch(()=>{ /* retain the original plan if context is unavailable */ });
+          if(ctrl.signal.aborted)return;
+          if(e.status==="READY" && e.stock_id===s.stock && e.ticker===s.code && e.market===s.market && e.phase===s.phase
+             && Date.parse(e.end)>=expected && Date.parse(e.end)<=Date.now()){
+            setFeeds(v=>({...v,[s.stock]:e}));
+            setStatus(v=>({...v,[s.stock]:"마감 자료 수신"}));
+          }else setStatus(v=>({...v,[s.stock]:e.status==="STALE"?"현재가 확인 필요":"마감 자료 지연"}));
+        }).catch(()=>{if(!ctrl.signal.aborted)setStatus(v=>({...v,[s.stock]:"마감 자료 조회 실패"}));})
+        .finally(()=>{
+          if(!ctrl.signal.aborted && requests.current.get(s.stock)?.ctrl===ctrl){
+            requests.current.set(s.stock,{ctrl,until:Date.now()+10000});
+            clock(x=>x+1);
+          }
+        });
     }
     if(changed)setRecords(updated);
+    if(milestoneChanged)try{
+      localStorage.setItem(milestoneKey,JSON.stringify(Object.fromEntries(Object.entries(milestones.current).slice(-500))));
+    }catch{setUnavailable(true);}
     if(next<Infinity){
-      const timer=setTimeout(()=>clock(x=>x+1),Math.max(0,next-now));
+      const timer=setTimeout(()=>clock(x=>x+1),Math.max(250,next-now));
       return ()=>clearTimeout(timer);
     }
-  },[samples,feeds,records,events]);
+  },[samples,feeds,records,events,clockTick]);
   useEffect(()=>{
     try{sessionStorage.setItem(logKey,JSON.stringify(records));}catch{setUnavailable(true);}
   },[records]);
   function inspect(s?:Sample){
     if(!s)return;
     const record=records[s.key];
-    return reassess(s,observedTouch(s,events,record?.touch,cleared.current.get(s.key)),feeds[s.stock],Date.now(),record?.guard);
+    return reassess(s,observedTouch(s,events,record?.touch??milestones.current[identity(s)],cleared.current.get(s.key)),feeds[s.stock],Date.now(),record?.guard);
   }
   function protect(s:Sample,level:number){
     if(inspect(s)?.line!==level || !(level>s.stop && level>s.avg && level<s.price))return;
@@ -102,7 +131,7 @@ export function useTargetFlow(samples:Sample[], events?:PriceEvent[]){
       return {...v,[s.key]:{...r,guard:level}};
     });
   }
-  return {inspect,protect,records,unavailable};
+  return {inspect,protect,records,unavailable,status};
 }
 
 export function TargetDetail({sample:s,flow}:{sample:Sample;flow:ReturnType<typeof useTargetFlow>}){
@@ -113,9 +142,10 @@ export function TargetDetail({sample:s,flow}:{sample:Sample;flow:ReturnType<type
   const line=review.line;
   return <section className="target-flow" aria-label="목표 도달 재평가">
     <strong>{review.next}</strong>
+    <small>{e ? "마감 "+new Date(e.end).toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul",hour:"2-digit",minute:"2-digit"})+" 평가 완료" : flow.status[s.stock]}</small>
     {guard && <span>보호선 {won(guard)} · 이 탭에서 오늘 해당 거래 시간 동안만 표시</span>}
     {line && line>(guard??0) && <button type="button" className="holdings-secondary"
-      onClick={()=>flow.protect(s,line)}>5분 저점 {won(line)}을 보호선으로 표시</button>}
+      onClick={()=>flow.protect(s,line)}>참고 보호선 {won(line)} 표시</button>}
     <details><summary>판단 근거 · 시험 중</summary>
       <p>도달 후 마감한 5분봉과 최근 마감한 15분·60분봉을 비교해요. 보호선은 이 탭의 보조 기준이며 기존 계획과 주문은 그대로예요.</p>
       {e ? <>

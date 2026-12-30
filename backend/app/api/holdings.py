@@ -4,6 +4,8 @@ import asyncio
 import json
 import os
 import sqlite3
+from threading import Lock
+from math import isfinite
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -1072,6 +1074,65 @@ async def prepare_stock_chart_stream(
     )
 
 
+# Registration and batch analysis use the established confirmed-day engine, not
+# external calls. Serialize local writes; registration remains valid on missing data.
+_watch_analysis_lock = Lock()
+
+
+def _analyze_watch(catalog, stock_id):
+    with _watch_analysis_lock:
+        try:
+            stock = catalog.get_monitored_stock(stock_id)
+            if not stock or not stock.watch_enabled or stock.archived_at:
+                return {"status": "REMOVED"}
+            stored = _history_service(catalog).analyze_latest_confirmed(monitored_stock_id=stock_id)
+            return {"status": "READY", "created_revision": stored.created_revision}
+        except (HoldingsCatalogError, HoldingsAnalysisHistoryError):
+            return {"status": "DATA_REQUIRED"}
+        except Exception:
+            # A failed optional analysis must not undo registration or claim success.
+            return {"status": "FAILED"}
+
+
+class WatchRefreshRequest(BaseModel):
+    stock_ids: list[str] = Field(min_length=1, max_length=20)
+
+
+@router.post("/watch/refresh")
+def refresh_watch(request: WatchRefreshRequest):
+    catalog = _catalog()
+    return {"rows": [{"stock_id": sid, **_analyze_watch(catalog, sid)}
+                     for sid in dict.fromkeys(request.stock_ids)]}
+
+
+@router.get("/stocks/{stock_id}/watch-suggestion")
+def watch_suggestion(stock_id: str):
+    catalog = _catalog()
+    try:
+        stock = catalog.get_monitored_stock(stock_id)
+        history = _history_service(catalog)
+        if not stock or not stock.watch_enabled or stock.archived_at:
+            return {"status": "REMOVED"}
+        rev = history.get_current_analysis(stock_id)
+        current = _current_analysis_payload(catalog, stock_id)
+        if not rev or not current or str(history.latest_confirmed_market_date(stock_id)) != current["market_date"]:
+            return {"status": "DATA_REQUIRED"}
+        guide = rev.snapshot.get("entry_risk_guide", {})
+        risk, rule = guide.get("risk") or {}, guide.get("price_rule") or {}
+        if rev.action_state == "NO_TRADE" or not risk.get("available") or risk.get("reference_only") is not False or risk.get("status") != "READY":
+            return {"status": "NO_VALID_RANGE"}
+        if rule.get("kind") != "RANGE":
+            return {"status": "NO_VALID_RANGE", "trigger": rule.get("trigger_price")}
+        lo, hi = float(rule["range_low"]), float(rule["range_high"])
+        stop, target = float(risk["invalidation_price"]), float(risk["target1_price"])
+        if not all(isfinite(x) and x > 0 for x in (lo, hi, stop, target)) or not stop < lo < hi < target:
+            return {"status": "NO_VALID_RANGE"}
+        return {"status": "READY", "low": lo, "high": hi, "stop": stop, "target": target,
+                "date": current["market_date"], "reference_only": True}
+    except (HoldingsCatalogError, HoldingsAnalysisHistoryError, ValueError, TypeError, KeyError):
+        return {"status": "DATA_REQUIRED"}
+
+
 @router.post("/watch")
 def register_watch(request: WatchStockRequest) -> dict[str, Any]:
     catalog = _catalog()
@@ -1102,7 +1163,8 @@ def register_watch(request: WatchStockRequest) -> dict[str, Any]:
             stock = catalog.get_monitored_stock(stock.id)
         elif not stock.watch_enabled:
             stock = catalog.set_watch_enabled(stock.id, True)
-        return {"created": False, "stock": _stock_payload(catalog, stock)}
+        analysis = _analyze_watch(catalog, stock.id)
+        return {"created": False, "stock": _stock_payload(catalog, stock), "watch_analysis": analysis}
 
     try:
         stock = catalog.create_monitored_stock(
@@ -1111,7 +1173,8 @@ def register_watch(request: WatchStockRequest) -> dict[str, Any]:
             name=request.name.strip(),
             watch_enabled=True,
         )
-        return {"created": True, "stock": _stock_payload(catalog, stock)}
+        analysis = _analyze_watch(catalog, stock.id)
+        return {"created": True, "stock": _stock_payload(catalog, stock), "watch_analysis": analysis}
     except HoldingsCatalogError as error:
         _raise_holdings_error(error)
 
@@ -1157,7 +1220,8 @@ def set_watch_state(
     catalog = _catalog()
     try:
         stock = catalog.set_watch_enabled(stock_id, request.enabled)
-        return {"stock": _stock_payload(catalog, stock)}
+        analysis = _analyze_watch(catalog, stock.id) if request.enabled else None
+        return {"stock": _stock_payload(catalog, stock), "watch_analysis": analysis}
     except HoldingsCatalogError as error:
         _raise_holdings_error(error)
 

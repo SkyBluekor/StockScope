@@ -4,43 +4,58 @@ import {getHoldingWorkspaceContext,type HoldingStock} from "../services/holdings
 import type {Reading} from "./liveScreen";
 
 export function useHeldLevels(readings:Reading[],managed:Map<string,HoldingStock>) {
-  const [levels,setLevels]=useState<{batch:Reading[];source:Map<string,HoldingStock>;labels:Map<string,string>}>();
+  const current=useRef(readings);current.current=readings;
+  const keys=readings.map(r=>r.source.stock.market+"-"+r.source.stock.code)
+    .filter(k=>managed.get(k)?.is_held).sort().join("|");
+  const [levels,setLevels]=useState<{source:Map<string,HoldingStock>;keys:string;plans:Map<string,{stop:number;target:number}>;at:number}>();
   useEffect(()=>{
+    if(!keys)return;
     const ctrl=new AbortController();
-    const labels=new Map<string,string>();
     const signal=ctrl.signal;
+    let running=false;
     async function read(){
-      for(const {source,quote} of readings){
-        const {code,market}=source.stock;
-        const stock=managed.get(market+"-"+code);
-        if(!stock?.is_held || signal.aborted) continue;
-        try{
-          const actual=stock.positions.filter(p=>p.status==="OPEN" && ["BROKER","MANUAL"].includes(p.account_kind)
-            && p.broker_environment?.toUpperCase()!=="VIRTUAL");
-          if(actual.length!==1) continue;
-          const p=actual[0];
-          const c=await getHoldingWorkspaceContext(stock.stock_id,{signal});
-          const identity=c.context_identity.positions.find(v=>v.position_id===p.position_id);
-          const row=c.positions.find(v=>v.position.position_id===p.position_id);
-          const plan=row?.management?.active_plan;
-          if(c.stock.stock_id!==stock.stock_id || c.stock.market!==market || c.stock.ticker!==code ||
-            c.context_identity.stock_id!==stock.stock_id || c.source_status.ledger?.status!=="VALID" ||
-            c.source_status.management?.status!=="AVAILABLE" || !row || !plan ||
-            row.position.account_id!==p.account_id || row.position.quantity!==p.quantity ||
-            row.position.average_price!==p.average_price || plan.status!=="ACTIVE" ||
-            plan.position_id!==p.position_id || plan.plan_id!==identity?.active_plan_id || plan.version!==identity.active_plan_version) continue;
-          const gap=Number(plan.stop_price)-Number(quote.current_price);
-          if(gap>=0 && Number.isFinite(gap)) labels.set(code,gap===0?"손절가 일치":"손절가보다 "+Math.round(gap).toLocaleString("ko-KR")+"원 낮음");
-          else if(Number(plan.target1_price)>Number(plan.stop_price) && Number(quote.current_price)>=Number(plan.target1_price))
-            labels.set(code,"목표가 도달 · 잔여 수량 확인");
-        }catch{ /* Never substitute the scanner's stop for a holding's active plan. */ }
-      }
-      if(!signal.aborted)setLevels({batch:readings,source:managed,labels});
+      if(running||document.hidden)return;
+      running=true;
+      const plans=new Map<string,{stop:number;target:number}>();
+      try{
+        for(const k of keys.split("|")){
+          const stock=managed.get(k);
+          if(!stock || signal.aborted)continue;
+          try{
+            const actual=stock.positions.filter(p=>p.status==="OPEN" && ["BROKER","MANUAL"].includes(p.account_kind)
+              && p.broker_environment?.toUpperCase()!=="VIRTUAL");
+            if(actual.length!==1)continue;
+            const p=actual[0], c=await getHoldingWorkspaceContext(stock.stock_id,{signal});
+            const identity=c.context_identity.positions.find(v=>v.position_id===p.position_id);
+            const row=c.positions.find(v=>v.position.position_id===p.position_id);
+            const plan=row?.management?.active_plan;
+            if(c.stock.stock_id!==stock.stock_id || c.stock.market!==stock.market || c.stock.ticker!==stock.ticker ||
+              c.context_identity.stock_id!==stock.stock_id || c.source_status.ledger?.status!=="VALID" ||
+              c.source_status.management?.status!=="AVAILABLE" || !row || !plan ||
+              row.position.account_id!==p.account_id || row.position.quantity!==p.quantity ||
+              row.position.average_price!==p.average_price || plan.status!=="ACTIVE" ||
+              plan.position_id!==p.position_id || plan.plan_id!==identity?.active_plan_id || plan.version!==identity.active_plan_version)continue;
+            const stop=Number(plan.stop_price),target=Number(plan.target1_price);
+            if(Number.isFinite(stop)&&stop>0)plans.set(stock.ticker,{stop,target});
+          }catch{/* Missing plans cannot yield trading guidance. */}
+        }
+        if(!signal.aborted)setLevels({source:managed,keys,plans,at:Date.now()});
+      }finally{running=false;}
     }
     void read();
-    return ()=>ctrl.abort();
-  },[readings,managed]);
-  return levels?.batch===readings && levels.source===managed?levels.labels:null;
+    const timer=setInterval(()=>void read(),15000);
+    return ()=>{ctrl.abort();clearInterval(timer);};
+  },[keys,managed]);
+  if(levels?.source!==managed||levels.keys!==keys||Date.now()-levels.at>20000)return null;
+  const labels=new Map<string,string>();
+  for(const {source,quote} of current.current){
+    const code=source.stock.code,plan=levels.plans.get(code),price=Number(quote.current_price);
+    if(!plan||!Number.isFinite(price))continue;
+    const gap=plan.stop-price;
+    if(gap>=0)labels.set(code,gap===0?"손절가 일치":"손절가보다 "+Math.round(gap).toLocaleString("ko-KR")+"원 낮음");
+    else if(plan.target>plan.stop&&price>=plan.target)labels.set(code,"목표가 도달 · 잔여 수량 확인");
+  }
+  return labels;
 }
 
 export function Selection({stock,close,children}:{stock:ExplorationRow;close:()=>void;children:ReactNode}){

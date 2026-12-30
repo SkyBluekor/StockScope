@@ -41,7 +41,6 @@ class PersonalAlerts:
         self.rules = []
         self.zones = {}
         self.context_reader = None
-        self.contacts = {}
         self.desktop_notice = None
         self.fallback = fallback
         self.keys = {}
@@ -92,10 +91,9 @@ class PersonalAlerts:
             await asyncio.sleep(2)
             active = {rule.identity for rule in self.rules}
             seen = {k:v for k,v in seen.items() if k in active or (isinstance(k, tuple) and k[0] in active)}
-            self.contacts = {k:v for k,v in self.contacts.items() if k in active}
             for key, rules in list(self.keys.items()):
                 tick = self.ticks.get(key)
-                if key.environment != "real" or self.quality(key,tick) != "LIVE":
+                if key.environment != "real" or self.quality(key,tick) not in {"LIVE","SNAPSHOT"}:
                     continue
                 phase = self.manager.session_phase
                 for rule in rules:
@@ -106,23 +104,24 @@ class PersonalAlerts:
                         continue
                     # A gap at the start of the window can resolve later.
                     # Bound retries without suppressing the entire window.
-                    if seen.get((rule.identity, "retry")) == int(tick.received_at.timestamp()) // 30:
+                    if seen.get((rule.identity, "retry")) == int(self.clock().timestamp()) // 10:
                         continue
-                    seen[(rule.identity, "retry")] = int(tick.received_at.timestamp()) // 30
+                    seen[(rule.identity, "retry")] = int(self.clock().timestamp()) // 10
                     try:
                         data = await asyncio.to_thread(self.context_reader, rule)
                         latest = self.ticks.get(key)
-                        if (self.quality(key,latest)!="LIVE" or phase!=self.manager.session_phase
+                        if (self.quality(key,latest) not in {"LIVE","SNAPSHOT"} or phase!=self.manager.session_phase
                                 or rule not in self.keys.get(key, [])):
                             continue
                         if data.get("status") != "READY":
                             self.diagnostics.count("context_unavailable")
                             continue
-                        seen[rule.identity] = bucket
+                        end = datetime.fromisoformat(data["end"])
+                        if latest.received_at < end:
+                            continue
+                        seen[rule.identity] = (phase,int(end.timestamp())//300)
                         self.diagnostics.count("context_ready")
-                        touch = self.contacts.get(rule.identity)
-                        if touch and (latest.received_at-touch[1]).total_seconds() > 12*3600:
-                            touch = None
+                        touch = await asyncio.to_thread(self.store.contact,rule)
                         advice = reassess(rule, latest, phase, data, touch)
                         if advice and await asyncio.to_thread(self.store.advisory,rule,latest,phase,data,advice):
                             self.diagnostics.event((self.clock()-latest.received_at).total_seconds(), "review")
@@ -284,16 +283,6 @@ class PersonalAlerts:
         update = True
         for rule in self.keys[key]:
             zone = rule.zone(tick.current_price)
-            # Recovery can confirm a REST indication without repeating its notification.
-            if rule.mode == "held" and tick.transport == "WEBSOCKET":
-                previous = self.contacts.get(rule.identity)
-                if zone == "STOP":
-                    self.contacts.pop(rule.identity, None)
-                elif zone in {"TARGET1", "TARGET2"} and (
-                    not previous or (zone == "TARGET2" and previous[0] != zone)
-                    or (tick.received_at - previous[1]).total_seconds() > 43200
-                ):
-                    self.contacts[rule.identity] = (zone, tick.received_at)
             if zone == self.zones.get(rule.identity):
                 continue
             applied = await asyncio.to_thread(self.store.transition, rule, tick, zone, phase)

@@ -15,6 +15,7 @@ class QuoteStore:
         # An unordered REST fallback cannot overwrite the stream. Keep the
         # delivered receipt for holdings until the next accepted observation.
         self._rest_receipts: dict[QuoteCacheKey, QuoteSnapshot] = {}
+        self._delivered: dict[tuple[QuoteCacheKey, datetime], QuoteSnapshot] = {}
         self._lock = Lock()
 
     @staticmethod
@@ -83,6 +84,18 @@ class QuoteStore:
         with self._lock:
             return self._rest_receipts.get(key) or self._entries.get(key)
 
+    def remember_delivery(self, key, snapshot):
+        with self._lock:
+            identity = (key, snapshot.received_at)
+            self._delivered.pop(identity, None)
+            self._delivered[identity] = snapshot
+            while len(self._delivered) > 256:
+                self._delivered.pop(next(iter(self._delivered)))
+
+    def delivered(self, key, received):
+        with self._lock:
+            return self._delivered.get((key, received))
+
     def age_ms(self, snapshot: QuoteSnapshot) -> int:
         now = datetime.now(timezone.utc)
         return max(0, int((now - snapshot.received_at).total_seconds() * 1000))
@@ -91,6 +104,7 @@ class QuoteStore:
         with self._lock:
             self._entries.clear()
             self._rest_receipts.clear()
+            self._delivered.clear()
 
 
 quote_store = QuoteStore()

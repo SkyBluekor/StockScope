@@ -783,10 +783,18 @@ export function addWatchStock(input: {
   market: "KOSPI" | "KOSDAQ";
   ticker: string;
   name: string;
-}): Promise<{ created: boolean; stock: HoldingStock }> {
-  return requestJson<{ created: boolean; stock: HoldingStock }>("/api/holdings/watch", jsonInit("POST", input));
+}): Promise<{ created: boolean; stock: HoldingStock; watch_analysis?: {status:string} }> {
+  return requestJson<{ created: boolean; stock: HoldingStock; watch_analysis?: {status:string} }>("/api/holdings/watch", jsonInit("POST", input));
 }
 
+
+export function refreshWatchStocks(stockIds:string[]) {
+  return requestJson<{rows:{stock_id:string;status:string}[]}>("/api/holdings/watch/refresh",jsonInit("POST",{stock_ids:stockIds}));
+}
+export type WatchSuggestion={status:string;low?:number;high?:number;stop?:number;target?:number;date?:string;trigger?:number;reference_only?:boolean};
+export function watchSuggestion(stockId:string,signal?:AbortSignal){
+  return requestJson<WatchSuggestion>("/api/holdings/stocks/"+encodeURIComponent(stockId)+"/watch-suggestion",{signal,cache:"no-store"});
+}
 
 export function registerHeldStock(input: {
   market: "KOSPI" | "KOSDAQ";

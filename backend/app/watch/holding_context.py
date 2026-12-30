@@ -44,7 +44,8 @@ def reassess(rule, tick, phase, evidence, touch):
                     and price <= Decimal(str(five["close"]))):
                 return "상승세 약화 · " + sell
             if (up and more and hour.get("change",0)>=0 and rule.target2 and price<Decimal(rule.target2)
-                    and goal<=Decimal(str(five["close"]))<=price and five["low"]>float(rule.average)
+                    and goal<=Decimal(str(five["close"]))<=price and five["low"]>max(float(rule.average),float(stop))
+                    and five["low"]<float(price)
                     and (daily.get("ma20_slope_pct") or 0)>0 and daily.get("ma20") and price>daily["ma20"]
                     and breadth.get("up",0)>0 and breadth["up"]>=breadth["down"] and breadth["change"]>=0):
                 return "1차 목표 돌파 · 보유 유지 검토, 5분봉 저점 재확인"

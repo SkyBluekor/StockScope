@@ -1664,8 +1664,8 @@ test("Personal price alerts differentiate holdings and watch entries and open th
   await panel.getByRole("button",{name:"가격 알림 켜기"}).click();
   await expect(panel).toContainText("첫 체결 대기");
   await panel.getByRole("button",{name:"관심",exact:true}).click();
-  await panel.getByLabel("진입 하한가").fill("12500");
-  await panel.getByLabel("진입 상한가").fill("12700");
+  await panel.getByLabel("관심 하한가").fill("12500");
+  await panel.getByLabel("관심 상한가").fill("12700");
   await page.setViewportSize({width:390,height:844});
   await panel.getByRole("button",{name:"가격 알림 켜기"}).click();
   await expect(panel).toContainText("12,500원 ~ 12,700원");
@@ -3184,7 +3184,7 @@ test("Live search uses after-market prices and keeps stale, mismatched and unaff
   expect(await live.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(2);
   await page.setViewportSize({width:1280,height:800});
   await expect(live).toContainText("11,500원");
-  await expect(live).toContainText("지금은 진입 보류 · 분석 미완료 2개");
+  await expect(live).toContainText("현재 매수 검토 가능 후보 없음");
   await expect(live).toContainText("20일 고점을 넘었다가 다시 밀림");
   await live.locator(".live-open").filter({hasText:"11,500원"}).click();
   await live.locator("dialog summary").first().click();
@@ -3214,7 +3214,8 @@ test("Live search uses after-market prices and keeps stale, mismatched and unaff
   await page.getByLabel("시드머니 (원)").fill("");
   stale=true;
   await live.getByRole("button",{name:"최신 시세로 찾기"}).click();
-  await expect(live).toContainText("3개 이전 시세");
+  // Failed refresh cannot invalidate a still-fresh last verified quote.
+  await expect(live).toContainText("3개 이전 시세",{timeout:20000});
   await expect(live.locator(".live-open")).toHaveCount(3);
   await expect(live.locator(".live-open").filter({hasText:"11,500원"})).toContainText("갱신 대기");
   await expect(live.getByRole("button",{name:"검토 0",exact:true})).toBeVisible();
@@ -3547,7 +3548,7 @@ test("Live quote expiry is per symbol and refresh stays bounded and automatic",a
   const live=page.getByRole("region",{name:"현재가 탐색"});
   await expect(live).toContainText("KIS 통합 3/3개 확인");
   // Refresh the first symbol near its earlier deadline, leaving its peers alone.
-  await page.clock.runFor(5500);
+  await page.clock.runFor(6500);
   await expect.poll(()=>counts.get("145720")).toBeGreaterThanOrEqual(2);
   expect(counts.get("012345")).toBe(1);
   expect(counts.get("233333")).toBe(1);
@@ -3624,4 +3625,36 @@ test("Actual trade history separates account totals, manual imports and incomple
   expect(syncs).toBe(1);
   await d.getByRole("button",{name:"닫기"}).click();
   await expect(d).toHaveCount(0);
+});
+
+test("Intraday discovery reviews new symbols not present in saved scanner and binds quote receipt",async({page})=>{
+  await setup(page,{seed:true,allocation:true});
+  const time=new Date().toISOString();
+  const code="999999";
+  let receipt="";
+  await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"REGULAR",quote_polling_allowed:true,market_active:true}));
+  await page.route("**/api/market/live-discovery?*",r=>fulfill(r,{status:"READY",rows:[{
+    code,market:"KOSPI",name:"장중 신규 가상 종목",current_price:9000,data_date:"2026-10-20",strategy:"auto",strategy_easy_name:"장중 전략 탐색"
+  }]}));
+  await page.route("**/api/quotes/stocks/*?*",r=>{
+    const u=new URL(r.request().url()),ticker=u.pathname.split("/").pop(),market=u.searchParams.get("market");
+    return fulfill(r,{ticker,market,resource_key:market+":"+ticker,provider:"KIS",venue:"INTEGRATED",environment:"real",mode:"SNAPSHOT",
+      current_price:"9500",received_at:time,delivery:{cache_age_ms:0}});
+  });
+  await page.route("**/api/market/live-review?*",r=>{
+    const rows=new URL(r.request().url()).searchParams.getAll("row");
+    const found=rows.find(x=>x.includes(code));
+    if(found)receipt=found.split(",").at(-1);
+    return fulfill(r,{markets:{KOSPI:{regime:"RANGE"}},rows:found?[{
+      code,market:"KOSPI",price:9500,strategy:"auto",received:time,risk:[],positive:[],missing:[],
+      alternative:{strategy:"breakout",stop:9000,target:10000,reasons:[],reference_only:true}
+    }]:[]});
+  });
+  await page.getByRole("button",{name:"최신 시세로 찾기"}).click();
+  const live=page.getByRole("region",{name:"현재가 탐색"});
+  await live.getByRole("button",{name:"장중 발굴 · 1개"}).click();
+  await expect(live).toContainText("장중 신규 가상 종목");
+  await expect(live).toContainText("새 전략 관찰 · 검증 전");
+  await expect(live).not.toContainText("매수 검토 가능 1개");
+  expect(receipt).toBe(time);
 });

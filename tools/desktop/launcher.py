@@ -135,6 +135,7 @@ class Launcher:
     def __init__(self, root, smoke=False, tray=False):
         root.withdraw()
         self.updating = False
+        self.update_window = None
         self.tray = tray
         self.root, self.smoke = root, smoke
         self.child = self.failure = None
@@ -318,6 +319,17 @@ class Launcher:
     def update(self, release=None):
         from .update import request
         self.updating = True
+        if self.update_window is None:
+            self.update_window = tk.Toplevel(self.root)
+            self.update_window.title("StockScope 업데이트")
+            self.update_window.resizable(False, False)
+            self.update_window.attributes("-topmost", True)
+            self.update_window.protocol("WM_DELETE_WINDOW", self.update_window.withdraw)
+            self.update_label = tk.Label(self.update_window, padx=30, pady=24)
+            self.update_label.pack()
+        self.update_label.config(text="설치 파일 다운로드 및 검증 중…" if release else "새 버전 확인 중…")
+        self.update_window.deiconify()
+        self.update_window.lift()
         folder = Path(os.environ["LOCALAPPDATA"]) / "StockScope" / "Updates"
         threading.Thread(target=request, args=(self.messages, folder, release), daemon=True).start()
 
@@ -332,19 +344,33 @@ class Launcher:
         if event == "update":
             if not self.updating and not self.closing:
                 self.update()
+            elif self.update_window is not None:
+                self.update_window.deiconify()
+                self.update_window.lift()
         elif isinstance(event, tuple) and event[0] in ("VERSION", "INSTALL", "UPDATE_FAILED"):
             self.updating = False
             if self.closing:
                 return
+            parent = self.update_window or self.root
+            if self.update_window is not None:
+                self.update_window.deiconify()
+                self.update_window.lift()
+            install = False
             if event[0] == "UPDATE_FAILED":
-                messagebox.showerror("StockScope", "다운로드 또는 출처·무결성 확인 실패 · 현재 버전을 유지합니다.")
+                messagebox.showerror("StockScope", (event[1] or "업데이트 실패") + "\n현재 버전 유지", parent=parent)
             elif event[0] == "INSTALL":
                 print("INSTALL " + event[1], flush=True)
-                self.close()
+                install = True
             elif not event[1]:
-                messagebox.showinfo("StockScope", "설치 가능한 새 정식 버전이 없습니다.")
-            elif messagebox.askyesno("StockScope", event[1][0] + " 다운로드 후 앱을 종료하고 설치할까요?"):
+                messagebox.showinfo("StockScope", "최신 정식 버전입니다.", parent=parent)
+            elif messagebox.askyesno("StockScope", event[1][0] + " 다운로드 후 앱을 종료하고 설치할까요?", parent=parent):
                 self.update(event[1])
+                return
+            if self.update_window is not None:
+                self.update_window.destroy()
+                self.update_window = None
+            if install:
+                self.close()
         elif event in ("open", "options", "settings", "exit"):
             self.command(event)
         elif isinstance(event, tuple):

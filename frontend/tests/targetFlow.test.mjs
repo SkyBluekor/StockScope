@@ -63,14 +63,15 @@ test("adding uses full position risk, fee, affordable cash and lower stop tick",
   assert.equal(addScenario(read(21000),1.2,30000,5000,0.3),null);
 });
 
-test("live alerts recover a missed crossing only within the matching plan and session",()=>{
+test("live alerts recover a missed crossing across sessions for the matching plan",()=>{
   const s=read(21550);
   const hit={stock_id:s.stock,market:s.market,ticker:s.code,position_id:s.position,revision:s.revision,
     phase:s.phase,observed:new Date(now-35000).toISOString(),price:"21650",zone:"TARGET1",environment:"real",mode:"held"};
   assert.deepEqual(observedTouch(s,[hit]),touch);
-  for(const change of [{revision:"plan:2"},{environment:"virtual"},{phase:"PRE_MARKET"},{position_id:"other"},
-    {observed:new Date(now-86400000).toISOString()},{observed:new Date(now+1000).toISOString()}])
+  for(const change of [{revision:"plan:2"},{environment:"virtual"},{position_id:"other"},
+    {observed:new Date(now+1000).toISOString()}])
     assert.equal(observedTouch(s,[{...hit,...change}]),undefined);
+  assert.deepEqual(observedTouch(s,[{...hit,observed:new Date(now-86400000).toISOString(),phase:"PRE_MARKET"}]),{level:1,at:now-86400000});
   const stop={...hit,zone:"STOP",price:"20000",observed:new Date(now-10000).toISOString()};
   assert.equal(observedTouch(s,[stop,hit],touch),undefined);
   assert.equal(observedTouch(s,[hit],undefined,now-5000),undefined);

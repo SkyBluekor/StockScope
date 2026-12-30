@@ -72,7 +72,7 @@ test("price and theme cannot override an expired, mismatched, weak or poor rewar
   assert.equal(reason(),"");
   assert.match(diagnose(c,review,true,.3).hold,/만료/);
   signal.price++;
-  assert.match(reason(),/연결 미확인/);
+  assert.match(reason(),/재검증 중/);
   signal.price--;
   signal.risk=["돌파 실패"];
   assert.equal(reason(),"돌파 실패");
@@ -95,7 +95,7 @@ test("stop observation, confirmed breach and recovery lead to different actions"
   assert.match(review("21700","21601").title,/분할 매도/);
   assert.match(review("22300","21601").title,/1차 목표 확인.*분할 매도/);
   assert.match(review("22300","22184").title,/잔여분 매도/);
-  assert.equal(holdingPlanAction({...plan,stop_price:"0"},"20100",false).title,"판단 보류");
+  assert.equal(holdingPlanAction({...plan,stop_price:"0"},"20100",false).title,"자료 확인 필요");
 });
 
 test("reserve candidates can pass the same live guards without inventing a frozen rank",()=>{
