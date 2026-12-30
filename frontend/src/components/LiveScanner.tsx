@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useState,useRef,type ReactNode} from "react";
 import {fetchDomesticMarketSession,fetchStockQuote,type ScannerResponse,type ExplorationRow} from "../services/api";
 import {getJevStockChoicePreview} from "../services/jevApi";
-import {liveAction,closedVerdict,mostFrequent,diagnose,strongGroups,type Membership,compareNow,PAGE_SIZE,reviewHint,screenPool,quoteDeadline,usableQuote,type Reading} from "./liveScreen";
+import {liveAction,closedVerdict,mostFrequent,diagnose,strongGroups,type Membership,compareNow,PAGE_SIZE,reviewHint,screenPool,quoteDeadline,usableQuote,type Reading,type Source} from "./liveScreen";
 import {useJevSetup} from "./JevSetup";
 import TabIcon from "./TabIcon";
 import {Evidence,Regime,useReview} from "./LiveReview";
@@ -115,109 +115,126 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
   useEffect(()=>{
     if (!live || invalid || !page.length) return;
     let disposed=false, running=false, timer:number|undefined;
-    let active:AbortController|undefined;
+    let sessionRequest:AbortController|undefined;
+    let known:Awaited<ReturnType<typeof fetchDomesticMarketSession>>|undefined;
+    let sessionAt=0, identity="";
     const attempted=new Map<string,number>();
-    let identity="";
+    const work=new Map<string,AbortController>();
+    const queued=new Map<string,Source>();
     let manual=force.current || lastRequest.current!==request;
     force.current=false;lastRequest.current=request;
     const schedule=(at:number)=>{
       window.clearTimeout(timer);
-      if(!disposed&&!document.hidden) timer=window.setTimeout(()=>void refresh(),Math.max(0,at-Date.now()));
+      if(!disposed&&!document.hidden)timer=window.setTimeout(()=>void refresh(),Math.max(0,at-Date.now()));
     };
-    const publish=(id:string,done:number)=>{
-      if(disposed) return;
+    const publish=(id:string)=>{
+      if(disposed)return;
       setNow(Date.now());
       const rows=page.flatMap(source=>{
         const reading=savedReading(memory,source,id);
         return reading?[reading]:[];
       });
-      setBatch(old=>old.done===done && old.rows.length===rows.length &&
-        old.rows.every((r,i)=>r.source===rows[i].source&&r.quote===rows[i].quote&&r.failed===rows[i].failed)?old:{done,rows});
+      setBatch(old=>old.done===page.length && old.rows.length===rows.length &&
+        old.rows.every((r,i)=>r.source===rows[i].source&&r.quote===rows[i].quote&&r.failed===rows[i].failed)?old:{done:page.length,rows});
     };
-    async function refresh(){
-      if(disposed||running||document.hidden) return;
-      running=true;
-      setNow(Date.now());
-      window.clearTimeout(timer);
-      const ctrl=new AbortController();
-      active=ctrl;
-      const signal=ctrl.signal;
-      const timeout=window.setTimeout(()=>ctrl.abort(),12000);
-      let next=Date.now()+15000;
-      try{
-        const market=await fetchDomesticMarketSession({signal});
-        if(disposed||signal.aborted) return;
-        const checked=Date.now(),end=sessionDeadline(market,checked);
-        if(end<=checked || market.phase!=="CLOSED" &&
-           (!phases[market.phase]||market.quote_polling_allowed!==true||market.market_active===false)){
-          setSession("");setSessionKey("");setValidUntil(0);setBatch({done:page.length,rows:[]});
-          setNote("장 상태 미확인 · 시세 재시도");
-          if(memory.live===undefined&&!manual&&!memory.prices.size)setLive(false);
-          next=end>checked?Math.min(end,checked+15000):checked+15000;
-          return;
-        }
-        const id=sessionIdentity(market,checked);
-        if(identity!==id){attempted.clear();identity=id;}
-        const isClosed=market.phase==="CLOSED";
-        setSession(isClosed?"장 마감":phases[market.phase]);setSessionKey(id);setValidUntil(end);setNote("");
-        const todo=dueSources(page,memory,id,isClosed,checked,attempted,manual);
-        manual=false;
-        publish(id,page.length);
-        if(todo.length){
-          setBusy(true);
-          let cursor=0;
-          async function worker(){
-            while(!signal.aborted&&!disposed&&Date.now()<end&&cursor<todo.length){
-              const source=todo[cursor++];
-              let accepted=false, received=false;
-              try{
-                const q=await fetchStockQuote(source.stock.code,source.stock.market,{signal});
-                if(!signal.aborted&&!disposed&&Date.now()<end&&usableQuote(source.stock,q,Date.now())){
-                  const old=quoteForSession(memory,source,id);
-                  if(!old||Date.parse(q.received_at)>=Date.parse(old.received_at) &&
-                    (q.provider_timestamp==null || old.provider_timestamp==null ||
-                      Date.parse(q.provider_timestamp)>=Date.parse(old.provider_timestamp))){
-                    savePrice(memory,source,q,id);
-                    received=true;accepted=quoteDeadline(q)-Date.now()>3000;
-                    publish(id,page.length);
-                  }
-                }
-              }catch{ /* Keep the last verified reading, never label it fresh after expiry. */ }
-              if(!received&&!disposed&&!signal.aborted){
-                const prior=quoteForSession(memory,source,id);
-                if(!prior || !usableQuote(source.stock,prior,Date.now()))priceFailed(memory,source,id);
+    const clearWork=()=>{
+      work.forEach(c=>c.abort());work.clear();queued.clear();
+      if(!disposed)setBusy(false);
+    };
+    // Three bounded independent flights, not a batch barrier. A slow symbol
+    // can occupy one slot but cannot postpone due peers until its timeout.
+    const dispatch=(id:string,end:number)=>{
+      while(!disposed&&!document.hidden&&work.size<3&&queued.size&&Date.now()<end){
+        const [k,source]=queued.entries().next().value!;
+        queued.delete(k);
+        const ctrl=new AbortController();
+        work.set(k,ctrl);
+        const timeout=window.setTimeout(()=>ctrl.abort(),8000);
+        void (async()=>{
+          let received=false,accepted=false;
+          try{
+            const q=await fetchStockQuote(source.stock.code,source.stock.market,{signal:ctrl.signal});
+            if(!disposed&&!ctrl.signal.aborted&&identity===id&&Date.now()<end&&usableQuote(source.stock,q,Date.now())){
+              const old=quoteForSession(memory,source,id);
+              if(!old||Date.parse(q.received_at)>=Date.parse(old.received_at)&&
+                (q.provider_timestamp==null||old.provider_timestamp==null||Date.parse(q.provider_timestamp)>=Date.parse(old.provider_timestamp))){
+                savePrice(memory,source,q,id);received=true;accepted=quoteDeadline(q)-Date.now()>3000;
               }
-              attempted.set(sourceKey(source),Date.now()+(accepted?3000:RETRY_MS));
+            }
+          }catch{/* Local timeout and provider errors are retried independently. */}
+          finally{
+            window.clearTimeout(timeout);
+            if(work.get(k)!==ctrl)return;
+            work.delete(k);
+            if(!disposed&&identity===id&&!document.hidden){
+              if(!received){
+                const prior=quoteForSession(memory,source,id);
+                if(!prior||!usableQuote(source.stock,prior,Date.now()))priceFailed(memory,source,id);
+              }
+              attempted.set(k,Date.now()+(accepted?3000:RETRY_MS));
+              publish(id);dispatch(id,end);
+              setBusy(work.size>0||queued.size>0);
+              // Do not cancel or restart the quotes already in flight.
+              if(!running)schedule(Date.now()+250);
             }
           }
-          await Promise.all([worker(),worker()]);
-          if(disposed)return;
-          if(Date.now()>=end){setSession("");setSessionKey("");setValidUntil(0);setBatch({done:0,rows:[]});next=Date.now()+1000;return;}
-          publish(id,page.length);
-          if(signal.aborted)setNote("일부 시세 조회 지연 · 자동 재시도");
+        })();
+      }
+      if(!disposed)setBusy(work.size>0||queued.size>0);
+    };
+    async function refresh(){
+      if(disposed||running||document.hidden)return;
+      running=true;setNow(Date.now());window.clearTimeout(timer);
+      let next=Date.now()+1000;
+      try{
+        const checked=Date.now();
+        if(!known||sessionDeadline(known,checked)<=checked||sessionAt<=checked){
+          const ctrl=new AbortController();sessionRequest=ctrl;
+          const timeout=window.setTimeout(()=>ctrl.abort(),5000);
+          try {known=await fetchDomesticMarketSession({signal:ctrl.signal});}
+          finally {window.clearTimeout(timeout);}
+          if(disposed||ctrl.signal.aborted||document.hidden)return;
+          sessionAt=Date.now()+30000;
         }
-        next=isClosed?end:Math.min(end,nextRefresh(page,memory,id,Date.now(),attempted));
+        const now=Date.now(),market=known,end=sessionDeadline(market,now);
+        if(end<=now||market.phase!=="CLOSED"&&(!phases[market.phase]||market.quote_polling_allowed!==true||market.market_active===false)){
+          clearWork();known=undefined;setSession("");setSessionKey("");setValidUntil(0);setBatch({done:page.length,rows:[]});
+          setNote("장 상태 미확인 · 시세 재시도");
+          if(memory.live===undefined&&!manual&&!memory.prices.size)setLive(false);
+          next=end>now?Math.min(end,now+15000):now+15000;
+          return;
+        }
+        const id=sessionIdentity(market,now);
+        if(identity!==id){clearWork();attempted.clear();identity=id;}
+        const isClosed=market.phase==="CLOSED";
+        setSession(isClosed?"장 마감":phases[market.phase]);setSessionKey(id);setValidUntil(end);setNote("");
+        for(const source of dueSources(page,memory,id,isClosed,now,attempted,manual)){
+          const k=sourceKey(source);
+          if(!work.has(k)&&!queued.has(k))queued.set(k,source);
+        }
+        manual=false;publish(id);dispatch(id,end);
+        next=isClosed?(work.size||queued.size?now+1000:end):Math.min(end,sessionAt,
+          work.size||queued.size?now+1000:nextRefresh(page,memory,id,now,attempted));
       }catch{
-        if(!disposed){
-          setSession("");setSessionKey("");setValidUntil(0);setBatch({done:page.length,rows:[]});
+        if(!disposed&&!document.hidden){
+          known=undefined;clearWork();setSession("");setSessionKey("");setValidUntil(0);setBatch({done:page.length,rows:[]});
           setNote("장 상태 조회 실패 · 다시 확인 중");
-          // Preserve the established fallback when the initial market session cannot be verified.
-          if(!manual && !memory.prices.size && memory.live===undefined) setLive(false);
+          if(!manual&&!memory.prices.size&&memory.live===undefined)setLive(false);
+          next=Date.now()+15000;
         }
       }finally{
-        window.clearTimeout(timeout);running=false;
-        if(!disposed){setBusy(false);schedule(next);}
+        running=false;if(!disposed)schedule(next);
       }
     }
     const resume=()=>{
       setNow(Date.now());
-      if(document.hidden){window.clearTimeout(timer);active?.abort();}
-      else void refresh();
+      if(document.hidden){window.clearTimeout(timer);sessionRequest?.abort();clearWork();}
+      else{known=undefined;void refresh();}
     };
     void refresh();
     document.addEventListener("visibilitychange",resume);
     return ()=>{
-      disposed=true;active?.abort();window.clearTimeout(timer);
+      disposed=true;sessionRequest?.abort();clearWork();window.clearTimeout(timer);
       document.removeEventListener("visibilitychange",resume);
     };
   },[page,revision,request,live,invalid,memory,setLive,setNote]);
@@ -278,7 +295,7 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
   const incomplete=affordable.filter(c=>!c.held && liveAction(c,c.verdict.hold,closed)==="분석 미완료").length;
   return <section id="scanner-candidate-list" tabIndex={-1} className="live-screen" aria-label="현재가 탐색">
     <div className="live-bar">
-      <button type="button" disabled={invalid || busy} aria-pressed={live} onClick={()=>run(offset,true)}>
+      <button type="button" disabled={invalid || busy&&!rows.length} aria-pressed={live} onClick={()=>run(offset,true)}>
         <TabIcon name="scanner"/>{finished && missing.length?"시세 재시도":"최신 시세로 찾기"}</button>
       <button type="button" aria-pressed={!live} onClick={()=>{setLive(false);setNote("");}}>확정 일봉</button>
       <small role="status">{note || (session ? session+" · KIS 통합 "+freshRows.length+"/"+page.length+"개 확인" : "장 상태 확인 중")}</small>

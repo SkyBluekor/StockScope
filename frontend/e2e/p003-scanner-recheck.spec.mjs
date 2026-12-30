@@ -3468,6 +3468,7 @@ test("Holding target review waits for a close, protects a one-share winner and r
   let lookups=0;
   await page.route("**/api/holdings/stocks/*/target-flow",r=>{
     lookups++;
+    if(lookups===1)return fulfill(r,{status:"GAP"});
     const bar=size=>({status:"CLOSED",size,low:13400,high:13800,open:13500,close:13600,volume:200,change:0.74});
     return fulfill(r,{status:"READY",stock_id:stock.stock_id,market:stock.market,ticker:stock.ticker,phase:"REGULAR",
       end:new Date(Math.floor(time/300000)*300000).toISOString(),bars:[bar(5),bar(15),bar(60)],
@@ -3476,15 +3477,18 @@ test("Holding target review waits for a close, protects a one-share winner and r
   await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
   const view=page.locator(".action-overview"), detail=page.locator(".portfolio-snapshot .holding-next");
   await expect(view).toContainText("1차 목표 도달");
-  await expect.poll(()=>lookups).toBe(1);
+  expect(lookups).toBe(0);
   const next=async (advance,n)=>{
     time+=advance;price=n;await page.clock.setFixedTime(new Date(time));
     await view.getByRole("button",{name:"시세 갱신"}).click();
   };
   await next(9000,13700);
+  await expect.poll(()=>lookups).toBe(1);
+  await expect(view).toContainText("평가 자료 대기");
+  await next(11000,13700);
   await expect(view).toContainText("1차 목표 돌파 · 보유 유지 검토");
   await expect(detail).toContainText("1차 목표 돌파 · 보유 유지 검토");
-  await page.getByRole("button",{name:/13,400원을 보호선으로 표시/}).click();
+  await page.getByRole("button",{name:/참고 보호선 13,400원 표시/}).click();
   await expect(page.locator(".target-flow").first()).toContainText("보호선 13,400원");
   await next(1000,13300);
   await expect(view).toContainText("보호선 도달 · 1주 매도 검토");
@@ -3657,4 +3661,31 @@ test("Intraday discovery reviews new symbols not present in saved scanner and bi
   await expect(live).toContainText("새 전략 관찰 · 검증 전");
   await expect(live).not.toContainText("매수 검토 가능 1개");
   expect(receipt).toBe(time);
+});
+
+test("A slow quote does not block other symbols from refreshing",async({page})=>{
+  await page.clock.install({time:new Date("2026-12-30T09:13:00+09:00")});
+  await setup(page,{seed:true,allocation:true});
+  const counts=new Map();
+  let unblock, pending=false, done=false;
+  const barrier=new Promise(resolve=>unblock=resolve);
+  await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"REGULAR",local_date:"2026-12-30",quote_polling_allowed:true,market_active:true,next_transition_at:"2026-12-30T15:30:00+09:00"}));
+  await page.route("**/api/quotes/stocks/*?*",async r=>{
+    const url=new URL(r.request().url()),ticker=url.pathname.split("/").pop(),market=url.searchParams.get("market");
+    const n=(counts.get(ticker)||0)+1;counts.set(ticker,n);
+    if(ticker==="145720"&&n===2){pending=true;await barrier;done=true;}
+    const stamp=await page.evaluate(()=>Date.now());
+    return fulfill(r,{market,ticker,resource_key:market+":"+ticker,provider:"KIS",environment:"real",venue:"INTEGRATED",mode:"SNAPSHOT",
+      current_price:"11500",received_at:new Date(stamp).toISOString(),provider_timestamp:new Date(stamp-(ticker==="145720"&&n===1?9000:0)).toISOString(),delivery:{cache_age_ms:0}});
+  });
+  try{
+    await page.getByRole("button",{name:"최신 시세로 찾기"}).click();
+    const live=page.getByRole("region",{name:"현재가 탐색"});
+    await expect(live).toContainText("KIS 통합 3/3개 확인");
+    await page.clock.runFor(3500);
+    await expect.poll(()=>pending).toBe(true);
+    await page.clock.runFor(6500);
+    await expect.poll(()=>Math.min(counts.get("012345")??0,counts.get("233333")??0)).toBeGreaterThanOrEqual(2);
+    expect(done).toBe(false);
+  }finally{unblock();}
 });
