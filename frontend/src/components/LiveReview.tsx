@@ -13,7 +13,7 @@ function remember(scope:string,value:Review){
 
 // Quote arrivals update the queue without cancelling a live assessment. Retain
 // each completed observation separately. Only an exact still-fresh receipt can pass.
-export function useReview(rows:Reading[],ready:boolean,active=ready,scope="") {
+export function useReview(rows:Reading[],ready:boolean,active=ready,scope="",retryKey=0) {
   const latest=useRef(rows);latest.current=rows;
   const [data,setData]=useState<{review:Review;scope:string}|undefined>(()=>remembered.has(scope)?{scope,review:remembered.get(scope)!}:undefined);
   useEffect(()=>{
@@ -24,7 +24,7 @@ export function useReview(rows:Reading[],ready:boolean,active=ready,scope="") {
     const results=new Map<string,Review["rows"][number]>((cached?.rows??[]).filter(r=>r.market).map(r=>[r.market+":"+r.code,r]));
     const attempted=new Map<string,{receipt:string;at:number}>();
     let markets:Review["markets"]={...cached?.markets};
-    let missing:NonNullable<Review["missing"]>=[];
+    let missing:NonNullable<Review["missing"]>=[...(cached?.missing??[])].map(m=>retryKey>0?{...m,retryAfter:undefined}:m);
     if(cached)setData({scope,review:cached});
     const run=async()=>{
       if(disposed||running||document.hidden)return;
@@ -34,7 +34,8 @@ export function useReview(rows:Reading[],ready:boolean,active=ready,scope="") {
       const key=(r:Reading)=>r.source.stock.market+":"+r.source.stock.code;
       const due=current.filter(r=>{
         const k=key(r), a=attempted.get(k), previous=results.get(k);
-        return Date.parse(previous?.received??"")!==Date.parse(r.quote.received_at) && (!a || a.receipt!==r.quote.received_at || now-a.at>=5000);
+        const blocked=missing.some(m=>m.market===r.source.stock.market&&m.code===r.source.stock.code&&(m.retryAfter??0)>now);
+        return !blocked&&Date.parse(previous?.received??"")!==Date.parse(r.quote.received_at) && (!a || a.receipt!==r.quote.received_at || now-a.at>=5000);
       }).sort((a,b)=>(attempted.get(key(a))?.at??0)-(attempted.get(key(b))?.at??0)).slice(0,6);
       if(!due.length)return;
       const params=new URLSearchParams();
@@ -53,15 +54,24 @@ export function useReview(rows:Reading[],ready:boolean,active=ready,scope="") {
         if(disposed)return;
         for(const signal of review.rows){
           const r=due.find(v=>v.source.stock.code===signal.code && (!signal.market||signal.market===v.source.stock.market));
-          if(r && Date.parse(signal.received)===Date.parse(r.quote.received_at) && signal.price===Number(r.quote.current_price))
+          const strategy=r?.source.stock.strategy?.toLowerCase();
+          if(r && signal.strategy===(!strategy||strategy==="no_trade"?"auto":strategy) && Date.parse(signal.received)===Date.parse(r.quote.received_at) && signal.price===Number(r.quote.current_price))
             results.set(key(r),signal);
         }
         markets={...markets,...review.markets};
         missing=missing.filter(m=>!due.some(r=>r.source.stock.code===m.code && r.source.stock.market===m.market))
-          .concat(review.missing??[]);
+          .concat(due.flatMap(r=>{
+            const stock=r.source.stock;
+            const signal=results.get(key(r));
+            if(signal&&Date.parse(signal.received)===Date.parse(r.quote.received_at))return [];
+            const failure=review.missing?.find(m=>m.code===stock.code&&m.market===stock.market);
+            const reason=failure?.reason??"분석 응답 자료 부족";
+            const dataGap=["연속 일봉 부족","분석 기준일 갱신 필요","전일 종가·시세 기준 또는 지표 자료 미확인"].includes(reason);
+            return [{code:stock.code,market:stock.market,received:r.quote.received_at,reason,retryAfter:dataGap?Date.now()+30000:undefined}];
+          }));
       }catch {
         if(!disposed)missing=missing.filter(m=>!due.some(r=>r.source.stock.code===m.code && r.source.stock.market===m.market))
-          .concat(due.map(r=>({code:r.source.stock.code,market:r.source.stock.market,reason:"분석 자료 조회 실패"})));
+          .concat(due.map(r=>({code:r.source.stock.code,market:r.source.stock.market,received:r.quote.received_at,reason:"분석 자료 조회 실패"})));
       }finally{
         if(!disposed){
           running=false;
@@ -74,7 +84,7 @@ export function useReview(rows:Reading[],ready:boolean,active=ready,scope="") {
     const timer=setInterval(()=>void run(),400);
     void run();
     return ()=>{disposed=true;ctrl.abort();clearInterval(timer);};
-  },[active,scope]);
+  },[active,scope,retryKey]);
   return active && data?.scope===scope?data.review:undefined;
 }
 

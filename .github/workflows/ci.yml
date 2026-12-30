@@ -481,9 +481,9 @@ jobs:
         run: .\.venv\Scripts\python.exe -m pytest -q -c .\backend\pyproject.toml .\backend\tests\test_desktop_recovery.py
 
   release:
-    name: Publish verified StockScope 0.7.0
+    name: Publish verified StockScope 0.7.1
     needs: [backend, frontend, fresh-clone-windows]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/p0-01-mvp-c1-c2-integration-20261022' && contains(github.event.head_commit.message, '[release v0.7.0]')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/p0-01-mvp-c1-c2-integration-20261022' && contains(github.event.head_commit.message, '[release v0.7.1]')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -501,16 +501,18 @@ jobs:
           cd release
           test -s StockScopeSetup.exe
           sha256sum StockScopeSetup.exe > StockScopeSetup.exe.sha256
-          if gh release view v0.7.0 >/dev/null 2>&1; then
+          zip -q StockScope-v0.7.1-Windows.zip StockScopeSetup.exe StockScopeSetup.exe.sha256
+          unzip -tq StockScope-v0.7.1-Windows.zip
+          if gh release view v0.7.1 >/dev/null 2>&1; then
             echo 'Release already exists; refusing replacement.'; exit 1
           fi
-          gh release create v0.7.0 StockScopeSetup.exe StockScopeSetup.exe.sha256 --target "$RELEASE_SHA" --draft --title 'StockScope 0.7.0' --notes '장중 순위 발굴과 종목별 전략 재평가, 목표 재평가 및 중복 알림 억제, 관심 자동 분석, 업데이트 확인 개선. 후보 관찰 전략은 검증 전이며 실제 주문을 실행하지 않습니다.'
+          gh release create v0.7.1 StockScopeSetup.exe StockScopeSetup.exe.sha256 StockScope-v0.7.1-Windows.zip --target "$RELEASE_SHA" --draft --title 'StockScope 0.7.1' --notes '시세 확인과 전략 분석 완료를 분리합니다. 완료된 판단만 탐색 결과에 표시하고, 자료 부족·만료는 접힌 상세에 모으며 반복 자료 누락은 30초 간격으로 재검증합니다. 기존 주문 및 검증 기준 유지.'
           EXPECTED=$(cut -d' ' -f1 StockScopeSetup.exe.sha256)
-          RID=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v0.7.0" and .draft==true) | .id')
+          RID=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v0.7.1" and .draft==true) | .id')
           [[ "$RID" =~ ^[0-9]+$ ]]
-          gh api "repos/$GH_REPO/releases/$RID" | jq -e --arg sha "$RELEASE_SHA" --arg digest "sha256:$EXPECTED" '.draft and .tag_name=="v0.7.0" and .target_commitish==$sha and any(.assets[]; .name=="StockScopeSetup.exe" and .digest==$digest and .state=="uploaded")' >/dev/null
+          gh api "repos/$GH_REPO/releases/$RID" | jq -e --arg sha "$RELEASE_SHA" --arg digest "sha256:$EXPECTED" '.draft and .tag_name=="v0.7.1" and .target_commitish==$sha and any(.assets[]; .name=="StockScopeSetup.exe" and .digest==$digest and .state=="uploaded")' >/dev/null
           gh api --method PATCH "repos/$GH_REPO/releases/$RID" -F draft=false -f make_latest=true >/dev/null
-          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$EXPECTED" '.tag_name=="v0.7.0" and .draft==false and .prerelease==false and any(.assets[]; .name=="StockScopeSetup.exe" and .digest==$digest)' >/dev/null
-          curl -fsSL --retry 3 "https://github.com/$GH_REPO/releases/download/v0.7.0/StockScopeSetup.exe" -o verified.exe
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$EXPECTED" '.tag_name=="v0.7.1" and .draft==false and .prerelease==false and any(.assets[]; .name=="StockScopeSetup.exe" and .digest==$digest)' >/dev/null
+          curl -fsSL --retry 3 "https://github.com/$GH_REPO/releases/download/v0.7.1/StockScopeSetup.exe" -o verified.exe
           test "$(sha256sum verified.exe | cut -d' ' -f1)" = "$EXPECTED"
-          gh release view v0.7.0 --json url,isDraft,assets
+          gh release view v0.7.1 --json url,isDraft,assets

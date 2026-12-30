@@ -125,7 +125,7 @@ type Signal = {
   ma20:number; rsi:number; atr:number; risk:string[]; missing:string[]; positive:string[]; crossing:boolean;
 };
 type Market = {regime:string; up:number; down:number; flat:number; ratio:number|null; change:number; momentum:number};
-export type Review = {rows:Signal[]; markets:Record<string,Market>; missing?:{code:string;market:string;reason:string}[]};
+export type Review = {rows:Signal[]; markets:Record<string,Market>; missing?:{code:string;market:string;reason:string;received?:string;retryAfter?:number}[]};
 export type Check = ReturnType<typeof compareNow>;
 
 export function diagnose(c:Check,review:Review|undefined,expired:boolean,fee:number){
@@ -140,7 +140,7 @@ export function diagnose(c:Check,review:Review|undefined,expired:boolean,fee:num
   const ratio=stop && stop>0 && target && target>c.price && c.price>stop?
     (target-c.price-cost)/(c.price-stop+cost):null;
   const hold=expired?"시세 만료 · 새로고침":c.group===4?c.label:!review?"전략 재계산 중":
-    !signal?(review.missing?.find(r=>r.code===stock.code&&r.market===stock.market)?.reason??"최신 가격 재검증 중"):
+    !signal?(review.missing?.find(r=>r.code===stock.code&&r.market===stock.market&&(Date.parse(r.received??"")===Date.parse(c.quote.received_at)||(r.retryAfter??0)>Date.now()))?.reason??"최신 가격 재검증 중"):
     c.group>1?signal.alternative?"새 전략 관찰 · 검증 전":c.label:signal.risk[0] ||
     (!market || !["RANGE","TREND_UP","TREND_DOWN"].includes(market.regime)?"시장 방향 미확인":
       candidate?.action!=="ENTRY_CANDIDATE"?"기존 진입 근거 미확인":
@@ -166,10 +166,27 @@ export function closedVerdict(check:Check) {
 export function liveAction(check:Check,hold:string,closed:boolean) {
   if (!hold) return "매수 검토 가능";
   if (check.group===4 || hold==="전략 근거 약함" || hold==="목표까지 남은 이익이 손실폭보다 작음") return "매수 제외";
+  if (hold==="새 전략 관찰 · 검증 전") return "관망";
   if (check.group===3) return "매수 대기";
   if (check.group===2 || /미확인|근거 부족|재계산|재검증 중|확인 필요|조회 실패|일봉 부족/.test(hold)) return "분석 미완료";
   if (closed && check.group<=1) return "관심";
   return "관망";
+}
+
+// A quote arrival is not a completed strategy review. Only an exact receipt
+// and an actual conclusion may enter the actionable results list.
+export function resultState(check:Check,verdict:ReturnType<typeof diagnose>,review:Review|undefined,closed:boolean,expired:boolean,held:boolean):"complete"|"pending"|"unavailable"|"stale" {
+  if(expired)return "stale";
+  if(held)return "complete";
+  if(!closed&&!verdict.signal){
+    // An existing verified hard exclusion needs no new signal to block entry.
+    if(check.group===4&&verdict.hold===check.label)return "complete";
+    const {stock}=check.source;
+    const failure=review?.missing?.find(r=>r.code===stock.code&&r.market===stock.market&&(Date.parse(r.received??"")===Date.parse(check.quote.received_at)||(r.retryAfter??0)>Date.now()));
+    return failure?"unavailable":"pending";
+  }
+  if(liveAction(check,verdict.hold,closed)==="분석 미완료")return "unavailable";
+  return "complete";
 }
 
 export function mostFrequent(reasons:string[]) {

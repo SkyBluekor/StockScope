@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {closedVerdict,liveAction,diagnose, screenPool, usableQuote, compareNow, reviewHint, strongGroups} from "../src/components/liveScreen.ts";
+import {closedVerdict,liveAction,resultState,diagnose, screenPool, usableQuote, compareNow, reviewHint, strongGroups} from "../src/components/liveScreen.ts";
 import {holdingPlanAction} from "../src/components/holdingPlanAction.ts";
 
 const candidate={code:"000001",market:"KOSPI",current_price:12000,risk:{warning:false},
@@ -121,4 +121,22 @@ test("reserve candidates can pass the same live guards without inventing a froze
   row.historical_evidence.status="WEAK";
   assert.equal(reason(),"전략 근거 약함");
   assert.equal(liveAction(c,closedVerdict(c).hold,true),"매수 제외");
+});
+
+
+test("candidate list only exposes a completed exact receipt, not waiting or missing data",()=>{
+  const stock={...candidate,strategy:"breakout",priority:{tier:"READY"},historical_evidence:{sample_sufficient:true,verified:true,status:"GOOD",expectancy_pct:1},entry_risk_guide:{...candidate.entry_risk_guide,risk:{...candidate.entry_risk_guide.risk,status:"READY",available:true,reference_only:false}}};
+  const c=compareNow({source:{stock,candidate:stock},quote},null,.3);
+  const check=(review,expired=false)=>resultState(c,diagnose(c,review,expired,.3),review,false,expired,false);
+  const signal={code:stock.code,market:stock.market,price:c.price,received:quote.received_at,strategy:"breakout",risk:[]};
+  const review={rows:[signal],markets:{KOSPI:{regime:"RANGE"}}};
+  assert.equal(check(undefined),"pending");
+  const unavailable={rows:[],markets:{},missing:[{code:stock.code,market:stock.market,received:quote.received_at,reason:"연속 일봉 부족"}]};
+  assert.equal(check(unavailable),"unavailable");
+  assert.equal(check({...unavailable,missing:[{...unavailable.missing[0],received:new Date(now-5000).toISOString()}]}),"pending");
+  assert.equal(check({...unavailable,missing:[{...unavailable.missing[0],received:new Date(now-5000).toISOString(),retryAfter:Date.now()+30000}]}),"unavailable");
+  assert.equal(check(review),"complete");
+  assert.equal(check({...review,rows:[{...signal,received:new Date(now-5000).toISOString()}]}),"pending");
+  assert.equal(check(review,true),"stale");
+  assert.equal(check({...review,markets:{}}),"unavailable");
 });
