@@ -85,6 +85,9 @@ def market_state(db, market, days, breadth):
         SELECT bas_dd,row_json FROM main_index_daily WHERE market=? AND bas_dd BETWEEN ? AND ?
         ORDER BY bas_dd
     """, (market, days[-19], days[-1]))
+    rows = list(rows)
+    if [r[0] for r in rows] != days[-19:]:
+        return {"regime": "UNKNOWN"}
     rates = [float(json.loads(r[1])["change_rate"]) for r in rows] + [breadth["change"]]
     if len(rates) != 20 or not all(isfinite(r) and -100 < r < 100 for r in rates):
         return {"regime": "UNKNOWN"}
@@ -93,6 +96,25 @@ def market_state(db, market, days, breadth):
     regime = ("TREND_DOWN" if down > up and rates[-1] < 0 and momentum < 0 else
               "TREND_UP" if up > down and rates[-1] > 0 and momentum > 0 else "RANGE")
     return dict(**breadth, regime=regime, momentum=momentum)
+
+
+def confirmed_close_breadth(db, market, day):
+    """Same-day confirmed KRX market scope only; never extrapolate NXT breadth."""
+    if series_days(db, market, day, 1) != [day]:
+        return None
+    index = db.execute("SELECT row_json FROM main_index_daily WHERE market=? AND bas_dd=?", (market, day)).fetchone()
+    if not index:
+        return None
+    change = float(json.loads(index[0])["change_rate"])
+    rates = [float(json.loads(row[0])["change_rate"]) for row in db.execute(
+        "SELECT row_json FROM stock_daily WHERE market=? AND bas_dd=?", (market, day))]
+    if not rates or not all(isfinite(r) for r in rates) or not isfinite(change):
+        return None
+    up, down = sum(r > 0 for r in rates), sum(r < 0 for r in rates)
+    if not up + down:
+        return None
+    return dict(up=up, down=down, flat=len(rates)-up-down, change=change,
+                ratio=round(up/down,3) if down else None, basis="KRX_CONFIRMED_CLOSE", date=day)
 
 
 def facts(q, bars, day):
@@ -176,18 +198,21 @@ def evaluate(q, f, strategy, state, peers):
 
 
 def fresh(q, now):
-    times = [q.received_at]
-    if q.provider_timestamp is not None:
-        times.append(datetime.fromisoformat(q.provider_timestamp))
-    return all(t.tzinfo and -2 <= (now-t).total_seconds() < 15 for t in times)
+    try:
+        times = [q.received_at]
+        if q.provider_timestamp is not None:
+            times.append(datetime.fromisoformat(q.provider_timestamp))
+        return all(t.tzinfo and -2 <= (now-t).total_seconds() < 15 for t in times)
+    except (TypeError, ValueError, AttributeError, ArithmeticError):
+        return False
 
 
 def review(path, requests):
     if not path.is_file():
-        return {"rows": [], "markets": {}}
+        return {"rows": [], "markets": {}, "missing": [dict(market=r[0],code=r[1],reason="과거 일봉 저장 자료 없음") for r in requests]}
     session = market_session_service.get_session()
     if not session.market_active or session.phase not in START:
-        return {"rows": [], "markets": {}}
+        return {"rows": [], "markets": {}, "missing": [dict(market=r[0],code=r[1],reason="장 상태 다시 확인 필요") for r in requests]}
     now = now_kst()
     day = now.strftime("%Y%m%d")
     result, markets = [], {}
@@ -221,8 +246,10 @@ def review(path, requests):
                 missing.extend(dict(code=q.ticker, market=market, reason="연속 일봉 부족") for q,_,_ in cached)
                 continue
             try:
+                if session.phase == "AFTER_MARKET":
+                    breadth = confirmed_close_breadth(db, market, day)
                 state = market_state(db, market, days, breadth)
-            except (KeyError, ValueError, TypeError):
+            except (KeyError, ValueError, TypeError, ArithmeticError):
                 state = {"regime": "UNKNOWN"}
             markets[market] = state
             group = []
@@ -231,14 +258,26 @@ def review(path, requests):
                     missing.append(dict(code=q.ticker, market=market, reason="분석 기준일 갱신 필요"))
                     continue
                 try:
-                    group.append((q, strategy, facts(q, prices(db, market, q.ticker, days), day)))
-                except (KeyError, ValueError, TypeError, AttributeError, OverflowError):
-                    missing.append(dict(code=q.ticker, market=market, reason="전일 종가·시세 기준 또는 지표 자료 미확인"))
+                    history = prices(db, market, q.ticker, days)
+                    if not history:
+                        missing.append(dict(code=q.ticker, market=market, reason="종목 과거 일봉 부족"))
+                        continue
+                    if float(q.base_price) != float(history[-1]["close"]):
+                        missing.append(dict(code=q.ticker, market=market, reason="전일 종가와 시세 기준 불일치"))
+                        continue
+                    group.append((q, strategy, facts(q, history, day)))
+                except (KeyError, ValueError, TypeError, AttributeError, ArithmeticError):
+                    missing.append(dict(code=q.ticker, market=market, reason="과거 일봉 또는 당일 가격·거래량 자료 오류"))
                     continue
             for q, strategy, f in group:
                 peers = [other["momentum"] for peer, _, other in group
                          if q.industry and peer.industry == q.industry and peer.ticker != q.ticker]
-                result.append((q, evaluate(q, f, strategy, state, peers)))
+                try:
+                    result.append((q, evaluate(q, f, strategy, state, peers)))
+                except (KeyError, ValueError, TypeError, AttributeError, ArithmeticError):
+                    # A single malformed or suspended symbol must not discard the
+                    # other successfully computed observations in the same batch.
+                    missing.append(dict(code=q.ticker, market=market, reason="전략 지표 계산 불가"))
     end = now_kst()
     if session.next_transition_at and end >= datetime.fromisoformat(session.next_transition_at):
         return {"rows": [], "markets": {}}

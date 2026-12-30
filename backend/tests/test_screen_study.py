@@ -157,9 +157,23 @@ def test_live_rechecks_price_without_day_duplication(tmp_path, monkeypatch):
     assert discovered["unmatched"]==1
     q.base_price=99
     assert not run()["rows"]
+    assert run()["missing"][0]["reason"]=="전일 종가와 시세 기준 불일치"
     q.base_price=100
     q.provider_timestamp=(now-timedelta(seconds=15)).isoformat()
     assert not run()["rows"]
+
+
+    q.provider_timestamp=None
+    monkeypatch.setattr(live.market_session_service,"get_session",lambda:SimpleNamespace(
+        market_active=True,phase="AFTER_MARKET",next_transition_at=None))
+    assert run()["markets"]["KOSPI"]["regime"]=="UNKNOWN"
+    store.replace_stock_day("KOSPI","20261228",[dict(code="000001",close=104,low=99,high=110,open=101,volume=500,change_rate=4)])
+    after=run()
+    assert after["markets"]["KOSPI"]["basis"]=="KRX_CONFIRMED_CLOSE"
+    assert after["markets"]["KOSPI"]["up"]==1
+    # The day's confirmed KRX candle must not be appended twice to the live price series.
+    assert after["rows"][0]["ma20"]==100.35
+    assert live.review(tmp_path/"absent.db",[("KOSPI","000001","breakout","20261224")])["missing"][0]["reason"]=="과거 일봉 저장 자료 없음"
 
 
 def test_rotation_requires_breadth_and_increasing_turnover_share(tmp_path):

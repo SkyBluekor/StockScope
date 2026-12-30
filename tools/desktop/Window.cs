@@ -55,7 +55,11 @@ sealed class StockWindow : Form {
             view.Settings.AreDefaultContextMenusEnabled = false;
             view.Settings.AreDevToolsEnabled = false;
             view.Settings.IsStatusBarEnabled = false;
-            view.NavigationStarting += (s,e) => { if (!e.Uri.StartsWith(Origin + "/", StringComparison.Ordinal)) e.Cancel = true; };
+            ulong navigation = 0;
+            view.NavigationStarting += (s,e) => {
+                if (!e.Uri.StartsWith(Origin + "/", StringComparison.Ordinal)) e.Cancel = true;
+                else navigation = e.NavigationId;
+            };
             view.NewWindowRequested += (s,e) => { e.Handled = true; };
             view.WebMessageReceived += (s,e) => {
                 if (!e.Source.StartsWith(Origin + "/", StringComparison.Ordinal)) return;
@@ -63,19 +67,28 @@ sealed class StockWindow : Form {
                 try { msg = e.TryGetWebMessageAsString(); } catch (Exception) { return; }
                 if (msg == "settings") send("settings");
             };
-            if (smoke) view.NavigationCompleted += async (s,e) => {
+            view.NavigationCompleted += async (s,e) => {
+                if (e.NavigationId != navigation) return;
+                int result = 43;
                 try {
                     if (e.IsSuccess) for (int i=0; i<40; i++) {
-                        if (await view.ExecuteScriptAsync("!!document.querySelector('#root .brand')") == "true") {
-                            Result = 0;
+                        if (await view.ExecuteScriptAsync("!!document.querySelector('#root .brand') && document.documentElement.dataset.stockscopeVersion === '" + Application.ProductVersion + "'") == "true") {
+                            result = 0;
                             break;
                         }
                         await System.Threading.Tasks.Task.Delay(200);
+                        if (e.NavigationId != navigation || closing) return;
                     }
-                } catch (Exception) { Result = 44; }
-                Quit();
+                } catch (Exception) { result = 44; }
+                if (e.NavigationId != navigation || closing) return;
+                Result = result;
+                if (smoke) Quit();
+                else if (Result != 0 || !e.IsSuccess) {
+                    MessageBox.Show("화면 버전을 확인하지 못했습니다. StockScope 설치 파일로 복구한 뒤 다시 실행하세요.", Text);
+                    Quit();
+                }
             };
-            view.Navigate(Origin + "/");
+            view.Navigate(Origin + "/?build=" + Uri.EscapeDataString(Application.ProductVersion));
         } catch (Exception) {
             Result = 42;
             if (!smoke) MessageBox.Show("Microsoft Edge WebView2 Runtime 설치와 앱 폴더 권한을 확인하세요.", Text);

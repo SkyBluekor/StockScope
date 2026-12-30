@@ -1313,6 +1313,7 @@ export default function ScannerPanel({
     allowLargeSync = false,
     pinnedAsOfDate: string | null = null,
     recheckCandidate: ScannerRecheckCandidate | null = null,
+    repairHistory = false,
   ) {
     if (busy || dataPlanInFlightRef.current) return;
     if (marketScanRequest) onMarketScanRequestHandled?.();
@@ -1386,7 +1387,7 @@ export default function ScannerPanel({
         // The saved baseline has no extended exploration rows. Keep the
         // regular data-plan/approval step above and the seed amount local.
         ...(cap && !recheckCandidate ? {expand_review: true} : {}),
-        force_refresh: forceRefresh || recheckCandidate !== null || Boolean(cap && !result?.exploration_rows),
+        force_refresh: repairHistory || forceRefresh || recheckCandidate !== null || Boolean(cap && !result?.exploration_rows),
         allow_large_sync: allowLargeSync,
         recheck_candidate: recheckCandidate ?? undefined,
       } as Parameters<typeof createScannerJob>[0] & { known_data_date?: string | null };
@@ -2263,7 +2264,7 @@ export default function ScannerPanel({
 
       {result && !result.candidate_recheck && !busy && workspaceTab==="analysis" &&
         <LiveScanner key={liveKey} viewKey={liveKey} request={liveRequest} setNote={setLiveNote} note={liveNote} scan={result} cap={cap} fee={budget.fee} invalid={invalid}
-          live={live} setLive={setLive} managed={managedStockMap} holdingsReady={holdingsReady}
+          repairHistory={()=>void runScanner(false,false,null,null,true)} live={live} setLive={setLive} managed={managedStockMap} holdingsReady={holdingsReady}
           adding={!!holdingActionBusyKey} addWatch={addCandidateToWatch}
           notice={holdingError ?? holdingNotice?.message} openHolding={stock=>{
             persistBeforeNavigation();

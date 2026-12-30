@@ -124,7 +124,7 @@ type Signal = {
   high:number; volume:number; liquidity:number|null; excess:number|null; sector:number|null; peers:number;
   ma20:number; rsi:number; atr:number; risk:string[]; missing:string[]; positive:string[]; crossing:boolean;
 };
-type Market = {regime:string; up:number; down:number; flat:number; ratio:number|null; change:number; momentum:number};
+type Market = {basis?:string;regime:string; up:number; down:number; flat:number; ratio:number|null; change:number; momentum:number};
 export type Review = {rows:Signal[]; markets:Record<string,Market>; missing?:{code:string;market:string;reason:string;received?:string;retryAfter?:number}[]};
 export type Check = ReturnType<typeof compareNow>;
 

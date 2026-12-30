@@ -7,6 +7,7 @@ export function useHeldLevels(readings:Reading[],managed:Map<string,HoldingStock
   const current=useRef(readings);current.current=readings;
   const keys=readings.map(r=>r.source.stock.market+"-"+r.source.stock.code)
     .filter(k=>managed.get(k)?.is_held).sort().join("|");
+  const receipt=readings.filter(r=>managed.get(r.source.stock.market+"-"+r.source.stock.code)?.is_held).map(r=>r.quote.received_at).join("|");
   const [levels,setLevels]=useState<{source:Map<string,HoldingStock>;keys:string;plans:Map<string,{stop:number;target:number}>;at:number}>();
   useEffect(()=>{
     if(!keys)return;
@@ -43,9 +44,8 @@ export function useHeldLevels(readings:Reading[],managed:Map<string,HoldingStock
       }finally{running=false;}
     }
     void read();
-    const timer=setInterval(()=>void read(),15000);
-    return ()=>{ctrl.abort();clearInterval(timer);};
-  },[keys,managed]);
+    return ()=>ctrl.abort();
+  },[keys,managed,receipt]);
   if(levels?.source!==managed||levels.keys!==keys||Date.now()-levels.at>20000)return null;
   const labels=new Map<string,string>();
   for(const {source,quote} of current.current){

@@ -1,96 +1,11 @@
-import {useEffect,useState,useRef} from "react";
-import type {Reading,Check,Review,diagnose} from "./liveScreen";
+import {useState} from "react";
+import type {Check,Review,diagnose} from "./liveScreen";
 
 const display=(x:number|null,unit="")=>x==null?"미확인":x.toLocaleString("ko-KR",{maximumFractionDigits:2})+unit;
 
-// Hold completed observations only for the current few view/session scopes.
-// They still must match the displayed receipt and pass the normal TTL.
-const remembered=new Map<string,Review>();
-function remember(scope:string,value:Review){
-  remembered.delete(scope);remembered.set(scope,value);
-  while(remembered.size>4)remembered.delete(remembered.keys().next().value!);
-}
-
-// Quote arrivals update the queue without cancelling a live assessment. Retain
-// each completed observation separately. Only an exact still-fresh receipt can pass.
-export function useReview(rows:Reading[],ready:boolean,active=ready,scope="",retryKey=0) {
-  const latest=useRef(rows);latest.current=rows;
-  const [data,setData]=useState<{review:Review;scope:string}|undefined>(()=>remembered.has(scope)?{scope,review:remembered.get(scope)!}:undefined);
-  useEffect(()=>{
-    if(!active)return;
-    let disposed=false,running=false;
-    const ctrl=new AbortController();
-    const cached=remembered.get(scope);
-    const results=new Map<string,Review["rows"][number]>((cached?.rows??[]).filter(r=>r.market).map(r=>[r.market+":"+r.code,r]));
-    const attempted=new Map<string,{receipt:string;at:number}>();
-    let markets:Review["markets"]={...cached?.markets};
-    let missing:NonNullable<Review["missing"]>=[...(cached?.missing??[])].map(m=>retryKey>0?{...m,retryAfter:undefined}:m);
-    if(cached)setData({scope,review:cached});
-    const run=async()=>{
-      if(disposed||running||document.hidden)return;
-      const now=Date.now();
-      const current=latest.current.filter(r=>r.quote.received_at &&
-        now-Date.parse(r.quote.received_at)<13000);
-      const key=(r:Reading)=>r.source.stock.market+":"+r.source.stock.code;
-      const due=current.filter(r=>{
-        const k=key(r), a=attempted.get(k), previous=results.get(k);
-        const blocked=missing.some(m=>m.market===r.source.stock.market&&m.code===r.source.stock.code&&(m.retryAfter??0)>now);
-        return !blocked&&Date.parse(previous?.received??"")!==Date.parse(r.quote.received_at) && (!a || a.receipt!==r.quote.received_at || now-a.at>=5000);
-      }).sort((a,b)=>(attempted.get(key(a))?.at??0)-(attempted.get(key(b))?.at??0)).slice(0,6);
-      if(!due.length)return;
-      const params=new URLSearchParams();
-      for(const r of due){
-        const stock=r.source.stock;
-        const s=stock.strategy?.toLowerCase();
-        params.append("row",[stock.market,stock.code,!s||s==="no_trade"?"auto":s,stock.data_date.replace(/-/g,""),r.quote.received_at].join(","));
-        attempted.set(key(r),{receipt:r.quote.received_at,at:now});
-      }
-      if(!params.size)return;
-      running=true;
-      try {
-        const res=await fetch("/api/market/live-review?"+params,{signal:AbortSignal.any([ctrl.signal,AbortSignal.timeout(12000)]),cache:"no-store"});
-        const review=await res.json() as Review;
-        if(!res.ok||!Array.isArray(review?.rows)||!review.markets)throw Error();
-        if(disposed)return;
-        for(const signal of review.rows){
-          const r=due.find(v=>v.source.stock.code===signal.code && (!signal.market||signal.market===v.source.stock.market));
-          const strategy=r?.source.stock.strategy?.toLowerCase();
-          if(r && signal.strategy===(!strategy||strategy==="no_trade"?"auto":strategy) && Date.parse(signal.received)===Date.parse(r.quote.received_at) && signal.price===Number(r.quote.current_price))
-            results.set(key(r),signal);
-        }
-        markets={...markets,...review.markets};
-        missing=missing.filter(m=>!due.some(r=>r.source.stock.code===m.code && r.source.stock.market===m.market))
-          .concat(due.flatMap(r=>{
-            const stock=r.source.stock;
-            const signal=results.get(key(r));
-            if(signal&&Date.parse(signal.received)===Date.parse(r.quote.received_at))return [];
-            const failure=review.missing?.find(m=>m.code===stock.code&&m.market===stock.market);
-            const reason=failure?.reason??"분석 응답 자료 부족";
-            const dataGap=["연속 일봉 부족","분석 기준일 갱신 필요","전일 종가·시세 기준 또는 지표 자료 미확인"].includes(reason);
-            return [{code:stock.code,market:stock.market,received:r.quote.received_at,reason,retryAfter:dataGap?Date.now()+30000:undefined}];
-          }));
-      }catch {
-        if(!disposed)missing=missing.filter(m=>!due.some(r=>r.source.stock.code===m.code && r.source.stock.market===m.market))
-          .concat(due.map(r=>({code:r.source.stock.code,market:r.source.stock.market,received:r.quote.received_at,reason:"분석 자료 조회 실패"})));
-      }finally{
-        if(!disposed){
-          running=false;
-          const review={rows:[...results.values()],markets,missing};
-          remember(scope,review);
-          setData({scope,review});
-        }
-      }
-    };
-    const timer=setInterval(()=>void run(),400);
-    void run();
-    return ()=>{disposed=true;ctrl.abort();clearInterval(timer);};
-  },[active,scope,retryKey]);
-  return active && data?.scope===scope?data.review:undefined;
-}
-
 export function Regime({review}:{review:Review}) {
   return <div className="live-bar">{Object.entries(review.markets).map(([name,m])=>
-    <small key={name}>{name} {m.regime==="UNKNOWN"?"시장 방향 미확인":<>
+    <small key={name}>{name} {m.basis==="KRX_CONFIRMED_CLOSE"?"정규장 확정 종가 · ":""}{m.regime==="UNKNOWN"?"시장 방향 미확인":<>
       <b>{m.regime==="TREND_DOWN"?"약세":m.regime==="TREND_UP"?"강세":"혼조"}</b> · 지수 {display(m.change,"%")} · 상승 {m.up} / 하락 {m.down}
       <details><summary>시장 판단 근거</summary>보합 {m.flat} · 상승/하락 비율 {display(m.ratio)} · 지수 20일 {display(m.momentum,"%")}<br/>
         지수의 오늘 방향과 20일 방향, 상승·하락 다수 방향이 일치해야 강세나 약세로 표시합니다.</details>

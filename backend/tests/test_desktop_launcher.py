@@ -216,3 +216,41 @@ def test_update_missing_release_and_connectivity_report_reason():
     assert "404" in update.failure_message(exc.value)
     assert "연결 실패" in update.failure_message(httpx.ConnectError("private proxy credential"))
     assert "credential" not in update.failure_message(httpx.ConnectError("private proxy credential"))
+
+
+def test_packaged_ui_manifest_detects_mixed_versions_and_stale_assets(tmp_path):
+    import json
+    root = tmp_path
+    dist = root/"frontend/dist"
+    (dist/"assets").mkdir(parents=True)
+    (root/"runtime").mkdir()
+    (root/"runtime/python.exe").touch()
+    script = dist/"assets/index-test.js"
+    script.write_text("new")
+    (dist/"index.html").write_text(f'<meta name="stockscope-version" content="{server.BUILD_VERSION}"><script src="/assets/index-test.js"></script>')
+    (dist/"build-manifest.json").write_text(json.dumps(server.manifest(dist)),encoding="utf-8")
+    from unittest.mock import patch
+    with patch.object(server,"ROOT",root),patch.object(server,"UI",root/"frontend"):
+        assert server.prepare_ui(root/"frontend")==dist
+        script.write_text("old")
+        with pytest.raises(ValueError,match="manifest"):
+            server.prepare_ui(root/"frontend")
+
+
+def test_document_refresh_preserves_hashed_asset_cache(tmp_path):
+    (tmp_path/"index.html").write_text("StockScope",encoding="utf-8")
+    (tmp_path/"assets").mkdir()
+    (tmp_path/"assets/index-hash.js").write_text("code")
+    with TestClient(server.desktop_app(FastAPI(),tmp_path),base_url=server.URL) as client:
+        assert client.get("/?build=0.7.2").headers["cache-control"]=="no-store"
+        assert client.get("/scanner").headers["cache-control"]=="no-store"
+        assert "immutable" in client.get("/assets/index-hash.js").headers["cache-control"]
+
+
+def test_current_installed_version_is_not_an_update():
+    import httpx
+    from tools.desktop import update
+    version="v"+".".join(map(str,update.VERSION))
+    with httpx.Client(transport=httpx.MockTransport(lambda r:httpx.Response(200,json={
+        "tag_name":version,"draft":False,"prerelease":False,"assets":[]}))) as client:
+        assert update.latest(client) is None

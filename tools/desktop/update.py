@@ -7,7 +7,7 @@ import tempfile
 from contextlib import contextmanager
 import httpx
 
-VERSION = (0, 7, 0)
+VERSION = (0, 7, 2)
 REPO = "SkyBluekor/StockScope"
 NAME = "StockScopeSetup.exe"
 API = "https://api.github.com/repos/" + REPO + "/releases/latest"

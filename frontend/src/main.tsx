@@ -9,6 +9,8 @@ import "./navigation.css";
 import "./discovery.css";
 import "./portfolio.css";
 
+document.documentElement.dataset.stockscopeVersion = "0.7.2";
+
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
     <ReadingProvider><JevSetupProvider><App /></JevSetupProvider></ReadingProvider>

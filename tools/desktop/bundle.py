@@ -1,6 +1,8 @@
 """Windows CI only. Ship tracked app files, the built SPA and an isolated Python."""
 from pathlib import Path
 import shutil
+import json
+from .server import manifest
 import subprocess
 import sys
 
@@ -27,6 +29,8 @@ for name in paths:
     dest.parent.mkdir(parents=True, exist_ok=True)
     shutil.copy2(root / name, dest)
 shutil.copytree(root / "frontend/dist", stage / "frontend/dist")
+dist = stage / "frontend/dist"
+(dist / "build-manifest.json").write_text(json.dumps(manifest(dist)), encoding="utf-8")
 for name in ("StockScope.exe", "Microsoft.Web.WebView2.Core.dll", "Microsoft.Web.WebView2.WinForms.dll",
              "WebView2Loader.dll"):
     shutil.copy2(root / name, stage)

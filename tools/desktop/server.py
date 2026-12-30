@@ -1,5 +1,8 @@
 """One loopback listener for the built UI and the existing FastAPI lifespan."""
 import os
+import re
+import hashlib
+import json
 from pathlib import Path
 import socket
 import subprocess
@@ -11,17 +14,33 @@ from starlette.staticfiles import StaticFiles
 import uvicorn
 
 from .settings import ROOT
+from .update import VERSION
 
 HOST = "127.0.0.1"
 PORT = 5173
 URL = f"http://{HOST}:{PORT}"
 UI = ROOT / "frontend"
+BUILD_VERSION = ".".join(map(str, VERSION))
+
+
+def manifest(dist):
+    """Validate the actual HTML entrypoints, not just the presence of a directory."""
+    content = (dist / "index.html").read_text(encoding="utf-8")
+    if f'name="stockscope-version" content="{BUILD_VERSION}"' not in content:
+        raise ValueError("UI version mismatch")
+    assets = sorted(set(re.findall(r'(?:src|href)="(/assets/[^"/]+)"', content)))
+    if not any(a.endswith(".js") for a in assets):
+        raise ValueError("UI entry missing")
+    paths = ["index.html", *[a[1:] for a in assets]]
+    return {"version": BUILD_VERSION, "files": {p: hashlib.sha256((dist / p).read_bytes()).hexdigest() for p in paths}}
 
 
 def prepare_ui(folder=UI):
     dist = folder / "dist"
     index = dist / "index.html"
     if folder == UI and (ROOT / "runtime/python.exe").is_file() and index.is_file():
+        if json.loads((dist / "build-manifest.json").read_text(encoding="utf-8")) != manifest(dist):
+            raise ValueError("Installed UI manifest mismatch")
         return dist
     inputs = [folder / name for name in ("index.html", "vite.config.ts", "package.json", "package-lock.json")]
     for tree in ("src", "public"):
@@ -58,7 +77,13 @@ def desktop_app(api, dist, url=URL):
         if (scope["path"] not in ("/", "/index.html", "/stockscope-icon-light.png", "/stockscope-icon-dark.png")
                 and not scope["path"].startswith("/assets/")):
             return await PlainTextResponse("Not found", 404)(scope, receive, send)
-        return await files(scope, receive, send)
+        async def static_send(message):
+            if message["type"] == "http.response.start":
+                h = [(k,v) for k,v in message.get("headers",[]) if k.lower()!=b"cache-control"]
+                h.append((b"cache-control", b"public, max-age=31536000, immutable" if scope["path"].startswith("/assets/") else b"no-store"))
+                message = dict(message, headers=h)
+            await send(message)
+        return await files(scope, receive, static_send)
     return dispatch
 
 

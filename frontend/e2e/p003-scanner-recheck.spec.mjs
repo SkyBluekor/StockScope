@@ -3215,7 +3215,7 @@ test("Live search uses after-market prices and keeps stale, mismatched and unaff
   stale=true;
   await live.getByRole("button",{name:"최신 시세로 찾기"}).click();
   // Failed refresh cannot invalidate a still-fresh last verified quote.
-  await expect(live).toContainText("3개 이전 시세",{timeout:20000});
+  await expect(live).toContainText("시세 미확인 · KIS 연결 확인",{timeout:20000});
   await expect(live.locator(".live-open")).toHaveCount(0);
   await expect(live.getByLabel("판단 제외 상세").locator("summary")).toContainText("판단 제외 3개");
   await expect(live.getByRole("button",{name:"검토 0",exact:true})).toBeVisible();
@@ -3317,8 +3317,7 @@ test("Closed search distinguishes the stored cohort from last prices and preserv
   expect(calls.some(c=>c.path.includes("/live-review")||c.path.includes("/minutes/"))).toBe(false);
   await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"UNKNOWN"}));
   await live.getByRole("button",{name:"최신 시세로 찾기"}).click();
-  await expect(live).toContainText("장 상태 미확인 · 시세 재시도");
-  await expect(live).toContainText("이전 11,500원");
+  await expect(live).toContainText("장 상태 또는 시세 확인 실패");
   await expect(live.locator(".live-open")).toHaveCount(0);
   expect(pageErrors).toEqual([]);
 });
@@ -3531,39 +3530,32 @@ test("Action pulse orders live holdings by urgency and removes expired quotes",a
   expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
 });
 
-test("Live quote expiry is per symbol and refresh stays bounded and automatic",async({page})=>{
+test("Round expiry retains completed snapshot and does not poll each quote",async({page})=>{
   await page.clock.install({time:new Date("2026-12-30T09:13:00+09:00")});
   await setup(page,{seed:true,allocation:true});
   const counts=new Map();
-  let recover=false;
   await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"REGULAR",local_date:"2026-12-30",
     quote_polling_allowed:true,market_active:true,next_transition_at:"2026-12-30T15:30:00+09:00"}));
   await page.route("**/api/quotes/stocks/*?*",async r=>{
     const stamp=await page.evaluate(()=>Date.now());
     const url=new URL(r.request().url()),ticker=url.pathname.split("/").pop(),market=url.searchParams.get("market");
     counts.set(ticker,(counts.get(ticker)||0)+1);
-    if(ticker==="145720" && counts.get(ticker)>1 && !recover) return fulfill(r,{detail:"temporary"},503);
-    const received_at=new Date(stamp).toISOString();
-    const provider_timestamp=new Date(stamp-(ticker==="145720"&&!recover?9000:0)).toISOString();
     return fulfill(r,{market,ticker,resource_key:market+":"+ticker,provider:"KIS",environment:"real",venue:"INTEGRATED",
-      mode:"SNAPSHOT",current_price:"11500",received_at,provider_timestamp,delivery:{cache_age_ms:0}});
+      mode:"SNAPSHOT",current_price:"11500",received_at:new Date(stamp).toISOString(),delivery:{cache_age_ms:0}});
   });
+  await page.route("**/api/market/live-review?*",r=>fulfill(r,{markets:{KOSPI:{regime:"RANGE"}},
+    rows:new URL(r.request().url()).searchParams.getAll("row").map(x=>{const [market,code,strategy,,received]=x.split(",");return {market,code,strategy,received,price:11500,risk:["돌파 실패"],positive:[],missing:[]};})}));
   await page.getByRole("button",{name:"최신 시세로 찾기"}).click();
   const live=page.getByRole("region",{name:"현재가 탐색"});
   await expect(live).toContainText("KIS 통합 3/3개 확인");
-  // Refresh the first symbol near its earlier deadline, leaving its peers alone.
-  await page.clock.runFor(6500);
-  await expect.poll(()=>counts.get("145720")).toBeGreaterThanOrEqual(2);
-  expect(counts.get("012345")).toBe(1);
-  expect(counts.get("233333")).toBe(1);
-  await expect(live).toContainText("1개 이전 시세");
-  await expect(live).toContainText("KIS 통합 2/3개 확인");
-  await expect(live.locator(".live-open").filter({hasText:"자동 갱신 대기"})).toHaveCount(0);
-  await expect(live.getByLabel("판단 제외 상세")).toContainText("자동 갱신 대기");
-  recover=true;
-  await page.clock.runFor(16000);
-  await expect(live).toContainText("KIS 통합 3/3개 확인");
-  await expect(live).not.toContainText("1개 이전 시세");
+  const before=await live.locator(".live-open").count();
+  expect(before).toBeGreaterThan(0);
+  await page.clock.runFor(20000);
+  await expect(live).toContainText("직전 탐색 결과");
+  await expect(live.locator(".live-open")).toHaveCount(before);
+  expect([...counts.values()]).toEqual([1,1,1]);
+  await page.clock.runFor(41000);
+  await expect.poll(()=>[...counts.values()].every(n=>n===2)).toBe(true);
 });
 
 test("Closed quote cache and explicit daily mode survive leaving and returning to scanner",async({page})=>{
@@ -3634,7 +3626,7 @@ test("Actual trade history separates account totals, manual imports and incomple
 
 test("Intraday discovery reviews new symbols not present in saved scanner and binds quote receipt",async({page})=>{
   await setup(page,{seed:true,allocation:true});
-  const time=new Date().toISOString();
+  let time="";
   const code="999999";
   let receipt="";
   await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"REGULAR",quote_polling_allowed:true,market_active:true}));
@@ -3643,8 +3635,10 @@ test("Intraday discovery reviews new symbols not present in saved scanner and bi
   }]}));
   await page.route("**/api/quotes/stocks/*?*",r=>{
     const u=new URL(r.request().url()),ticker=u.pathname.split("/").pop(),market=u.searchParams.get("market");
+    const stamp=new Date().toISOString();
+    if(ticker===code)time=stamp;
     return fulfill(r,{ticker,market,resource_key:market+":"+ticker,provider:"KIS",venue:"INTEGRATED",environment:"real",mode:"SNAPSHOT",
-      current_price:"9500",received_at:time,delivery:{cache_age_ms:0}});
+      current_price:"9500",received_at:stamp,delivery:{cache_age_ms:0}});
   });
   await page.route("**/api/market/live-review?*",r=>{
     const rows=new URL(r.request().url()).searchParams.getAll("row");
@@ -3664,30 +3658,32 @@ test("Intraday discovery reviews new symbols not present in saved scanner and bi
   expect(receipt).toBe(time);
 });
 
-test("A slow quote does not block other symbols from refreshing",async({page})=>{
+test("Slow quote does not publish partial results or restart completed peers",async({page})=>{
   await page.clock.install({time:new Date("2026-12-30T09:13:00+09:00")});
   await setup(page,{seed:true,allocation:true});
   const counts=new Map();
-  let unblock, pending=false, done=false;
+  let unblock,pending=false;
   const barrier=new Promise(resolve=>unblock=resolve);
   await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"REGULAR",local_date:"2026-12-30",quote_polling_allowed:true,market_active:true,next_transition_at:"2026-12-30T15:30:00+09:00"}));
   await page.route("**/api/quotes/stocks/*?*",async r=>{
     const url=new URL(r.request().url()),ticker=url.pathname.split("/").pop(),market=url.searchParams.get("market");
-    const n=(counts.get(ticker)||0)+1;counts.set(ticker,n);
-    if(ticker==="145720"&&n===2){pending=true;await barrier;done=true;}
-    const stamp=await page.evaluate(()=>Date.now());
-    return fulfill(r,{market,ticker,resource_key:market+":"+ticker,provider:"KIS",environment:"real",venue:"INTEGRATED",mode:"SNAPSHOT",
-      current_price:"11500",received_at:new Date(stamp).toISOString(),provider_timestamp:new Date(stamp-(ticker==="145720"&&n===1?9000:0)).toISOString(),delivery:{cache_age_ms:0}});
+    counts.set(ticker,(counts.get(ticker)||0)+1);
+    if(ticker==="145720"){pending=true;await barrier;}
+    return fulfill(r,{market,ticker,resource_key:market+":"+ticker,provider:"KIS",environment:"real",venue:"INTEGRATED",mode:"SNAPSHOT",current_price:"11500",received_at:new Date(await page.evaluate(()=>Date.now())).toISOString(),delivery:{cache_age_ms:0}});
   });
+  await page.route("**/api/market/live-review?*",r=>fulfill(r,{markets:{KOSPI:{regime:"RANGE"}},
+    rows:new URL(r.request().url()).searchParams.getAll("row").map(x=>{const [market,code,strategy,,received]=x.split(",");return {market,code,strategy,received,price:11500,risk:["돌파 실패"],positive:[],missing:[]};})}));
   try{
     await page.getByRole("button",{name:"최신 시세로 찾기"}).click();
     const live=page.getByRole("region",{name:"현재가 탐색"});
-    await expect(live).toContainText("KIS 통합 3/3개 확인");
+    await expect.poll(()=>pending&&counts.size===3).toBe(true);
+    await expect(live.locator(".live-open")).toHaveCount(0);
+    await expect(live).toContainText("후보 분석 중 · 완료 후 표시");
     await page.clock.runFor(3500);
-    await expect.poll(()=>pending).toBe(true);
-    await page.clock.runFor(6500);
-    await expect.poll(()=>Math.min(counts.get("012345")??0,counts.get("233333")??0)).toBeGreaterThanOrEqual(2);
-    expect(done).toBe(false);
+    expect([...counts.values()]).toEqual([1,1,1]);
+    unblock();
+    await expect(live).toContainText("KIS 통합 3/3개 확인");
+    await expect(live.locator(".live-open").first()).toBeVisible();
   }finally{unblock();}
 });
 
@@ -3712,9 +3708,9 @@ test("Latest scan shows completed outcomes only, with delayed and missing review
     await page.getByRole("button",{name:"최신 시세로 찾기"}).click();
     const live=page.getByRole("region",{name:"현재가 탐색"});
     await expect.poll(()=>started).toBe(true);
-    await expect(live).toContainText("KIS 통합 3/3개 확인");
+    await expect(live).toContainText("시세 3/3개");
     await expect(live.locator(".live-open")).toHaveCount(0);
-    await expect(live).toContainText("분석 중 3개");
+    await expect(live).toContainText("후보 분석 중 · 완료 후 표시");
     unblock();
     await expect(live.locator(".live-open")).toHaveCount(1);
     await expect(live.locator(".live-open").first()).toContainText("돌파 실패");
@@ -3731,4 +3727,35 @@ test("Latest scan shows completed outcomes only, with delayed and missing review
     await page.clock.runFor(3000);
     await expect.poll(()=>missingCalls).toBeGreaterThan(before);
   }finally{unblock();}
+});
+
+test("Whole page remains unpublished while a later review batch is pending",async({page})=>{
+  await page.clock.install({time:new Date("2026-12-30T09:13:00+09:00")});
+  await setup(page,{allocation:true,expandedPool:"nine"});
+  let release,requests=0;
+  const barrier=new Promise(resolve=>release=resolve);
+  await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"REGULAR",local_date:"2026-12-30",quote_polling_allowed:true,market_active:true,next_transition_at:"2026-12-30T15:30:00+09:00"}));
+  await page.route("**/api/quotes/stocks/*?*",async r=>{
+    const url=new URL(r.request().url()),ticker=url.pathname.split("/").pop(),market=url.searchParams.get("market");
+    return fulfill(r,{market,ticker,resource_key:market+":"+ticker,provider:"KIS",environment:"real",venue:"INTEGRATED",mode:"SNAPSHOT",current_price:"11500",received_at:new Date(await page.evaluate(()=>Date.now())).toISOString(),delivery:{cache_age_ms:0}});
+  });
+  await page.route("**/api/market/live-review?*",async r=>{
+    requests++;
+    if(requests===2)await barrier;
+    const entries=new URL(r.request().url()).searchParams.getAll("row").map(x=>x.split(","));
+    return fulfill(r,{markets:{KOSPI:{regime:"RANGE"}},
+      rows:entries.map(([market,code,strategy,,received])=>({market,code,strategy,received,price:11500,risk:["돌파 실패"],positive:[],missing:[]}))});
+  });
+  try{
+    await page.getByRole("button",{name:"최신 시세로 찾기"}).click();
+    const live=page.getByRole("region",{name:"현재가 탐색"});
+    await expect.poll(()=>requests).toBe(2);
+    await expect(live.locator(".live-open")).toHaveCount(0);
+    await expect(live).toContainText("후보 분석 중 · 완료 후 표시");
+    release();
+    await expect(live.locator(".live-open").first()).toBeVisible();
+    await expect(live).toContainText("분석 완료");
+    expect(requests).toBe(2);
+    await expect(live.locator(".live-open").filter({hasText:"분석 미완료"})).toHaveCount(0);
+  }finally{release();}
 });
