@@ -49,12 +49,12 @@ export default function StockQuoteStrip({
           : quoteStatusMessage(state, quote));
   const changeTone = quoteChangeTone(quote?.change_rate);
   const useClose=!useReceipt&&!hasQuote&&!!savedClose;
-  const priceLabel = useClose?"저장 종가":pausedByMarket || receipt?.closed ? "마지막 시세" : "현재가";
+  const priceLabel = pausedByMarket || receipt?.closed ? "마지막 시세" : "현재가";
 
   return (
     <section className={`quote-strip state-${state.toLowerCase()}`} aria-label="KIS 현재가">
       <div className="quote-strip-main">
-        <span>{priceLabel}</span>
+        <span>{useClose?"저장 종가":priceLabel}</span>
         <strong>{useReceipt ? quotePriceText(receipt.price) : hasQuote ? quotePriceText(quote.current_price) : useClose?quotePriceText(savedClose!.price):state === "NOT_CONFIGURED" ? "시세 미설정" : "-"}</strong>
         {!useReceipt && hasQuote && (
           <b className={`quote-strip-change ${changeTone}`}>
