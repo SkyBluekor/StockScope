@@ -1,3 +1,4 @@
+import {shareRead} from "./readFlight";
 export type HealthResponse = { status: string };
 
 export type ProviderStatus = {
@@ -607,6 +608,9 @@ export async function fetchStockContext(
   );
 }
 
+const sessionRead=shareRead(async (url,signal)=>asJson<DomesticMarketSessionResponse>(await fetch(url,{signal,cache:"no-store"})));
+const quoteRead=shareRead(async (url,signal)=>asJson<StockQuoteResponse>(await fetch(url,{signal,cache:"no-store"})));
+
 export async function fetchDomesticMarketSession(
   options: {
     venue?: "INTEGRATED";
@@ -616,11 +620,7 @@ export async function fetchDomesticMarketSession(
   const query = new URLSearchParams({
     venue: options.venue ?? "INTEGRATED",
   });
-  return asJson<DomesticMarketSessionResponse>(
-    await fetch(`/api/market-session/domestic?${query.toString()}`, {
-      signal: options.signal,
-    }),
-  );
+  return sessionRead(`/api/market-session/domestic?${query.toString()}`,options.signal);
 }
 
 export async function fetchStockQuote(
@@ -635,12 +635,7 @@ export async function fetchStockQuote(
     market,
     venue: options.venue ?? "INTEGRATED",
   });
-  return asJson<StockQuoteResponse>(
-    await fetch(
-      `/api/quotes/stocks/${encodeURIComponent(code.trim().toUpperCase())}?${query.toString()}`,
-      { signal: options.signal },
-    ),
-  );
+  return quoteRead(`/api/quotes/stocks/${encodeURIComponent(code.trim().toUpperCase())}?${query.toString()}`,options.signal);
 }
 
 export async function fetchStockDataContract(

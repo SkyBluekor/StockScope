@@ -1,8 +1,9 @@
 import { LiveScanner } from "./LiveScanner";
+import { liveView, scannerViewKey } from "./liveScannerState";
 import { useJevSetup } from "./JevSetup";
 import { ReadingSwitch, useFullExplanation } from "./ReadingMode";
 import TabIcon from "./TabIcon";
-import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import {
   clearScannerSession,
   latestScannerDataDate,
@@ -859,7 +860,7 @@ export default function ScannerPanel({
   const [horizonChoice, setHorizonChoice] = useState<HorizonChoice>(initialHorizonChoice);
   const [job, setJob] = useState<BacktestJob<ScannerResponse> | null>(null);
   const [result, setResult] = useState<ScannerResponse | null>(initialSession?.result ?? null);
-  const [live,setLive]=useState(false);
+  const [liveChoice,setLiveChoice]=useState<{key:string;live:boolean}>();
   const [liveRequest,setLiveRequest]=useState(0);
   const [optionsOpen,setOptionsOpen]=useState(false);
   const [liveNote,setLiveNote]=useState("");
@@ -947,7 +948,13 @@ export default function ScannerPanel({
     return () => { active = false; };
   }, [captureId, storedReviewKey, aiReviewEnabled, aiReviewAvailable, aiReviewFeatureStatus, reviewRefresh]);
 
-  useEffect(()=>{setLive(false);},[result]);
+  const liveKey=result?scannerViewKey(result,completedAt):"";
+  const live=!!result && !result.candidate_recheck &&
+    (liveChoice?.key===liveKey?liveChoice.live:liveView(liveKey).live!==false);
+  const setLive=useCallback((active:boolean)=>{
+    liveView(liveKey).live=active;
+    setLiveChoice({key:liveKey,live:active});
+  },[liveKey]);
   const jobBusy = job?.status === "queued" || job?.status === "running";
   const busy = jobBusy || dataPlanBusy || evidencePlanBusy;
   const progress = job?.progress;
@@ -2255,7 +2262,7 @@ export default function ScannerPanel({
       )}
 
       {result && !result.candidate_recheck && !busy && workspaceTab==="analysis" &&
-        <LiveScanner key={result.generated_at+":"+completedAt+":"+liveRequest} setNote={setLiveNote} note={liveNote} scan={result} cap={cap} fee={budget.fee} invalid={invalid}
+        <LiveScanner key={liveKey} viewKey={liveKey} request={liveRequest} setNote={setLiveNote} note={liveNote} scan={result} cap={cap} fee={budget.fee} invalid={invalid}
           live={live} setLive={setLive} managed={managedStockMap} holdingsReady={holdingsReady}
           adding={!!holdingActionBusyKey} addWatch={addCandidateToWatch}
           notice={holdingError ?? holdingNotice?.message} openHolding={stock=>{

@@ -3214,9 +3214,10 @@ test("Live search uses after-market prices and keeps stale, mismatched and unaff
   await page.getByLabel("시드머니 (원)").fill("");
   stale=true;
   await live.getByRole("button",{name:"최신 시세로 찾기"}).click();
-  await expect(live).toContainText("시세 미확인 3개 제외");
-  await expect(live.locator(".live-open")).toHaveCount(0);
-  await expect(live).toContainText("이전 11,500원");
+  await expect(live).toContainText("3개 이전 시세");
+  await expect(live.locator(".live-open")).toHaveCount(3);
+  await expect(live.locator(".live-open").filter({hasText:"11,500원"})).toContainText("갱신 대기");
+  await expect(live.getByRole("button",{name:"검토 0",exact:true})).toBeVisible();
   await live.getByRole("button",{name:"확정 일봉"}).click();
   await expect(page.locator(".scanner-selected-detail")).toContainText("12,000원");
   expect(pageErrors).toEqual([]);
@@ -3523,4 +3524,64 @@ test("Action pulse orders live holdings by urgency and removes expired quotes",a
   await page.getByRole("button",{name:"앱 설정",exact:true}).click();
   await expect(page.getByRole("dialog",{name:"앱 설정"})).toContainText("설정 내보내기");
   expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
+});
+
+test("Live quote expiry is per symbol and refresh stays bounded and automatic",async({page})=>{
+  await page.clock.install({time:new Date("2026-12-30T09:13:00+09:00")});
+  await setup(page,{seed:true,allocation:true});
+  const counts=new Map();
+  let recover=false;
+  await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"REGULAR",local_date:"2026-12-30",
+    quote_polling_allowed:true,market_active:true,next_transition_at:"2026-12-30T15:30:00+09:00"}));
+  await page.route("**/api/quotes/stocks/*?*",async r=>{
+    const stamp=await page.evaluate(()=>Date.now());
+    const url=new URL(r.request().url()),ticker=url.pathname.split("/").pop(),market=url.searchParams.get("market");
+    counts.set(ticker,(counts.get(ticker)||0)+1);
+    if(ticker==="145720" && counts.get(ticker)>1 && !recover) return fulfill(r,{detail:"temporary"},503);
+    const received_at=new Date(stamp).toISOString();
+    const provider_timestamp=new Date(stamp-(ticker==="145720"&&!recover?9000:0)).toISOString();
+    return fulfill(r,{market,ticker,resource_key:market+":"+ticker,provider:"KIS",environment:"real",venue:"INTEGRATED",
+      mode:"SNAPSHOT",current_price:"11500",received_at,provider_timestamp,delivery:{cache_age_ms:0}});
+  });
+  await page.getByRole("button",{name:"최신 시세로 찾기"}).click();
+  const live=page.getByRole("region",{name:"현재가 탐색"});
+  await expect(live).toContainText("KIS 통합 3/3개 확인");
+  // Refresh the first symbol near its earlier deadline, leaving its peers alone.
+  await page.clock.runFor(5500);
+  await expect.poll(()=>counts.get("145720")).toBeGreaterThanOrEqual(2);
+  expect(counts.get("012345")).toBe(1);
+  expect(counts.get("233333")).toBe(1);
+  await expect(live).toContainText("1개 이전 시세");
+  await expect(live).toContainText("KIS 통합 2/3개 확인");
+  await expect(live.locator(".live-open").filter({hasText:"자동 갱신 대기"})).toHaveCount(1);
+  recover=true;
+  await page.clock.runFor(16000);
+  await expect(live).toContainText("KIS 통합 3/3개 확인");
+  await expect(live).not.toContainText("1개 이전 시세");
+});
+
+test("Closed quote cache and explicit daily mode survive leaving and returning to scanner",async({page})=>{
+  await setup(page,{seed:true,allocation:true});
+  let quotes=0;
+  await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"CLOSED",market_active:false,quote_polling_allowed:false}));
+  await page.route("**/api/quotes/stocks/*?*",r=>{
+    quotes++;
+    const url=new URL(r.request().url()),ticker=url.pathname.split("/").pop(),market=url.searchParams.get("market");
+    return fulfill(r,{market,ticker,resource_key:market+":"+ticker,provider:"KIS",environment:"real",venue:"INTEGRATED",
+      mode:"SNAPSHOT",current_price:"11500",received_at:new Date().toISOString(),delivery:{cache_age_ms:0}});
+  });
+  await page.getByRole("button",{name:"최신 시세로 찾기"}).click();
+  const nav=page.getByRole("navigation",{name:"주요 기능"});
+  const live=page.getByRole("region",{name:"현재가 탐색"});
+  await expect(live).toContainText("KIS 통합 3/3개 확인");
+  await nav.getByRole("button",{name:"내 종목",exact:true}).click();
+  await nav.getByRole("button",{name:"종목 찾기",exact:true}).click();
+  await expect(live).toContainText("KIS 통합 3/3개 확인");
+  expect(quotes).toBe(3);
+  await live.getByRole("button",{name:"확정 일봉"}).click();
+  await nav.getByRole("button",{name:"내 종목",exact:true}).click();
+  await nav.getByRole("button",{name:"종목 찾기",exact:true}).click();
+  await expect(page.locator(".scanner-selected-detail")).toBeVisible();
+  await expect(live).toHaveCount(0);
+  expect(quotes).toBe(3);
 });

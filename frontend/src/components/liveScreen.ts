@@ -6,7 +6,7 @@ import { assessPriceRule } from "./scannerDecisionPresentation.ts";
 export const PAGE_SIZE = 18;
 export const TTL = 15000;
 export type Source = {stock: ExplorationRow; candidate?: ScannerCandidate; sample?: number};
-export type Reading = {source: Source; quote: StockQuoteResponse};
+export type Reading = {source: Source; quote: StockQuoteResponse; failed?: boolean};
 export function screenPool(scan: ScannerResponse) {
   const pool: Source[] = [];
   const seen = new Set<string>();
@@ -31,6 +31,10 @@ export function screenPool(scan: ScannerResponse) {
   reserve.slice(5).forEach(stock=>include({stock,candidate:stock}));
   scan.exploration_rows?.forEach(stock=>include({stock}));
   return pool;
+}
+
+export function quoteDeadline(q:StockQuoteResponse) {
+  return Math.min(Date.parse(q.received_at),Date.parse(q.provider_timestamp??q.received_at))+TTL;
 }
 
 export function usableQuote(s: ExplorationRow, q: StockQuoteResponse, now: number) {

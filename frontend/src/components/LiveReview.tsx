@@ -3,8 +3,8 @@ import type {Reading,Check,Review,diagnose} from "./liveScreen";
 
 const display=(x:number|null,unit="")=>x==null?"미확인":x.toLocaleString("ko-KR",{maximumFractionDigits:2})+unit;
 
-export function useReview(rows:Reading[],ready:boolean) {
-  const [data,setData]=useState<{source:Reading[];review:Review}>();
+export function useReview(rows:Reading[],ready:boolean,active=ready,scope="") {
+  const [data,setData]=useState<{source:Reading[];review:Review;scope:string}>();
   useEffect(()=>{
     if (!ready || !rows.length) return;
     const params=new URLSearchParams();
@@ -20,13 +20,14 @@ export function useReview(rows:Reading[],ready:boolean) {
         const r=await fetch("/api/market/live-review?"+params,{signal:ctrl.signal,cache:"no-store"});
         const review=await r.json() as Review;
         if (!r.ok || !Array.isArray(review?.rows) || !review.markets) throw Error();
-        if (!ctrl.signal.aborted) setData({source:rows,review});
-      } catch { if (!ctrl.signal.aborted) setData({source:rows,review:empty}); }
+        if (!ctrl.signal.aborted) setData({source:rows,review,scope});
+      } catch { if (!ctrl.signal.aborted) setData({source:rows,review:empty,scope}); }
     }
     void load();
     return ()=>ctrl.abort();
-  },[rows,ready]);
-  return ready && data?.source===rows?data.review:undefined;
+  },[rows,ready,scope]);
+  // diagnose still requires the exact price, receipt time and strategy for each row.
+  return active && data?.scope===scope?data.review:undefined;
 }
 
 export function Regime({review}:{review:Review}) {

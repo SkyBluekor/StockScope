@@ -1,3 +1,4 @@
+import {shareRead} from "./readFlight";
 import type { StockDataContract } from "./api";
 import type { WatchPositionStatus } from "./watchApi";
 
@@ -717,7 +718,16 @@ export class HoldingsApiError extends Error {
   }
 }
 
+// A read started before a write must not satisfy a post-write refresh.
+let workspaceEpoch=0;
 async function requestJson<T>(input: RequestInfo | URL, init?: RequestInit): Promise<T> {
+  const writing=!!init?.method && !["GET","HEAD"].includes(init.method.toUpperCase());
+  if(writing)workspaceEpoch++;
+  try { return await fetchJson<T>(input,init); }
+  finally { if(writing)workspaceEpoch++; }
+}
+
+async function fetchJson<T>(input: RequestInfo | URL, init?: RequestInit): Promise<T> {
   const response = await fetch(input, init);
   if (response.ok) return response.json() as Promise<T>;
 
@@ -751,14 +761,12 @@ export function listHoldingStocks(options: { savedOnly?: boolean; signal?: Abort
   return requestJson<HoldingStock[]>("/api/holdings/stocks" + (options.savedOnly ? "?saved_only=true" : ""), { signal: options.signal, cache: "no-store" });
 }
 
+const workspaceRead=shareRead((key,signal)=>requestJson<HoldingWorkspaceContext>(key.slice(key.indexOf("|")+1),{signal,cache:"no-store"}));
 export function getHoldingWorkspaceContext(
   stockId: string,
   options: { signal?: AbortSignal } = {},
 ): Promise<HoldingWorkspaceContext> {
-  return requestJson<HoldingWorkspaceContext>(
-    `/api/holdings/stocks/${encodeURIComponent(stockId)}/workspace-context`,
-    { signal: options.signal },
-  );
+  return workspaceRead(`${workspaceEpoch}|/api/holdings/stocks/${encodeURIComponent(stockId)}/workspace-context`,options.signal);
 }
 
 export function getHoldingStock(
