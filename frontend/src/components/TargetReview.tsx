@@ -9,6 +9,7 @@ type Entry={sample:Sample;review:Review;guard?:number};
 const logKey="stockscope.target.v1";
 const milestoneKey="stockscope.target.milestones.v2";
 const identity=(s:Sample)=>JSON.stringify([s.stock,s.position,s.market,s.code,s.first,s.second]);
+const stopKey="stockscope.target.cleared.v1";
 function read<T>(storage:"localStorage"|"sessionStorage",key:string,fallback:T):T{
   try{return JSON.parse(window[storage].getItem(key)??"null")??fallback;}catch{return fallback;}
 }
@@ -25,7 +26,7 @@ function journal():Entry[]{
 
 // Price requests never await the optional context request. One in flight per stock.
 export function useTargetFlow(samples:Sample[], events?:PriceEvent[]){
-  const cleared=useRef(new Map<string,number>());
+  const cleared=useRef(read<Record<string,number>>("localStorage",stopKey,{}));
   const [records,setRecords]=useState(traces);
   const milestones=useRef(read<Record<string,Touch>>("localStorage",milestoneKey,{}));
   const [feeds,setFeeds]=useState<Record<string,Evidence>>({});
@@ -40,16 +41,22 @@ export function useTargetFlow(samples:Sample[], events?:PriceEvent[]){
   useEffect(()=>{
     let next=Infinity;
     const now=Date.now(), updated={...records};
-    let changed=false,milestoneChanged=false;
+    let changed=false,milestoneChanged=false,clearedChanged=false;
     for(const s of samples){
       if(s.expires<=now)continue;
       const old=updated[s.key];
       const id=identity(s);
-      if(s.price<=s.stop){
-        cleared.current.set(s.key,s.stamp);
-        if(milestones.current[id]){delete milestones.current[id];milestoneChanged=true;}
-      }
-      const touch=observedTouch(s,events,old?.touch??milestones.current[id],cleared.current.get(s.key));
+      // A stop cancels an earlier target even across tabs/restarts. A stop
+      // observed between polls is also binding; never resurrect an old touch.
+      const stopped=(events??[]).filter(e=>e.mode==="held"&&e.environment==="real"&&e.stock_id===s.stock&&
+        e.position_id===s.position&&e.revision===s.revision&&e.zone==="STOP"&&
+        Number(e.price)>0&&Number(e.price)<=s.stop&&Date.parse(e.observed??"")<=s.stamp)
+        .reduce((n,e)=>Math.max(n,Date.parse(e.observed??"")),0);
+      const clear=Math.max(cleared.current[id]??0,stopped,s.price<=s.stop?s.stamp:0);
+      if(clear>(cleared.current[id]??0)){cleared.current[id]=clear;clearedChanged=true;}
+      if(milestones.current[id]?.at<=clear){delete milestones.current[id];milestoneChanged=true;}
+      const prior=old?.touch??milestones.current[id];
+      const touch=observedTouch(s,events,prior&&prior.at>clear?prior:undefined,clear);
       if(touch && (!milestones.current[id] || touch.level!==milestones.current[id].level || touch.at!==milestones.current[id].at)){
         milestones.current[id]=touch;milestoneChanged=true;
       }
@@ -57,14 +64,15 @@ export function useTargetFlow(samples:Sample[], events?:PriceEvent[]){
         if(old){delete updated[s.key];changed=true;}
         continue;
       }
-      const trace=old && (old.touch.level!==touch.level || old.touch.at!==touch.at) ? {touch,guard:old.guard,last:undefined} : {...old,touch};
+      const trace=old && (old.touch.level!==touch.level || old.touch.at!==touch.at)
+        ? {touch,guard:old.touch.at>clear?old.guard:undefined,last:undefined} : {...old,touch};
       if(!old || old.touch.level!==touch.level || old.touch.at!==touch.at){updated[s.key]=trace;changed=true;}
       const review=reassess(s,touch,feeds[s.stock],now,trace.guard);
       if(!review)continue;
       const signature=touch.level+"-"+review.kind;
       // A new window briefly has no evidence. Do not log a spurious
       // RUN -> WAIT -> RUN transition on every background request.
-      const loading=touch===old?.touch && !review.evidence && ["RETEST","WAIT"].includes(review.kind);
+      const loading=touch.at===old?.touch.at && !review.evidence && ["RETEST","WAIT"].includes(review.kind);
       if(trace.last!==signature && !loading){
         changed=true;
         updated[s.key]={...trace,last:signature};
@@ -107,6 +115,9 @@ export function useTargetFlow(samples:Sample[], events?:PriceEvent[]){
         });
     }
     if(changed)setRecords(updated);
+    if(clearedChanged)try{
+      localStorage.setItem(stopKey,JSON.stringify(Object.fromEntries(Object.entries(cleared.current).slice(-500))));
+    }catch{setUnavailable(true);}
     if(milestoneChanged)try{
       localStorage.setItem(milestoneKey,JSON.stringify(Object.fromEntries(Object.entries(milestones.current).slice(-500))));
     }catch{setUnavailable(true);}
@@ -121,7 +132,9 @@ export function useTargetFlow(samples:Sample[], events?:PriceEvent[]){
   function inspect(s?:Sample){
     if(!s)return;
     const record=records[s.key];
-    return reassess(s,observedTouch(s,events,record?.touch??milestones.current[identity(s)],cleared.current.get(s.key)),feeds[s.stock],Date.now(),record?.guard);
+    const id=identity(s), before=cleared.current[id]??0;
+    const prior=record?.touch??milestones.current[id];
+    return reassess(s,observedTouch(s,events,prior&&prior.at>before?prior:undefined,before),feeds[s.stock],Date.now(),record&&record.touch.at>before?record.guard:undefined);
   }
   function protect(s:Sample,level:number){
     if(inspect(s)?.line!==level || !(level>s.stop && level>s.avg && level<s.price))return;
@@ -142,6 +155,7 @@ export function TargetDetail({sample:s,flow}:{sample:Sample;flow:ReturnType<type
   const line=review.line;
   return <section className="target-flow" aria-label="목표 도달 재평가">
     <strong>{review.next}</strong>
+    <small>{s.qty===1?"매도 검토 시 1주 전량":review.touch.level===2?"매도 검토 시 잔여 "+s.qty+"주":"부분 익절 검토 범위 1~"+(s.qty-1)+"주 · 수량은 별도 결정"}</small>
     <small>{e ? "마감 "+new Date(e.end).toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul",hour:"2-digit",minute:"2-digit"})+" 평가 완료" : flow.status[s.stock]}</small>
     {guard && <span>보호선 {won(guard)} · 이 탭에서 오늘 해당 거래 시간 동안만 표시</span>}
     {line && line>(guard??0) && <button type="button" className="holdings-secondary"

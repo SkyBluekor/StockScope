@@ -85,7 +85,7 @@ class PersonalAlerts:
 
     async def _evaluate_holdings(self):
         """Once per closed five-minute window and position. Tick delivery never waits."""
-        from .holding_context import reassess
+        from .holding_context import assessment
         seen = {}
         while True:
             await asyncio.sleep(2)
@@ -108,6 +108,13 @@ class PersonalAlerts:
                         continue
                     seen[(rule.identity, "retry")] = int(self.clock().timestamp()) // 10
                     try:
+                        touch = await asyncio.to_thread(self.store.contact,rule)
+                        # No target event and no nearby risk: avoid minute API work.
+                        # Stop crossing itself is handled immediately in ingest.
+                        from decimal import Decimal
+                        if not touch and (tick.current_price-Decimal(rule.stop))/tick.current_price > Decimal("0.01"):
+                            seen[rule.identity] = bucket
+                            continue
                         data = await asyncio.to_thread(self.context_reader, rule)
                         latest = self.ticks.get(key)
                         if (self.quality(key,latest) not in {"LIVE","SNAPSHOT"} or phase!=self.manager.session_phase
@@ -122,7 +129,7 @@ class PersonalAlerts:
                         seen[rule.identity] = (phase,int(end.timestamp())//300)
                         self.diagnostics.count("context_ready")
                         touch = await asyncio.to_thread(self.store.contact,rule)
-                        advice = reassess(rule, latest, phase, data, touch)
+                        advice = assessment(rule, latest, phase, data, touch)
                         if advice and await asyncio.to_thread(self.store.advisory,rule,latest,phase,data,advice):
                             self.diagnostics.event((self.clock()-latest.received_at).total_seconds(), "review")
                             self.diagnostics.count("local_ai_review_context")

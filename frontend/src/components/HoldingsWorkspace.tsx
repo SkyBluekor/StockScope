@@ -2352,14 +2352,17 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
   const eventSample=useMemo(()=>{
     if(!targetLinked || shared || !freshQuote)return targetLinked;
     const stamp=Date.parse(freshQuote.received_at);
-    if(stamp<targetLinked.stamp || targetLinked.price===Number(freshQuote.current_price))return targetLinked;
-    // Only substitute a newer receipt bound to this account's cash and plan.
-    return {...targetLinked,stamp,price:Number(freshQuote.current_price)};
+    if(stamp<=targetLinked.stamp || freshQuote.environment!=="real")return targetLinked;
+    // A same-price new receipt still advances the bar cursor. Its expiry is
+    // derived from the new receipt and provider timestamp, not the old quote.
+    const expires=Math.min(stamp,Date.parse(freshQuote.provider_timestamp??freshQuote.received_at))+15000;
+    if(!Number.isFinite(expires)||expires<=Date.now())return targetLinked;
+    return {...targetLinked,stamp,expires,price:Number(freshQuote.current_price)};
   },[targetLinked,shared,freshQuote]);
   const samples=useMemo(()=>overviewRows.flatMap(row=>row.actions.flatMap(a=>
     a.flow ? [a.flow.key===eventSample?.key?eventSample:a.flow]:[])),[overviewRows,eventSample]);
   const targetFlow=useTargetFlow(samples,priceEvents);
-  const nextAction=targetFlow.inspect(eventSample) ?? baseAction;
+  const nextAction=baseAction?.priority===0?baseAction:targetFlow.inspect(eventSample) ?? baseAction;
   function reprice() {
     // The overview already polls. A concurrent second quote can replace
     // the selected receipt between the price and proximity requests.
@@ -2795,7 +2798,12 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                   onPrepare={async position=>{
                     switchView("plan");
                     refreshSelectedQuote();
-                    const updated=await refreshSelected();
+                    // A valid daily revision need not be regenerated on every current-price review.
+                    // The backend rechecks the actual source, balance and fresh quote before applying.
+                    let updated=workspaceContext?.current_state.analysis_current_use_allowed && selectedPlan
+                      ? await loadSelected(detail.stock_id) : await refreshSelected();
+                    if (!updated && selectedStockIdRef.current===detail.stock_id && selectedPlan)
+                      updated=await loadSelected(detail.stock_id);
                     return !!updated && selectedStockIdRef.current===detail.stock_id &&
                       updated.stock.positions.some(p=>overviewPositionKey(p)===overviewPositionKey(position) && p.status==="OPEN");
                   }}
@@ -2821,6 +2829,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                 liveTime={receipt?.received ?? (usingLivePerformance?livePerformance?.quote?.received_at:undefined)}
                 proximity={receipt && receipt.received!==freshQuote?.received_at ? null : currentProximity}
                 watchBand={watchBands?.find(r=>r.stock_id===detail.stock_id)} price={currentPrice}
+                watchQuote={!heldView?freshQuote:null} onWatchRefresh={reprice}
                 onPlan={()=>switchView("plan")} onBand={onAlerts?()=>onAlerts({stock_id:detail.stock_id,name:detail.name,
                   is_held:detail.is_held,watch_enabled:detail.watch_enabled,mode:detailPerspective,reference:selectedAnalysis?.reference_price}):undefined}/>}
 

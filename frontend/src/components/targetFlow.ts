@@ -13,7 +13,7 @@ export type Sample = {
 };
 export type Touch = {level:number;at:number};
 export type Review = {
-  kind:"WAIT"|"RUN"|"FADE"|"RETEST"|"SECOND"|"PROTECT";
+  kind:"WAIT"|"RUN"|"FADE"|"RETEST"|"FIRST"|"SECOND"|"PROTECT";
   title:string;reason:string;priority:number;next:string;line?:number;
   evidence?:Evidence;touch:Touch;
 };
@@ -51,6 +51,7 @@ export function advance(s:Sample, prior?:Touch):Touch|undefined {
 type Hit = {transport?:string;stock_id:string;market:string;ticker:string;position_id?:string;revision?:string;
   phase?:string;observed?:string;zone:string;price?:string;environment?:string;mode:string};
 export function observedTouch(s:Sample, events:Hit[]=[], prior?:Touch, cleared=0) {
+  if(s.price<=s.stop) return;
   let touch=prior;
   for(let i=events.length-1;i>=0;i--){
     const e=events[i];
@@ -73,7 +74,7 @@ function validBar(b:Bar|undefined):b is Bar {
 export function validFlow(s:Sample,e:Evidence|undefined,now:number):e is Evidence {
   if(!e || e.status!=="READY" || s.stock!==e.stock_id || s.code!==e.ticker || s.market!==e.market ||
       s.phase!==e.phase || !Array.isArray(e.bars) || e.bars[0]?.size!==5 ||
-      e.bars.some((b,i)=>b?.size!==[5,15,60][i]))return false;
+      e.bars.length<2 || e.bars.length>3 || e.bars.some((b,i)=>b?.size!==[5,15,60][i]))return false;
   const end=Date.parse(e.end);
   return end%windowMs===0 && end<=s.stamp && now<end+windowMs && end<=now && tradingDay(end)===tradingDay(s.stamp);
 }
@@ -122,9 +123,19 @@ export function reassess(s:Sample, touch:Touch|undefined, data:Evidence|undefine
     return {...risk,kind:"RUN",title:"1차 목표 돌파 · 보유 유지 검토",
       reason:"5분·15분봉 상승 · 직전 5분보다 거래량 증가",line,
       next:won(line)+" 이하 또는 2차 "+won(targetTick(s.second))+" 도달 시 재검토"};
-  return {...risk,kind:last?"SECOND":"WAIT",title:tag+" 도달 · "+(last?exit:"수익 보호 검토"),
-    reason:last?"마지막 목표 도달 · 새 목표 미설정":
-      market && market.down>market.up?"시장 하락 종목 우세":"추가 상승 근거 부족",line,next};
+  // After a post-contact close, distinguish a confirmed target observation
+  // from an unproven continuation. Do not require bullish evidence to acknowledge
+  // the already applied target, and never manufacture a third target.
+  const completeTrend=validBar(fifteen) && !!daily && Number.isFinite(daily.ma20) &&
+    Number.isFinite(daily.ma20_slope_pct) && !!market &&
+    [market.up,market.down,market.change].every(Number.isFinite) && market.up+market.down>0 &&
+    e.prior_volume!=null && e.prior_volume>0;
+  if(last) return {...risk,kind:"SECOND",title:tag+" 도달 · "+exit,
+    reason:"마지막 목표 도달 · 새 목표 미설정",line,next:"확정 종가와 잔여 수량 확인"};
+  return {...risk,kind:completeTrend?"FIRST":"WAIT",title:tag+" 도달 · "+exit,
+    reason:!completeTrend?"상승 지속 자료 부족 · 기존 목표 기준":
+      market.down>market.up?"시장 하락 종목 우세 · 기존 목표 기준":"추가 상승 근거 부족 · 기존 목표 기준",
+    line,next:"확정 종가 확인 · "+won(targetTick(goal))+" 이탈 또는 2차 목표 도달 시 재평가"};
 }
 
 // Explicit user scenario only. Use the lower whole tick at the stop. Gaps and

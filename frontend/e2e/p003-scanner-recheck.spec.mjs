@@ -3421,6 +3421,7 @@ test("Holding refresh prepares new prices once, automatically applies protection
   await panel.getByRole("button",{name:"판단 다시 하기"}).click();
   await expect(panel).toContainText("적용 중인 계획과 동일");
   expect(calls.filter(x=>x==="apply")).toHaveLength(1);
+  expect(calls.filter(x=>x==="analysis")).toHaveLength(1);
   expect(writes).toEqual([]);
   expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
 });
@@ -3634,7 +3635,7 @@ test("Actual trade history separates account totals, manual imports and incomple
 
 test("Intraday discovery reviews new symbols not present in saved scanner and binds quote receipt",async({page})=>{
   await setup(page,{seed:true,allocation:true});
-  let time="";
+  let time="",price=9500,reviewCalls=0;
   const code="999999";
   let receipt="";
   await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"REGULAR",quote_polling_allowed:true,market_active:true}));
@@ -3646,14 +3647,14 @@ test("Intraday discovery reviews new symbols not present in saved scanner and bi
     const stamp=new Date().toISOString();
     if(ticker===code)time=stamp;
     return fulfill(r,{ticker,market,resource_key:market+":"+ticker,provider:"KIS",venue:"INTEGRATED",environment:"real",mode:"SNAPSHOT",
-      current_price:"9500",received_at:stamp,delivery:{cache_age_ms:0}});
+      current_price:String(ticker===code?price:9500),received_at:stamp,delivery:{cache_age_ms:0}});
   });
   await page.route("**/api/market/live-review?*",r=>{
     const rows=new URL(r.request().url()).searchParams.getAll("row");
     const found=rows.find(x=>x.includes(code));
-    if(found)receipt=found.split(",").at(-1);
+    if(found){receipt=found.split(",").at(-1);reviewCalls++;}
     return fulfill(r,{markets:{KOSPI:{regime:"RANGE"}},rows:found?[{
-      code,market:"KOSPI",price:9500,strategy:"auto",received:time,risk:[],positive:[],missing:[],
+      code,market:"KOSPI",price,strategy:"auto",received:time,risk:[],positive:[],missing:[],
       alternative:{strategy:"breakout",stop:9000,target:10000,reasons:[],reference_only:true}
     }]:[]});
   });
@@ -3664,6 +3665,17 @@ test("Intraday discovery reviews new symbols not present in saved scanner and bi
   await expect(live).toContainText("새 전략 관찰 · 검증 전");
   await expect(live).not.toContainText("매수 검토 가능 1개");
   expect(receipt).toBe(time);
+  const callsBefore=reviewCalls;
+  const row=live.getByRole("button",{name:"장중 신규 가상 종목 상세 보기"});
+  await row.click();
+  price=9700;
+  const entry=page.getByRole("region",{name:"현재 진입 판단"});
+  await entry.getByRole("button",{name:"지금 진입 판단"}).click();
+  await expect(entry).toContainText("9,700원");
+  await expect(entry).toContainText("관망");
+  expect(reviewCalls).toBe(callsBefore+1);
+  await expect(live.locator(".live-open").first()).toContainText("9,500원");
+
 });
 
 test("Slow quote does not publish partial results or restart completed peers",async({page})=>{

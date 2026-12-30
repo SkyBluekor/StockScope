@@ -1106,7 +1106,7 @@ def refresh_watch(request: WatchRefreshRequest):
 
 
 @router.get("/stocks/{stock_id}/watch-suggestion")
-def watch_suggestion(stock_id: str):
+def watch_suggestion(stock_id: str, received: datetime | None = None, revision: str | None = None):
     catalog = _catalog()
     try:
         stock = catalog.get_monitored_stock(stock_id)
@@ -1115,7 +1115,7 @@ def watch_suggestion(stock_id: str):
             return {"status": "REMOVED"}
         rev = history.get_current_analysis(stock_id)
         current = _current_analysis_payload(catalog, stock_id)
-        if not rev or not current or str(history.latest_confirmed_market_date(stock_id)) != current["market_date"]:
+        if not rev or not current or rev.id != current["revision_id"] or str(history.latest_confirmed_market_date(stock_id)) != current["market_date"]:
             return {"status": "DATA_REQUIRED"}
         guide = rev.snapshot.get("entry_risk_guide", {})
         risk, rule = guide.get("risk") or {}, guide.get("price_rule") or {}
@@ -1127,8 +1127,30 @@ def watch_suggestion(stock_id: str):
         stop, target = float(risk["invalidation_price"]), float(risk["target1_price"])
         if not all(isfinite(x) and x > 0 for x in (lo, hi, stop, target)) or not stop < lo < hi < target:
             return {"status": "NO_VALID_RANGE"}
-        return {"status": "READY", "low": lo, "high": hi, "stop": stop, "target": target,
-                "date": current["market_date"], "reference_only": True}
+        from app.backtest.entry_risk_guide import _krx_tick_size
+        from math import ceil, floor
+        # Round inward only; don't invent a wider entry range for alert inputs.
+        lo, hi = int(ceil(lo/_krx_tick_size(lo))*_krx_tick_size(lo)), int(floor(hi/_krx_tick_size(hi))*_krx_tick_size(hi))
+        if not stop < lo < hi < target:
+            return {"status":"NO_VALID_RANGE"}
+        result = {"status": "READY", "low": lo, "high": hi, "stop": stop, "target": target,
+                  "date": current["market_date"], "reference_only": True,
+                  "revision": current["revision_id"], "strategy": current["strategy_key"].lower(),
+                  "entry": rev.snapshot.get("scanner_action")}
+        if received is not None:
+            from app.holdings.watch_entry import observe
+            from app.holdings.target_flow import store_path
+            if not received.tzinfo or revision != current["revision_id"]:
+                result["observation"] = {"status": "STALE", "reason": "분석 기준 변경 · 다시 확인"}
+            else:
+                try:
+                    result["observation"] = observe(stock,result,received,store_path())
+                    latest = _current_analysis_payload(catalog,stock_id)
+                    if not latest or latest["revision_id"] != current["revision_id"]:
+                        return {"status":"DATA_REQUIRED"}
+                except Exception:
+                    result["observation"] = {"status":"DATA_REQUIRED","reason":"장중 전략 자료 확인 실패"}
+        return result
     except (HoldingsCatalogError, HoldingsAnalysisHistoryError, ValueError, TypeError, KeyError):
         return {"status": "DATA_REQUIRED"}
 

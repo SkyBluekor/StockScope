@@ -6,6 +6,7 @@ import {useJevSetup} from "./JevSetup";
 import TabIcon from "./TabIcon";
 import {Evidence,Regime} from "./LiveReview";
 import type {HoldingStock} from "../services/holdingsApi";
+import CurrentEntryCheck from "./CurrentEntryCheck";
 import {Selection,useHeldLevels} from "./LiveSelection";
 import "./liveScanner.css";
 import {liveView,sourceKey,sessionDeadline,cachedThemes,saveThemes,type Leader} from "./liveScannerState";
@@ -134,7 +135,7 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
         schedule(Math.min(sessionDeadline(old.session,old.started),old.session.phase==="CLOSED"||!old.review.rows.length?Infinity:old.finished+REFRESH_ROUND_MS));
         return;
       }
-      running=true;setBusy(true);setProgress({done:0,quoted:0});setChosen("");setNote("");
+      running=true;setBusy(true);setProgress({done:0,quoted:0});setNote("");
       try{
         const next=await runSharedRound(roundKey,page,(done,quoted)=>{if(!disposed)setProgress({done,quoted});},force);
         if(disposed)return;
@@ -319,6 +320,9 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
             <span><small>1차 목표</small>{won(risk?.target1_price??stock.price_check?.target)}</span>
           </div>
           <small>{stock.data_date} 전략 · {selected.condition.reference}</small>
+          <CurrentEntryCheck key={sourceKey(source)} source={source} cap={cap} fee={fee}
+            blocked={!holdingsReady?"보유 여부 확인 필요":scan.partial_data||
+              (stock.strategy!=="auto"&&stock.data_date!==scan.requested_as_of)?"시장 자료·기준일 확인 필요":""}/>
         </>}
         <div className="live-bar">
           {!held && <button disabled={!holdingsReady || adding} onClick={()=>watching?openHolding(stock):void addWatch(stock)}>

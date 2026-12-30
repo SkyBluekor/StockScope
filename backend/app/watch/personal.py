@@ -360,12 +360,22 @@ class AlertStore:
                         self._first_goal(db,rule,"TARGET1",observed)
                 elif event.startswith("LOST_TARGET"):
                     notify=False
+                elif event=="STOP":
+                    db.execute("""CREATE TABLE IF NOT EXISTS followup_state (
+                        identity TEXT PRIMARY KEY, action TEXT NOT NULL, observed TEXT NOT NULL)""")
+                    db.execute("INSERT OR REPLACE INTO followup_state VALUES (?,?,?)",
+                               (rule.identity,"STOP",observed))
             body["notification"] = notify
             db.execute("INSERT INTO events(body,seen) VALUES (?,?)", (json.dumps(body,ensure_ascii=False),int(not notify)))
             return notify
 
     def advisory(self, rule, snapshot, phase, data, advice):
-        """Keep derived follow-ups out of the crossing state machine."""
+        """Persist semantic changes, not each variation of the explanation."""
+        structured = isinstance(advice, dict)
+        action = advice.get("action") if structured else advice
+        text = advice.get("text") if structured else advice
+        if not action or not text:
+            return False
         with self.connection() as db:
             config = db.execute("SELECT * FROM settings WHERE id=?", (rule.setting,)).fetchone()
             if not config:
@@ -379,11 +389,29 @@ class AlertStore:
             when = snapshot.received_at.astimezone(UTC).isoformat()
             if latest:
                 old = json.loads(latest[0])
-                if old["observed"]>when or (old.get("advice")==advice):
+                if old["observed"]>when:
                     return False
                 if old["zone"]=="STOP" and snapshot.current_price<=Decimal(rule.stop):
                     return False
-            body = dict(**asdict(rule), zone="ADVICE", advice=advice, phase=phase,
+            if structured:
+                db.execute("""CREATE TABLE IF NOT EXISTS followup_state (
+                    identity TEXT PRIMARY KEY, action TEXT NOT NULL, observed TEXT NOT NULL)""")
+                state = db.execute("SELECT action,observed FROM followup_state WHERE identity=?",
+                                   (rule.identity,)).fetchone()
+                if state and state["observed"] >= when:
+                    return False
+                before = state["action"] if state else None
+                # Transient missing data is not a real action change; keep
+                # the previous state through a WAIT and don't re-alert on recovery.
+                if action=="WAIT":
+                    return False
+                db.execute("INSERT OR REPLACE INTO followup_state VALUES (?,?,?)",
+                           (rule.identity,action,when))
+                if action=="IDLE" or action==before:
+                    return False
+            elif latest and old.get("advice")==text:
+                return False
+            body = dict(**asdict(rule), zone="ADVICE", advice=text, action=action, phase=phase,
                         price=str(snapshot.current_price), trade_at=snapshot.provider_timestamp,
                         observed=when, environment=snapshot.environment, transport=snapshot.transport,
                         bar_end=data["end"])

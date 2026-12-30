@@ -226,12 +226,13 @@ export default function HoldingDecisionPanel({
         return;
       }
       const row=context?.positions.find(p=>p.position.position_id===positionId);
-      if (!row?.decision || row.decision.decision_id!==decision.decision_id || row.decision.stale) {
-        setError("최신 판단과 저장 기록이 달라요. 다시 확인해 주세요.");
+      if (result) {
+        if (!row || (row.management?.active_plan?.plan_id??null)!==result.plan_id)
+          setError("계획 저장 결과 확인 필요 · 다시 조회해 주세요.");
         return;
       }
-      if (result) {
-        if ((row.management?.active_plan?.plan_id??null)!==result.plan_id) setError("계획이 다시 변경됐어요. 새로고침해 주세요.");
+      if (!row?.decision || row.decision.decision_id!==decision.decision_id || row.decision.stale) {
+        setError("최신 판단과 저장 기록이 달라요. 다시 확인해 주세요.");
         return;
       }
       const review=holdingPlanReview(row.decision,row.management);

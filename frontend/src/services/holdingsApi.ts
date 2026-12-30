@@ -791,9 +791,11 @@ export function addWatchStock(input: {
 export function refreshWatchStocks(stockIds:string[]) {
   return requestJson<{rows:{stock_id:string;status:string}[]}>("/api/holdings/watch/refresh",jsonInit("POST",{stock_ids:stockIds}));
 }
-export type WatchSuggestion={status:string;low?:number;high?:number;stop?:number;target?:number;date?:string;trigger?:number;reference_only?:boolean};
-export function watchSuggestion(stockId:string,signal?:AbortSignal){
-  return requestJson<WatchSuggestion>("/api/holdings/stocks/"+encodeURIComponent(stockId)+"/watch-suggestion",{signal,cache:"no-store"});
+export type WatchObservation={status:string;action?:"WAIT"|"EXCLUDE"|"WATCH";reason:string;price?:number;received?:string;revision?:string;phase?:string;conditions_met?:boolean};
+export type WatchSuggestion={status:string;low?:number;high?:number;stop?:number;target?:number;date?:string;trigger?:number;reference_only?:boolean;revision?:string;observation?:WatchObservation};
+export function watchSuggestion(stockId:string,signal?:AbortSignal,receipt?:{received:string;revision:string}){
+  const query=receipt?"?"+new URLSearchParams(receipt):"";
+  return requestJson<WatchSuggestion>("/api/holdings/stocks/"+encodeURIComponent(stockId)+"/watch-suggestion"+query,{signal,cache:"no-store"});
 }
 
 export function registerHeldStock(input: {

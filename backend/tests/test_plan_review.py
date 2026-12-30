@@ -79,3 +79,14 @@ def test_plan_comparison_requires_completed_sessions_and_next_open(tmp_path):
     result = compare_plans(path,"KOSPI","000000",record,dates[6],10)
     assert len(result)==1 and D(result[0]["new"]["pnl"]) == D("-0.8")
     assert result[0]["old"] == result[0]["new"] == result[0]["hold"]
+
+
+def test_stop_breach_persists_after_plan_version_change(tmp_path):
+    cat, opened, call = setup_review(tmp_path)
+    assert call(89)["breached"]
+    _rev(cat, opened.stock_id, "b", "95")
+    raised = call()
+    assert raised["applied"] and raised["version"] == 2, raised["reason"]
+    _rev(cat, opened.stock_id, "c", "85")
+    later = call()
+    assert not later["applied"] and not later["approval"] and "이탈 기록" in later["reason"]

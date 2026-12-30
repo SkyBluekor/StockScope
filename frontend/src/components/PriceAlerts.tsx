@@ -68,7 +68,7 @@ const labels: Record<string, string> = {
   LOST_TARGET1: "1차 목표 재이탈",
   LOST_TARGET2: "2차 목표 재이탈",
   BETWEEN: "계획 범위 안",
-  REVIEW: "진입가 도달 · 진입 검토",
+  REVIEW: "관심가 도달 · 재평가 필요",
   HOLD: "진입가 도달 · 진입 보류",
   ABOVE: "상단 돌파 · 추격 보류",
   OVER_TARGET: "1차 목표 이상 · 추격 보류",

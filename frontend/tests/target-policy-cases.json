@@ -1,0 +1,7 @@
+[
+  {"name":"sustained first","price":21800,"qty":1,"level":1,"volume":110,"kind":"RUN"},
+  {"name":"weak volume first","price":21800,"qty":3,"level":1,"volume":90,"kind":"FIRST"},
+  {"name":"confirmed retreat","price":21550,"qty":3,"level":1,"volume":110,"fade":true,"kind":"FADE"},
+  {"name":"second target","price":22200,"qty":1,"level":2,"volume":110,"kind":"SECOND"},
+  {"name":"missing breadth","price":21800,"qty":3,"level":1,"volume":110,"missing":true,"kind":"WAIT"}
+]

@@ -27,9 +27,12 @@ test("wait for a post-touch close and require corroborating trend, activity and 
   const runner=reassess(s,touch,e,now);
   assert.equal(runner.kind,"RUN");
   assert.equal(runner.line,21500);
-  for(const patch of [{ticker:"000000"},{phase:"AFTER_MARKET"},{prior_volume:200},{breadth:null},{daily:null},{bars:[]},{daily:{ma20:20300,ma20_slope_pct:null}},
+  for(const patch of [{ticker:"000000"},{phase:"AFTER_MARKET"},{breadth:null},{daily:null},{bars:[]},{daily:{ma20:20300,ma20_slope_pct:null}},
     {bars:[e.bars[0]]},{end:new Date(now-5000-windowMs).toISOString()},{bars:[{...e.bars[0],status:"GAP"},e.bars[1]]}])
     assert.equal(reassess(s,touch,{...e,...patch},now).kind,"WAIT");
+  const noContinuation=reassess(s,touch,{...e,prior_volume:200},now);
+  assert.equal(noContinuation.kind,"FIRST");
+  assert.match(noContinuation.title,/1주 매도 검토/);
   assert.equal(reassess(s,touch,e,now+15000),undefined);
   assert.equal(reassess(read(21400),touch,e,now,21500).kind,"PROTECT");
 });
@@ -75,4 +78,23 @@ test("live alerts recover a missed crossing across sessions for the matching pla
   const stop={...hit,zone:"STOP",price:"20000",observed:new Date(now-10000).toISOString()};
   assert.equal(observedTouch(s,[stop,hit],touch),undefined);
   assert.equal(observedTouch(s,[hit],undefined,now-5000),undefined);
+});
+
+test("stop and stale receipt always override a prior target contact",()=>{
+  const hit={stock_id:"stock",market:"KOSPI",ticker:"001440",position_id:"p",revision:"plan:1",
+    phase:"REGULAR",observed:new Date(now-30000).toISOString(),price:"21650",zone:"TARGET1",environment:"real",mode:"held"};
+  assert.equal(observedTouch(read(20100),[hit],touch),undefined);
+  assert.equal(observedTouch(read(21500),[hit],undefined,now-10000),undefined);
+  assert.equal(reassess(read(21800),touch,{...e,end:new Date(now+300000).toISOString()},now).kind,"WAIT");
+});
+
+import {readFileSync} from "node:fs";
+test("foreground and background share target decision vectors",()=>{
+  const cases=JSON.parse(readFileSync(new URL("./target-policy-cases.json",import.meta.url),"utf8"));
+  for(const c of cases){
+    const s=read(c.price,c.qty);
+    const bars=c.fade?[bar(5,21800,21550),bar(15,21750,21550)]:e.bars;
+    const evidence={...e,bars:[{...bars[0],volume:c.volume},bars[1],{...bar(60,21000,21800),low:20000}],breadth:c.missing?null:e.breadth};
+    assert.equal(reassess(s,{level:c.level,at:now-35000},evidence,now).kind,c.kind,c.name);
+  }
 });

@@ -8,7 +8,7 @@ from uuid import uuid4
 
 from app.backtest.entry_risk_guide import _krx_tick_size
 from app.market.kst import now_kst
-from app.market.live_review import fresh, facts, evaluate, market_state
+from app.market.live_review import fresh, facts, evaluate, market_state, confirmed_close_breadth
 from app.market.gainers import _read
 from app.market.screen_study import series_days, gap, prices
 from app.market_session.service import market_session_service
@@ -41,9 +41,15 @@ def intraday(path, q, revision, flow, now):
         basis = revision["market_date"].replace("-", "")
         if len(days) < 60 or gap(days + [day]) or basis not in {days[-1], day}:
             return None
-        state = market_state(db, q.market, days, flow.get("breadth"))
-        f = facts(q, prices(db, q.market, q.ticker, days), day)
-    signal = evaluate(q, f, revision["strategy_key"], state, [])
+        bars = prices(db, q.market, q.ticker, days)
+        if not bars or D(str(bars[-1]["close"])) != q.base_price:
+            return None
+        breadth = flow.get("breadth")
+        if market_session_service.get_session().phase=="AFTER_MARKET":
+            breadth = confirmed_close_breadth(db,q.market,day)
+        state = market_state(db, q.market, days, breadth)
+        f = facts(q, bars, day)
+    signal = evaluate(q, f, revision["strategy_key"].lower(), state, [])
     return dict(signal, regime=state["regime"], candle="FORMING")
 
 
@@ -142,8 +148,8 @@ def had_stop(catalog, pos, active):
         return bool(conn.execute("""
             SELECT 1 FROM events WHERE json_extract(body,'$.zone')='STOP'
             AND json_extract(body,'$.environment')='real'
-            AND json_extract(body,'$.position_id')=? AND json_extract(body,'$.revision')=? LIMIT 1""",
-            (pos["id"], str(active["id"])+":"+str(active["plan_version"]))).fetchone())
+            AND json_extract(body,'$.position_id')=? LIMIT 1""",
+            (pos["id"],)).fetchone())
 
 
 def history(catalog, pid):
@@ -196,8 +202,8 @@ def review(service, sync, pid, *, restore=None, approval=None, fee=D("0"), obser
         candidate, reason = choose(source, price, flow, prior, False, blocked)
         lower = bool(candidate and active and candidate[0] < D(active["stop_price"]))
         if lower and (had_stop(service.catalog, pos, active) or db.execute("""SELECT 1 FROM holding_plan_review WHERE position_id=?
-                AND json_extract(result,'$.plan_id')=? AND json_extract(result,'$.breached')=1 LIMIT 1""",
-                (pid,active["id"])).fetchone()):
+                AND json_extract(result,'$.breached')=1 LIMIT 1""",
+                (pid,)).fetchone()):
             candidate, lower, reason = None, False, "기존 손절 이탈 기록 · 손절가 하향 차단"
         after = scenarios(candidate, price, pos, fee)
         if approval:

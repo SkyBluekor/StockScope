@@ -287,10 +287,10 @@ async def test_background_after_touch_requires_closed_bar_and_deduplicates(api_e
     await runtime.configure(**setup_rule(api_env))
     rule = runtime.rules[0]
     sample = _snapshot(10, "119")
-    end = sample.received_at - timedelta(seconds=5)
+    end = sample.received_at.replace(second=0,microsecond=0)
     flow = dict(status="READY", stock_id=rule.stock_id,market=rule.market,ticker=rule.ticker,phase="REGULAR",
-                end=end.isoformat(),bars=[dict(status="CLOSED",change=-1,volume=100,close=119),
-                                          dict(status="PENDING"),dict(status="PENDING")])
+                end=end.isoformat(),bars=[dict(size=5,status="CLOSED",change=-1,volume=100,open=120,high=121,low=118,close=119),
+                                          dict(size=15,status="PENDING"),dict(size=60,status="PENDING")])
     one = replace(rule, quantity="1",average="100")
     assert reassess(one,sample,"REGULAR",flow,("TARGET1",end)) is None
     verdict = reassess(one,sample,"REGULAR",flow,("TARGET1",end-timedelta(seconds=1)))
@@ -336,3 +336,23 @@ def test_diagnostic_interval_and_visible_dedup():
     r=d.report(0,[])
     assert r["latency"]["delay"]=={"n":100,"mean_ms":50.5,"p95_ms":95.0}
     assert r["counts"]["visible_acks"]==1
+
+
+@pytest.mark.asyncio
+async def test_semantic_advisory_survives_restart_and_wait_does_not_rearm(api_env,runtime):
+    from app.watch.personal import AlertStore
+    await runtime.configure(**setup_rule(api_env))
+    rule=runtime.rules[0]
+    data={"end":BASE_TIME.isoformat()}
+    first={"kind":"FIRST","action":"REDUCE_REVIEW","text":"1차 목표 도달"}
+    assert runtime.store.advisory(rule,_snapshot(1,"125"),"REGULAR",data,first)
+    restarted=AlertStore(api_env["holdings_db"])
+    assert not restarted.advisory(rule,_snapshot(2,"126"),"REGULAR",data,
+                                  {"kind":"WAIT","action":"WAIT","text":"자료 대기"})
+    assert not restarted.advisory(rule,_snapshot(3,"119"),"REGULAR",data,
+                                  {"kind":"FADE","action":"REDUCE_REVIEW","text":"목표가 재이탈"})
+    assert restarted.advisory(rule,_snapshot(4,"127"),"REGULAR",data,
+                              {"kind":"RUN","action":"HOLD_REVIEW","text":"보유 유지 검토"})
+    assert restarted.advisory(rule,_snapshot(5,"119"),"REGULAR",data,
+                              {"kind":"FADE","action":"REDUCE_REVIEW","text":"목표가 재이탈"})
+    assert restarted.inbox()[1]==3
