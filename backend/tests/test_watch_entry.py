@@ -96,3 +96,31 @@ def test_saved_threshold_and_overlapping_band_keep_reference_prices():
     assert not reference["eligible"] and reference["stop"]==95 and assess_range(reference,105)[0]=="WATCH"
     empty=plan(dict(kind="UNAVAILABLE"))
     assert empty["status"]=="NO_VALID_RANGE" and empty["target"]==120
+
+
+def test_closed_watch_assessment_distinguishes_saved_prices_without_live_quote(monkeypatch):
+    def unexpected(*args, **kwargs):
+        raise AssertionError("closed assessment must not query live providers")
+    monkeypatch.setattr(entry, "review", unexpected)
+    monkeypatch.setattr(entry.quote_service.store, "peek", unexpected)
+    risk = dict(available=True, status="READY", reference_only=False,
+                entry_reference_price=105, invalidation_price=95, target1_price=120)
+    def assess(price, rule=None, saved_action="WATCH", risk=risk):
+        rev = SimpleNamespace(action_state=saved_action, snapshot={"entry_risk_guide": {
+            "price_rule": rule or dict(kind="ABOVE", trigger_price=100), "risk": risk}})
+        current = dict(market_date="2026-12-30", revision_id="r1",
+                       strategy_key="breakout", reference_price=price)
+        return entry.describe(rev, current)["close_assessment"]
+    assert assess(99)["title"] == "매수 대기"
+    assert assess(105)["title"] == "가격 조건 충족"
+    assert assess(119)["title"] == "목표 여력 부족"
+    assert assess(119)["reward_risk"] == 0.04
+    assert assess(120)["action"] == "EXCLUDE"
+    assert assess(94)["action"] == "EXCLUDE"
+    assert assess(None)["action"] == "DATA_REQUIRED"
+    assert assess(105, saved_action="NO_TRADE")["title"] == "매수 제외"
+    assert assess(105, risk=dict(risk, reference_only=True))["title"] == "가격 충족 · 관망"
+    assert assess(115, dict(kind="RANGE", range_low=100, range_high=110))["title"] == "매수 대기"
+    assert assess(105, dict(kind="AT_OR_BELOW", trigger_price=104))["title"] == "매수 대기"
+    assert assess(105, dict(kind="UNAVAILABLE"))["title"] == "관망"
+    assert assess(105)["date"] == "2026-12-30"

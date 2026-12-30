@@ -14,6 +14,8 @@ export type HoldingHorizonContext = {
   confirmation_policy: string | null;
 };
 
+export type WatchCloseAssessment = {date:string;revision:string;price?:number|null;action:string;title:string;reason:string;reward_risk?:number};
+
 export type HoldingAnalysis = {
   market_date: string;
   revision_id: string;
@@ -22,6 +24,7 @@ export type HoldingAnalysis = {
   action_state: string;
   risk_state: string;
   reference_price: string | null;
+  close_assessment?: WatchCloseAssessment;
   stop_price: string | null;
   target1_price: string | null;
   target2_price: string | null;
@@ -804,7 +807,7 @@ export function refreshWatchStocks(stockIds:string[]) {
   return requestJson<{rows:{stock_id:string;status:string}[]}>("/api/holdings/watch/refresh",jsonInit("POST",{stock_ids:stockIds}));
 }
 export type WatchObservation={status:string;action?:"WAIT"|"EXCLUDE"|"WATCH";reason:string;price?:number;received?:string;revision?:string;phase?:string;conditions_met?:boolean};
-export type WatchSuggestion={status:string;low?:number;high?:number;stop?:number;target?:number;date?:string;trigger?:number;kind?:string;eligible?:boolean;saved_action?:string;reason?:string;alert_low?:number;alert_high?:number;reference_only?:boolean;revision?:string;observation?:WatchObservation};
+export type WatchSuggestion={status:string;low?:number;high?:number;stop?:number;target?:number;date?:string;trigger?:number;kind?:string;eligible?:boolean;saved_action?:string;reason?:string;alert_low?:number;alert_high?:number;reference_only?:boolean;revision?:string;close_assessment?:WatchCloseAssessment;observation?:WatchObservation};
 export function watchSuggestion(stockId:string,signal?:AbortSignal,receipt?:{received:string;revision:string}){
   const query=receipt?"?"+new URLSearchParams(receipt):"";
   return requestJson<WatchSuggestion>("/api/holdings/stocks/"+encodeURIComponent(stockId)+"/watch-suggestion"+query,{signal,cache:"no-store"});

@@ -52,7 +52,51 @@ def describe(rev, current):
         h=int(floor(hi/_krx_tick_size(hi))*_krx_tick_size(hi))
         if stop < l < h < target:
             result.update(alert_low=l,alert_high=h)
+    result["close_assessment"] = assess_close(result, current.get("reference_price"))
     return result
+
+
+def assess_close(plan, reference_price):
+    """Read-only observation of the saved daily close, never a buy approval."""
+    try:
+        price = float(reference_price)
+    except (TypeError, ValueError):
+        price = 0
+    result = dict(date=plan["date"], revision=plan["revision"], price=price if isfinite(price) and price > 0 else None)
+    if plan.get("saved_action") == "NO_TRADE":
+        return dict(result, action="EXCLUDE", title="매수 제외", reason="저장 전략은 매수 제외")
+    if not result["price"]:
+        return dict(result, action="DATA_REQUIRED", title="분석 자료 필요", reason="저장 종가 확인 필요")
+    if plan.get("status") != "READY":
+        return dict(result, action="WATCH", title="관망", reason=plan.get("reason") or "유효한 전략 가격 조건 없음")
+    action, reason = assess_range(plan, price)
+    title = {"EXCLUDE":"매수 제외", "WAIT":"매수 대기", "WATCH":"가격 충족 · 관망", "CHECK":"가격 조건 충족"}[action]
+    if action in {"WATCH", "CHECK"}:
+        if action == "CHECK":
+            reason = "가격 조건 충족 · 장중 전략 재확인 필요"
+        else:
+            reason = "가격 조건 충족 · " + reason
+        stop, target = plan.get("stop"), plan.get("target")
+        if stop and target and stop < price < target:
+            # A factual distance comparison, not an entry/exit policy change.
+            upside, downside = target-price, price-stop
+            result.update(reward_risk=round(upside/downside, 2))
+            if upside < downside:
+                title = "목표 여력 부족"
+                reason = f"목표까지 {upside:,.0f}원 · 손절까지 {downside:,.0f}원"
+    return dict(result, action=action, title=title, reason=reason)
+
+
+def saved_close_assessment(row):
+    """Project the same assessment from an existing analysis revision row."""
+    import json
+    from types import SimpleNamespace
+    try:
+        rev = SimpleNamespace(snapshot=json.loads(row["snapshot_json"]), action_state=row["action_state"])
+        return describe(rev, dict(row))["close_assessment"]
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return dict(date=row["market_date"], revision=row["revision_id"], action="DATA_REQUIRED",
+                    title="분석 자료 필요", reason="저장 분석 확인 필요")
 
 
 def assess_range(plan, price):

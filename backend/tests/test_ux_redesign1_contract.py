@@ -183,7 +183,7 @@ def test_ux_redesign1f_watch_and_held_views_are_semantically_separated() -> None
     assert 'stockFilter === "watch"' in holdings
     assert 'stockFilter === "held"' in holdings
     assert 'perspective-${stockFilter}' in holdings
-    assert "<th>현재 판단</th>" in holdings
+    assert "<th>최근 판단</th>" in holdings
     assert "<th>보유 수량</th>" in holdings
     assert "<th>평균단가</th>" in holdings
 

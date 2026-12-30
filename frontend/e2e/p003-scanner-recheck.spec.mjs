@@ -3785,7 +3785,13 @@ test("Watch threshold stays visible after same revision refresh and closed quote
   const {stock}=await mockHoldingDetail(page,()=>"complete");
   const watched={...stock,positions:[],is_held:false,name:"가상 돌파 관심 종목"};
   let prepared=0, suggestions=0, quotes=0;
-  await page.route("**/api/holdings/stocks",r=>fulfill(r,[watched]));
+  const daily={date:stock.current_analysis.market_date,revision:stock.current_analysis.revision_id,
+    price:13000,action:"CHECK",title:"가격 조건 충족",reason:"가격 조건 충족 · 장중 전략 재확인 필요"};
+  const waiting={...watched,stock_id:"wait-stock",ticker:"000002",name:"가상 매수 대기 종목",
+    current_analysis:{...watched.current_analysis,revision_id:"wait-revision",
+      close_assessment:{...daily,revision:"wait-revision",action:"WAIT",title:"매수 대기",reason:"기준가 돌파 대기"}}};
+
+  await page.route("**/api/holdings/stocks",r=>fulfill(r,[watched,waiting]));
   await page.route("**/api/holdings/stocks/*/workspace-context",r=>fulfill(r,{
     stock:watched,context_identity:{stock_id:stock.stock_id,market:stock.market,ticker:stock.ticker},
     source_status:{ledger:{status:"VALID"},analysis:{status:"AVAILABLE"},decision:{status:"AVAILABLE"},watch:{status:"UNAVAILABLE"}},
@@ -3797,11 +3803,12 @@ test("Watch threshold stays visible after same revision refresh and closed quote
   await page.route("**/api/holdings/stocks/*/watch-suggestion*",r=>{
     suggestions++;
     return fulfill(r,prepared?{status:"READY",kind:"ABOVE",trigger:12700,stop:11800,target:14500,
-      date:stock.current_analysis.market_date,revision:stock.current_analysis.revision_id,eligible:true}:{
+      date:stock.current_analysis.market_date,revision:stock.current_analysis.revision_id,eligible:true,close_assessment:daily}:{
       status:"DATA_REQUIRED"});
   });
   await page.route("**/api/holdings/stocks/*/analysis/refresh?*",r=>{
     prepared++;
+    watched.current_analysis={...watched.current_analysis,close_assessment:daily};
     return fulfill(r,{...stock.current_analysis,data_freshness:{status:"CURRENT"}});
   });
   await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
@@ -3814,7 +3821,13 @@ test("Watch threshold stays visible after same revision refresh and closed quote
   await expect(card).toContainText("12,700원 이상");
   await expect(card).toContainText("11,800원");
   await expect(card).toContainText("14,500원");
-  await expect(card).toContainText("장중 재평가");
+  await expect(card).toContainText("가격 조건 충족");
+  await expect(card).toContainText("종가 13,000원");
+  await expect(card).toContainText("다음 거래 시간에 재평가");
+  await expect(card.getByRole("button",{name:"판단 다시 하기"})).toBeVisible();
+  await expect(page.getByRole("row").filter({hasText:"가상 돌파 관심 종목"})).toContainText("가격 조건 충족");
+  await expect(page.getByRole("row").filter({hasText:"가상 매수 대기 종목"})).toContainText("매수 대기");
+  expect(quotes).toBe(0);
   expect(prepared).toBe(1);
   expect(suggestions).toBeGreaterThan(1);
 });

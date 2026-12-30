@@ -242,7 +242,7 @@ def test_document_refresh_preserves_hashed_asset_cache(tmp_path):
     (tmp_path/"assets").mkdir()
     (tmp_path/"assets/index-hash.js").write_text("code")
     with TestClient(server.desktop_app(FastAPI(),tmp_path),base_url=server.URL) as client:
-        assert client.get("/?build=0.7.4").headers["cache-control"]=="no-store"
+        assert client.get("/?build=0.7.5").headers["cache-control"]=="no-store"
         assert client.get("/scanner").headers["cache-control"]=="no-store"
         assert "immutable" in client.get("/assets/index-hash.js").headers["cache-control"]
 

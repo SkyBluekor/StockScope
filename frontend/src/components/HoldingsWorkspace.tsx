@@ -879,7 +879,7 @@ function performanceStatusText(status: string) {
 
 function stockDecisionText(stock: HoldingStock) {
   if (!stock.current_analysis) return "분석 필요";
-  if (!stock.is_held && stock.watch_enabled) return stock.current_analysis.action_state==="NO_TRADE"?"매수 제외":"전략 확인";
+  if (!stock.is_held && stock.watch_enabled) return stock.current_analysis.close_assessment?.title??(stock.current_analysis.action_state==="NO_TRADE"?"매수 제외":"종가 판단 확인 필요");
   return stock.decision_context?.entry.label
     ?? actionLabel[stock.current_analysis.action_state]
     ?? stock.current_analysis.action_state;
@@ -2544,7 +2544,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                     <tr>
                       <th>종목</th>
                       <th>분석 기준가</th>
-                      <th>현재 판단</th>
+                      <th>최근 판단</th>
                       <th>마지막 분석</th>
                       <th>상태</th>
                     </tr>
@@ -2560,7 +2560,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                     <tr>
                       <th>종목</th>
                       <th>상태</th>
-                      <th>현재 판단</th>
+                      <th>최근 판단</th>
                       <th>분석일</th>
                       <th>관리</th>
                     </tr>
@@ -2590,7 +2590,8 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                             </td>
                             <td className="holdings-decision-cell">
                               <strong>{historyRecovery?.stockId === stock.stock_id ? "데이터 준비 필요" : stockDecisionText(stock)}</strong>
-                              {stock.decision_context && isPlanEvent(stock.decision_context) && (
+                              {!stock.is_held && stock.current_analysis?.close_assessment && <small>{compactDate(stock.current_analysis.market_date)} 종가 기준</small>}
+                              {stock.is_held && stock.decision_context && isPlanEvent(stock.decision_context) && (
                                 <small>{stock.decision_context.previous_plan.label}</small>
                               )}
                             </td>
@@ -2643,7 +2644,8 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                               <strong>{historyRecovery?.stockId === stock.stock_id ? "데이터 준비 필요" : stock.is_held
                                 ? (detail?.stock_id===stock.stock_id && nextAction ? nextAction.title : "보유 관리")
                                 : stockDecisionText(stock)}</strong>
-                              {stock.decision_context && isPlanEvent(stock.decision_context) && (
+                              {!stock.is_held && stock.current_analysis?.close_assessment && <small>{compactDate(stock.current_analysis.market_date)} 종가 기준</small>}
+                              {stock.is_held && stock.decision_context && isPlanEvent(stock.decision_context) && (
                                 <small>{stock.decision_context.previous_plan.label}</small>
                               )}
                             </td>
@@ -2834,7 +2836,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                 proximity={receipt && receipt.received!==freshQuote?.received_at ? null : currentProximity}
                 watchBand={watchBands?.find(r=>r.stock_id===detail.stock_id)} price={currentPrice}
                 watchQuote={!heldView?freshQuote:null} watchClosed={selectedMarketPaused} watchRefreshKey={watchRefreshKey}
-                onWatchRefresh={async()=>{const updated=await refreshSelected();if(updated&&selectedStockIdRef.current===detail.stock_id){reprice();return true;}return false;}}
+                onWatchRefresh={async()=>{const updated=await refreshSelected();if(updated&&selectedStockIdRef.current===detail.stock_id){if(!selectedMarketPaused)reprice();return true;}return false;}}
                 onPlan={()=>switchView("plan")} onBand={onAlerts?()=>onAlerts({stock_id:detail.stock_id,name:detail.name,
                   is_held:detail.is_held,watch_enabled:detail.watch_enabled,mode:detailPerspective,reference:selectedAnalysis?.reference_price}):undefined}/>}
 

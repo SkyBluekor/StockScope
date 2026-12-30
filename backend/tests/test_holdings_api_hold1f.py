@@ -208,7 +208,10 @@ def test_analysis_read_timeline_revision_and_refresh_contract(client, monkeypatc
         analysis_engine_version="HOLD_SINGLE_STOCK_V1",
         policy_version="P1",
         source_versions={"fixture": "api"},
-        snapshot={"fixture": True},
+        snapshot={"fixture": True, "entry_risk_guide": {
+            "price_rule": {"kind": "ABOVE", "trigger_price": 262000},
+            "risk": {"available": True, "status": "READY", "reference_only": False,
+                     "entry_reference_price": 262000, "invalidation_price": 254000, "target1_price": 272000}}},
         revision_reason="INITIAL",
         computed_at="2026-09-23T00:00:00+00:00",
     )
@@ -222,6 +225,14 @@ def test_analysis_read_timeline_revision_and_refresh_contract(client, monkeypatc
     assert current.json()["available"] is True
     assert current.json()["analysis"]["market_date"] == "2026-09-18"
     assert current.json()["analysis"]["reference_price"] == "261000"
+
+    monkeypatch.setattr(holdings_api.HoldingAnalysisHistoryService, "latest_confirmed_market_date",
+                        lambda self, sid: "2026-09-18")
+    listing = client.get("/api/holdings/stocks").json()[0]["current_analysis"]
+    suggestion = client.get(f"/api/holdings/stocks/{stock_id}/watch-suggestion").json()
+    assert listing["close_assessment"] == suggestion["close_assessment"]
+    assert listing["close_assessment"]["title"] == "매수 대기"
+    assert listing["close_assessment"]["price"] == 261000
 
     revisions = client.get(
         f"/api/holdings/stocks/{stock_id}/analysis/2026-09-18/revisions"

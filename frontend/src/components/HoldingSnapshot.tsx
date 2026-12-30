@@ -106,6 +106,8 @@ function WatchSnapshot({stock,watchBand,quote,onBand,onRefresh,closed,refreshKey
   },[awaiting,quote?.received_at,key]);
   const current=quote?.environment==="real"&&quote.ticker===stock.ticker&&quote.market===stock.market?Number(quote.current_price):NaN;
   const plan=suggested?.key===key?suggested.value:undefined;
+  const daily=closed && plan?.close_assessment && plan.close_assessment.revision===revision && plan.close_assessment.date===stock.current_analysis?.market_date
+    ?plan.close_assessment:undefined;
   const zone=watchZone(plan,current);
   const latest=useRef(quote);latest.current=quote;
   useEffect(()=>{
@@ -118,10 +120,10 @@ function WatchSnapshot({stock,watchBand,quote,onBand,onRefresh,closed,refreshKey
     return ()=>ctrl.abort();
   },[key,refresh,refreshKey,stock.stock_id]);
   useEffect(()=>{
-    if(zone!=="INSIDE")return;
+    if(closed||zone!=="INSIDE")return;
     const timer=setInterval(()=>{if(!document.hidden)setMinute(x=>x+1);},60000);
     return ()=>clearInterval(timer);
-  },[zone,key]);
+  },[zone,key,closed]);
   useEffect(()=>{
     if(zone!=="INSIDE"||!revision||closed||plan?.eligible===false||plan?.revision!==revision){setBusy(false);return;}
     const q=latest.current;
@@ -143,15 +145,15 @@ function WatchSnapshot({stock,watchBand,quote,onBand,onRefresh,closed,refreshKey
   },[zone,key,revision,plan?.revision,plan?.eligible,closed,refresh,refreshKey,minute,stock.stock_id]);
   const valid=observation?.key===key?observation.value:undefined;
   const exact=valid?.status==="READY"&&valid.revision===revision&&valid.price===current&&Date.parse(valid.received??"")===Date.parse(quote?.received_at??"");
-  const reason=checking?"최신 분석 확인 중":zone==="LOADING"?"저장 분석 확인 중":
+  const reason=checking?"최신 분석 확인 중":daily?daily.reason:zone==="LOADING"?"저장 분석 확인 중":
     zone==="DATA"?"일봉 자료 또는 저장 분석 확인 필요":zone==="EXCLUDE"?(plan?.saved_action==="NO_TRADE"?"저장 전략은 매수 제외":current<=Number(plan?.stop)?"손절 기준 이하":"목표가 이상 · 추격 금지"):
     zone==="BELOW"?(plan?.kind==="ABOVE"?"기준가 돌파 대기":"전략 하한가 도달 대기"):
     zone==="ABOVE"?(plan?.kind==="AT_OR_BELOW"?"기준가 이하 대기":"전략 상한가 초과 · 추격 금지"):
     zone==="UNAVAILABLE"?plan?.reason??"저장 전략 가격 조건 없음":
-    zone==="STALE"?(closed?"장 마감 · 다음 거래 시간에 재평가":valid?.status==="STALE"?valid.reason:"최신 시세 확인 후 판단"):
+    zone==="STALE"?(closed?"저장 종가 기준 판단을 확인하세요.":valid?.status==="STALE"?valid.reason:"최신 시세 확인 후 판단"):
     plan?.eligible===false?plan.reason:exact?valid?.reason:busy?"현재 전략 확인 중":valid?.reason?"최근 판단 · "+valid.reason:"가격 조건 충족 · 전략 재확인 필요";
-  const title=zone==="LOADING"?"분석 확인 중":zone==="DATA"?"분석 자료 필요":zone==="EXCLUDE"?"매수 제외":
-    zone==="BELOW"||zone==="ABOVE"?"매수 대기":zone==="STALE"?(closed?"장중 재평가":"현재가 확인 필요"):"관망";
+  const title=daily?daily.title:zone==="LOADING"?"분석 확인 중":zone==="DATA"?"분석 자료 필요":zone==="EXCLUDE"?"매수 제외":
+    zone==="BELOW"||zone==="ABOVE"?"매수 대기":zone==="STALE"?(closed?"종가 판단 확인 필요":"현재가 확인 필요"):"관망";
   async function check(){
     if(checking)return;
     const stamp=latest.current?.received_at??"";
@@ -169,9 +171,10 @@ function WatchSnapshot({stock,watchBand,quote,onBand,onRefresh,closed,refreshKey
     <div className="holding-next" role="status">
       <div className="portfolio-line"><strong>{title}</strong>
         <button className="holdings-secondary" disabled={checking||busy||!!awaiting} onClick={()=>void check()}>
-          {checking?"분석 확인 중…":awaiting?"최신 시세 확인 중…":zone==="DATA"?"데이터 준비 후 분석":"현재가 판단"}</button></div>
+          {checking?"분석 확인 중…":awaiting?"최신 시세 확인 중…":zone==="DATA"?"데이터 준비 후 분석":closed?"판단 다시 하기":"현재가 판단"}</button></div>
       <span>{reason}</span>
-      {zone==="INSIDE"&&valid?.received&&<small>{quoteReceivedTime(valid.received)} · {won(String(valid.price))} 기준{exact?"":" · 이전 판단"}</small>}
+      {closed&&<small>{daily?daily.date+" 종가 "+won(String(daily.price??""))+" · ":""}다음 거래 시간에 재평가</small>}
+      {!closed&&zone==="INSIDE"&&valid?.received&&<small>{quoteReceivedTime(valid.received)} · {won(String(valid.price))} 기준{exact?"":" · 이전 판단"}</small>}
     </div>
     {(plan?.low!=null&&plan.high!=null||plan?.trigger||plan?.stop||plan?.target)&&<div className="portfolio-tiles levels">
       {plan?.low!=null&&plan.high!=null?<div><small>전략 가격대</small><strong>{won(String(plan.low))+" ~ "+won(String(plan.high))}</strong></div>:
