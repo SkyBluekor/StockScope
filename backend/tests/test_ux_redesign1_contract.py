@@ -486,7 +486,12 @@ def test_ux_redesign1j2_preserves_ui_context_and_rejects_stale_async_results() -
         read_end = holdings_api.find("\n}\n", read_start) + 3
         read_block = holdings_api[read_start:read_end]
         assert "signal?: AbortSignal" in read_block
-        assert "signal: options.signal" in read_block
+        if read_fn == "getHoldingWorkspaceContext":
+            assert "return workspaceRead(" in read_block and ",options.signal)" in read_block
+            assert "const workspaceRead=shareRead(" in holdings_api
+            assert 'signal,cache:"no-store"' in holdings_api
+        else:
+            assert "signal: options.signal" in read_block
 
     # Tracking returns to the user's last sub-view but never starts validation automatically.
     assert "useState(performanceView)" in app

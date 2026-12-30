@@ -1,3 +1,4 @@
+import { TradeBook } from "./TradeBook";
 import { sample, type Sample } from "./targetFlow";
 import { useTargetFlow, TargetDetail, TargetJournal, AddScenario } from "./TargetReview";
 import { holdingPlanAction } from "./holdingPlanAction";
@@ -2422,6 +2423,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
       <section className="holdings-page-head">
         <div className="reading-title"><h1>내 종목 관리</h1><ReadingSwitch/></div>
         <div className="portfolio-add">
+          <TradeBook/>
           <ExitReviews/>
           <button className="holdings-secondary" onClick={()=>beginAdd("watch")}><TabIcon name="watch"/> 관심 추가</button>
           <button className="holdings-primary" onClick={()=>beginAdd("held")}><TabIcon name="holdings"/> 보유 추가</button>

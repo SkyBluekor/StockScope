@@ -3585,3 +3585,43 @@ test("Closed quote cache and explicit daily mode survive leaving and returning t
   await expect(live).toHaveCount(0);
   expect(quotes).toBe(3);
 });
+
+test("Actual trade history separates account totals, manual imports and incomplete days",async({page})=>{
+  await setup(page,{seed:true});
+  let reads=0,syncs=0;
+  const accounts=[{id:"a",name:"기록 계좌",kind:"MANUAL"},{id:"b",name:"연동 계좌",kind:"BROKER"}];
+  await page.route("**/api/holdings/trade-book?*",route=>{
+    reads++;
+    const q=new URL(route.request().url()).searchParams;
+    const account=q.get("account")||"a",broker=account==="b",second=q.get("offset")==="20";
+    return fulfill(route,{account,accounts,broker,linked:broker,today:"2026-12-30",more:!broker&&!second,count:broker?0:21,
+      realized:broker?null:"-31",holding:"0",total:broker?null:"-31",partial:broker,differences:[],gaps:0,
+      results:2,wins:1,losses:1,items:broker?[]:Array.from({length:second?1:20},(_,i)=>({
+        name:"가상"+(second?21:i+1),ticker:"000001",day:"2026-12-22",side:"BUY",price:"90",quantity:"1"
+      }))});
+  });
+  await page.route("**/api/holdings/trade-book/kis",r=>{
+    syncs++;expect(r.request().method()).toBe("POST");
+    expect(r.request().postDataJSON()).toEqual({account:"b",start:"2026-12-01",end:"2026-12-30"});
+    return fulfill(r,{detail:"정산 후 다시 확인하세요."},409);
+  });
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
+  expect(reads).toBe(0);
+  await page.getByRole("button",{name:"내 실제 손익",exact:true}).click();
+  const d=page.getByRole("dialog",{name:"내 실제 손익"});
+  await expect(d).toContainText("-31원");
+  await d.getByRole("button",{name:"다음",exact:true}).click();
+  await expect(d).toContainText("가상21");
+  await expect(d).toContainText("-31원");
+  await d.getByLabel("거래 계좌").selectOption("b");
+  await expect(d).toContainText("아직 가져온 체결");
+  await expect(d).not.toContainText("-31원");
+  expect(syncs).toBe(0);
+  await page.setViewportSize({width:390,height:844});
+  await expect.poll(()=>d.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(2);
+  await d.getByRole("button",{name:"KIS 체결 가져오기"}).click();
+  await expect(d).toContainText("정산 후 다시 확인");
+  expect(syncs).toBe(1);
+  await d.getByRole("button",{name:"닫기"}).click();
+  await expect(d).toHaveCount(0);
+});

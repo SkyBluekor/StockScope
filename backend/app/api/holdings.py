@@ -4,7 +4,7 @@ import asyncio
 import json
 import os
 import sqlite3
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
@@ -68,6 +68,8 @@ from app.holdings.performance import HoldingsPerformanceError, HoldingPerformanc
 from app.holdings.management import HoldingsManagementError, HoldingManagementService
 from app.holdings.recovery import HoldingRecoveryService, HoldingsRecoveryError
 from app.holdings.exit_review import exit_reviews
+from app.holdings.trade_book import sync_trades, trade_book
+from app.integrations.kis.trades import TradeReadError
 from app.holdings.read_only_catalog import ReadOnlyHoldingsCatalog
 from app.holdings.workspace_query import (
     HoldingsWorkspaceQueryError,
@@ -668,6 +670,41 @@ def list_stocks(saved_only: bool = False) -> list[dict[str, Any]]:
         return [_stock_payload(catalog, stock) for stock in targets]
     except (HoldingsCatalogError, HoldingsAnalysisHistoryError) as error:
         _raise_holdings_error(error)
+
+
+class TradeSyncRequest(BaseModel):
+    account: str = Field(min_length=1, max_length=100)
+    start: date
+    end: date
+
+
+def _trade_catalog():
+    raw = os.getenv("STOCKSCOPE_HOLDINGS_DB")
+    return ReadOnlyHoldingsCatalog(Path(raw) if raw else DEFAULT_HOLDINGS_DB)
+
+
+@router.get("/trade-book")
+def actual_history(account: str | None = None, start: date | None = None, end: date | None = None,
+                   offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
+    catalog = _trade_catalog()
+    try:
+        return trade_book(catalog, _performance_service(catalog), account, start, end,
+                          offset, limit, get_settings())
+    except TradeReadError as exc:
+        raise HTTPException(422, detail=str(exc)) from None
+    except (HoldingsCatalogError, sqlite3.Error, ValueError, ArithmeticError, KeyError):
+        raise HTTPException(409, detail="거래 이력과 평가 자료를 확인하세요.") from None
+
+
+@router.post("/trade-book/kis")
+def refresh_actual_history(request: TradeSyncRequest):
+    try:
+        return sync_trades(_trade_catalog(), get_settings(), request.account, request.start, request.end)
+    except TradeReadError as exc:
+        raise HTTPException(409, detail=str(exc)) from None
+    except Exception:
+        # Never return broker exceptions or requests containing account parameters.
+        raise HTTPException(503, detail="KIS 체결 조회 실패 · 연결과 저장 공간을 확인하세요.") from None
 
 
 @router.get("/exit-reviews")

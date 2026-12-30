@@ -1,0 +1,20 @@
+.trade-book {width:min(720px,94vw);font-variant-numeric:tabular-nums}
+.trade-book h2,.trade-book h3 {margin:8px 0}
+.trade-book fieldset {border:0;padding:0;min-inline-size:0;margin:0}
+.trade-book small {display:block;color:var(--text-secondary);line-height:1.55}
+.trade-book :is(select,input) {background:var(--bg-surface);color:var(--text-primary);padding:7px;border:1px solid var(--border-subtle);border-radius:8px;max-width:100%}
+.trade-book .book-line {display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:12px 0}
+.trade-book .book-line button[aria-pressed=true] {background:var(--accent-primary-soft);color:var(--accent-primary)}
+.trade-book .book-totals {display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));background:var(--accent-primary-soft);border-radius:12px;gap:14px;padding:15px;margin:10px 0}
+.trade-book .book-totals strong {display:block;font-size:1.22rem;margin-top:5px;overflow-wrap:anywhere}
+.trade-book .book-entry {display:grid;grid-template-columns:1.15fr 1fr auto;gap:8px;border-bottom:1px solid var(--border-subtle);padding:13px 0;align-items:center;overflow-wrap:anywhere}
+.trade-book .book-entry>div:last-child {text-align:right}
+.trade-book p,.trade-book summary {font-size:.9rem;margin:10px 0;overflow-wrap:anywhere}
+.trade-book summary {cursor:pointer;color:var(--accent-primary)}
+.trade-book h3 {margin-top:20px}
+@media(max-width:520px) {
+ .trade-book {padding:13px}
+ .trade-book .book-entry {grid-template-columns:1fr 1fr;font-size:.88rem}
+ .trade-book .book-entry>div:last-child:not(:empty) {grid-column:1/-1}
+ .trade-book .book-entry>div:last-child:empty {display:none}
+}
