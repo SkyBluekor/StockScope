@@ -779,12 +779,24 @@ export function getHoldingStock(
   );
 }
 
-export function addWatchStock(input: {
+type WatchRegistration = { stock:HoldingStock; watch_analysis?:{status:string} };
+async function recoverWatch<T extends WatchRegistration>(result:T):Promise<T>{
+  if(result.watch_analysis?.status!=="DATA_REQUIRED")return result;
+  // Only explicit registration may prepare missing data, once. No automatic
+  // network retries when switching tabs or failed acquisition.
+  try{
+    await refreshHoldingAnalysis(result.stock.stock_id,{prepareHistory:true});
+    return {...result,stock:await getHoldingStock(result.stock.stock_id),watch_analysis:{status:"READY"}};
+  }catch{
+    return result;
+  }
+}
+export async function addWatchStock(input: {
   market: "KOSPI" | "KOSDAQ";
   ticker: string;
   name: string;
 }): Promise<{ created: boolean; stock: HoldingStock; watch_analysis?: {status:string} }> {
-  return requestJson<{ created: boolean; stock: HoldingStock; watch_analysis?: {status:string} }>("/api/holdings/watch", jsonInit("POST", input));
+  return recoverWatch(await requestJson<{ created: boolean; stock: HoldingStock; watch_analysis?: {status:string} }>("/api/holdings/watch", jsonInit("POST", input)));
 }
 
 
@@ -792,7 +804,7 @@ export function refreshWatchStocks(stockIds:string[]) {
   return requestJson<{rows:{stock_id:string;status:string}[]}>("/api/holdings/watch/refresh",jsonInit("POST",{stock_ids:stockIds}));
 }
 export type WatchObservation={status:string;action?:"WAIT"|"EXCLUDE"|"WATCH";reason:string;price?:number;received?:string;revision?:string;phase?:string;conditions_met?:boolean};
-export type WatchSuggestion={status:string;low?:number;high?:number;stop?:number;target?:number;date?:string;trigger?:number;reference_only?:boolean;revision?:string;observation?:WatchObservation};
+export type WatchSuggestion={status:string;low?:number;high?:number;stop?:number;target?:number;date?:string;trigger?:number;kind?:string;eligible?:boolean;saved_action?:string;reason?:string;alert_low?:number;alert_high?:number;reference_only?:boolean;revision?:string;observation?:WatchObservation};
 export function watchSuggestion(stockId:string,signal?:AbortSignal,receipt?:{received:string;revision:string}){
   const query=receipt?"?"+new URLSearchParams(receipt):"";
   return requestJson<WatchSuggestion>("/api/holdings/stocks/"+encodeURIComponent(stockId)+"/watch-suggestion"+query,{signal,cache:"no-store"});
@@ -813,14 +825,9 @@ export function registerHeldStock(input: {
   );
 }
 
-export function setWatchEnabled(
-  stockId: string,
-  enabled: boolean,
-): Promise<{ stock: HoldingStock }> {
-  return requestJson<{ stock: HoldingStock }>(
-    `/api/holdings/stocks/${encodeURIComponent(stockId)}/watch`,
-    jsonInit("PATCH", { enabled }),
-  );
+export async function setWatchEnabled(stockId:string,enabled:boolean):Promise<WatchRegistration> {
+  const result=await requestJson<WatchRegistration>(`/api/holdings/stocks/${encodeURIComponent(stockId)}/watch`,jsonInit("PATCH",{enabled}));
+  return enabled?recoverWatch(result):result;
 }
 
 export function listHoldingAccounts(): Promise<HoldingAccount[]> {

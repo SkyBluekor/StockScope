@@ -1539,7 +1539,7 @@ export default function ScannerPanel({
       upsertManagedStock(response.stock);
       setHoldingNotice({
         message: response.created
-          ? `${candidate.name}을(를) 관심 종목에 추가했습니다.`
+          ? `${candidate.name} 관심 등록 · ${response.watch_analysis?.status==="DATA_REQUIRED"||response.watch_analysis?.status==="FAILED"?"분석 자료 확인 필요":"등록 완료"}`
           : `${candidate.name}을(를) 관심 상태로 변경했습니다.`,
         candidate,
       });

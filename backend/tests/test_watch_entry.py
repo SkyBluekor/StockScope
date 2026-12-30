@@ -67,3 +67,32 @@ def test_background_matches_foreground_target_vectors():
                       daily=dict(ma20=20500,ma20_slope_pct=.5))
         decision=assessment(rule,tick,"REGULAR",evidence,("TARGET"+str(c["level"]),STAMP-timedelta(seconds=35)))
         assert decision["kind"]==c["kind"],c["name"]
+
+
+def test_saved_threshold_and_overlapping_band_keep_reference_prices():
+    from types import SimpleNamespace
+    from app.holdings.watch_entry import describe, assess_range
+    risk=dict(available=True,status="READY",reference_only=False,entry_reference_price=105,
+              invalidation_price=95,target1_price=120)
+    current=dict(market_date="2026-12-29",revision_id="r1",strategy_key="breakout")
+    def plan(rule,action="READY",r=risk):
+        return describe(SimpleNamespace(action_state=action,snapshot={"scanner_action":"ENTRY_CANDIDATE",
+            "entry_risk_guide":{"price_rule":rule,"risk":r}}),current)
+    above=plan(dict(kind="ABOVE",trigger_price=100))
+    assert above["status"]=="READY" and above["stop"]==95 and above["target"]==120
+    assert "alert_low" not in above and "low" not in above
+    assert assess_range(above,99)[0]=="WAIT" and assess_range(above,105)[0]=="CHECK"
+    assert assess_range(above,120)[0]=="EXCLUDE"
+    below=plan(dict(kind="AT_OR_BELOW",trigger_price=110))
+    assert assess_range(below,111)[0]=="WAIT" and assess_range(below,105)[0]=="CHECK"
+    overlap=plan(dict(kind="RANGE",range_low=90,range_high=110))
+    assert overlap["status"]=="READY" and overlap["low"]==90 and overlap["stop"]==95
+    assert "alert_low" not in overlap and assess_range(overlap,94)[0]=="EXCLUDE"
+    normal=plan(dict(kind="RANGE",range_low=100,range_high=110))
+    assert (normal["alert_low"],normal["alert_high"])==(100,110)
+    blocked=plan(dict(kind="ABOVE",trigger_price=100),"NO_TRADE")
+    assert not blocked["eligible"] and assess_range(blocked,105)[0]=="EXCLUDE"
+    reference=plan(dict(kind="ABOVE",trigger_price=100),r=dict(risk,reference_only=True))
+    assert not reference["eligible"] and reference["stop"]==95 and assess_range(reference,105)[0]=="WATCH"
+    empty=plan(dict(kind="UNAVAILABLE"))
+    assert empty["status"]=="NO_VALID_RANGE" and empty["target"]==120

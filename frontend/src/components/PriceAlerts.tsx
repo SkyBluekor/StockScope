@@ -196,8 +196,8 @@ function Setup({
     void watchSuggestion(target.stock_id,ctrl.signal).then(v=>{
       if(!ctrl.signal.aborted){
         setSuggestion(v);
-        if(v.status==="READY" && v.low && v.high && !edited.current && !low && !high){
-          setLow(String(v.low));setHigh(String(v.high));
+        if(v.status==="READY" && v.alert_low && v.alert_high && !edited.current && !low && !high){
+          setLow(String(v.alert_low));setHigh(String(v.alert_high));
         }
       }
     }).catch(()=>{if(!ctrl.signal.aborted)setSuggestion({status:"DATA_REQUIRED"});});
@@ -233,7 +233,7 @@ function Setup({
       </div>
       {mode === "watch" ? (
         <>
-          {suggestion?.status==="READY"?<small>자동 제안 · {suggestion.date} 전략 관찰 구간 (매수 확정 아님)</small>:
+          {suggestion?.alert_low&&suggestion?.alert_high?<small>자동 제안 · {suggestion.date} 전략 관찰 구간 (매수 확정 아님)</small>:
             <small>{suggestion?"유효한 관찰 구간 없음 · 직접 설정 가능":"관찰 구간 확인 중…"}</small>}
           <div className="pa-band">
             <label>

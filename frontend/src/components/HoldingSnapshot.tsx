@@ -18,14 +18,14 @@ export function editable(p:HoldingPosition) {
   return p.account_kind==="MANUAL" || p.account_kind==="VIRTUAL";
 }
 
-export function HoldingSnapshot({stock,position,managed,performance,liveTime,proximity,watchBand,price,onPlan,onBand,nextAction,watchQuote,onWatchRefresh}:{
+export function HoldingSnapshot({stock,position,managed,performance,liveTime,proximity,watchBand,price,onPlan,onBand,nextAction,watchQuote,onWatchRefresh,watchClosed,watchRefreshKey}:{
   nextAction: {priority:number;title:string;reason:string} | null;
   stock:HoldingStock; position?:HoldingPosition; managed?:Managed; performance:HoldingPerformanceResponse|null;
   liveTime?:string; proximity:LiveHoldingManagementProximityResponse|null;
-  watchBand?:WatchBand; price?:string; onPlan:()=>void; onBand?:()=>void; watchQuote?:StockQuoteResponse|null; onWatchRefresh?:()=>void;
+  watchBand?:WatchBand; price?:string; onPlan:()=>void; onBand?:()=>void; watchQuote?:StockQuoteResponse|null; onWatchRefresh?:()=>Promise<boolean>; watchClosed?:boolean; watchRefreshKey?:number;
 }) {
   if (!position) return <WatchSnapshot stock={stock} watchBand={watchBand} quote={watchQuote}
-    onBand={onBand} onRefresh={onWatchRefresh}/>;
+    onBand={onBand} onRefresh={onWatchRefresh} closed={watchClosed} refreshKey={watchRefreshKey}/>;
   const pnl=performance?.positions.find(item=>item.position_id===position.position_id);
   const plan=managed?.active_plan;
   const live=plan && proximity?.positions.find(item=>item.position_id===position.position_id &&
@@ -72,19 +72,26 @@ function remember<T>(map:Map<string,{at:number;value:T}>,key:string,value:T){
   while(map.size>32)map.delete(map.keys().next().value!);
 }
 function watchZone(plan:WatchSuggestion|undefined,price:number) {
-  if(plan?.status!=="READY"||!plan.low||!plan.high||!plan.stop||!plan.target)return "UNAVAILABLE";
+  if(!plan)return "LOADING";
+  if(plan.status==="DATA_REQUIRED")return "DATA";
+  if(plan.saved_action==="NO_TRADE")return "EXCLUDE";
+  if(plan.status!=="READY")return "UNAVAILABLE";
   if(!Number.isFinite(price)||price<=0)return "STALE";
-  if(price<=plan.stop||price>=plan.target)return "EXCLUDE";
-  return price<plan.low?"BELOW":price>plan.high?"ABOVE":"INSIDE";
+  if((plan.stop&&price<=plan.stop)||(plan.target&&price>=plan.target))return "EXCLUDE";
+  if(plan.kind==="ABOVE"&&plan.trigger)return price<plan.trigger?"BELOW":"INSIDE";
+  if(plan.kind==="AT_OR_BELOW"&&plan.trigger)return price>plan.trigger?"ABOVE":"INSIDE";
+  if(plan.low&&plan.high)return price<plan.low?"BELOW":price>plan.high?"ABOVE":"INSIDE";
+  return "UNAVAILABLE";
 }
-function WatchSnapshot({stock,watchBand,quote,onBand,onRefresh}:{stock:HoldingStock;watchBand?:WatchBand;
-  quote?:StockQuoteResponse|null;onBand?:()=>void;onRefresh?:()=>void}){
+function WatchSnapshot({stock,watchBand,quote,onBand,onRefresh,closed,refreshKey}:{stock:HoldingStock;watchBand?:WatchBand;
+  quote?:StockQuoteResponse|null;onBand?:()=>void;onRefresh?:()=>Promise<boolean>;closed?:boolean;refreshKey?:number}){
   const revision=stock.current_analysis?.revision_id;
   const key=stock.stock_id+":"+revision;
   const [suggested,setSuggested]=useState<{key:string;value:WatchSuggestion}>();
   const [observation,setObservation]=useState<{key:string;value:WatchObservation}>();
   const [refresh,force]=useState(0);
   const [busy,setBusy]=useState(false);
+  const [checking,setChecking]=useState(false);
   const [minute,setMinute]=useState(0);
   const [awaiting,setAwaiting]=useState<{stamp:string;at:number}>();
   useEffect(()=>{
@@ -103,20 +110,20 @@ function WatchSnapshot({stock,watchBand,quote,onBand,onRefresh}:{stock:HoldingSt
   const latest=useRef(quote);latest.current=quote;
   useEffect(()=>{
     const cached=suggestions.get(key);
-    if(cached&&Date.now()-cached.at<60000&&!refresh){setSuggested({key,value:cached.value});return;}
+    if(cached&&Date.now()-cached.at<60000&&!refresh&&!refreshKey){setSuggested({key,value:cached.value});return;}
     const ctrl=new AbortController();
     void watchSuggestion(stock.stock_id,ctrl.signal).then(value=>{
       if(!ctrl.signal.aborted){if(value.status==="READY")remember(suggestions,key,value);setSuggested({key,value});}
     }).catch(()=>{if(!ctrl.signal.aborted)setSuggested({key,value:{status:"DATA_REQUIRED"}});});
     return ()=>ctrl.abort();
-  },[key,refresh,stock.stock_id]);
+  },[key,refresh,refreshKey,stock.stock_id]);
   useEffect(()=>{
     if(zone!=="INSIDE")return;
     const timer=setInterval(()=>{if(!document.hidden)setMinute(x=>x+1);},60000);
     return ()=>clearInterval(timer);
   },[zone,key]);
   useEffect(()=>{
-    if(zone!=="INSIDE"||!revision||plan?.revision!==revision){setBusy(false);return;}
+    if(zone!=="INSIDE"||!revision||closed||plan?.eligible===false||plan?.revision!==revision){setBusy(false);return;}
     const q=latest.current;
     const receipt=q?.received_at;
     if(!receipt)return;
@@ -133,33 +140,46 @@ function WatchSnapshot({stock,watchBand,quote,onBand,onRefresh}:{stock:HoldingSt
     }).catch(()=>{if(!ctrl.signal.aborted)setObservation({key,value:{status:"DATA_REQUIRED",reason:"현재 판단 조회 실패"}});})
       .finally(()=>{if(!ctrl.signal.aborted)setBusy(false);});
     return ()=>ctrl.abort();
-  },[zone,key,revision,plan?.revision,refresh,minute,stock.stock_id]);
+  },[zone,key,revision,plan?.revision,plan?.eligible,closed,refresh,refreshKey,minute,stock.stock_id]);
   const valid=observation?.key===key?observation.value:undefined;
   const exact=valid?.status==="READY"&&valid.revision===revision&&valid.price===current&&Date.parse(valid.received??"")===Date.parse(quote?.received_at??"");
-  const reason=zone==="EXCLUDE"?(current<=Number(plan?.stop)?"손절 기준 이하":"목표가 이상 · 추격 금지"):
-    zone==="BELOW"?"진입 하한가 도달 대기":zone==="ABOVE"?"진입 상한가 초과 · 추격 금지":
-    zone==="STALE"?"최신 시세 확인 후 판단":zone==="UNAVAILABLE"?"유효한 전략 가격대 없음":
-    exact?valid?.reason:busy?"현재 전략 확인 중":valid?.reason?"최근 판단 · "+valid.reason:"가격 조건 충족 · 전략 재확인 필요";
-  const title=zone==="EXCLUDE"?"매수 제외":zone==="BELOW"||zone==="ABOVE"?"매수 대기":
-    zone==="STALE"?"현재가 확인 필요":zone==="UNAVAILABLE"?"관망":exact&&valid?.action==="EXCLUDE"?"매수 제외":"관망";
+  const reason=checking?"최신 분석 확인 중":zone==="LOADING"?"저장 분석 확인 중":
+    zone==="DATA"?"일봉 자료 또는 저장 분석 확인 필요":zone==="EXCLUDE"?(plan?.saved_action==="NO_TRADE"?"저장 전략은 매수 제외":current<=Number(plan?.stop)?"손절 기준 이하":"목표가 이상 · 추격 금지"):
+    zone==="BELOW"?(plan?.kind==="ABOVE"?"기준가 돌파 대기":"전략 하한가 도달 대기"):
+    zone==="ABOVE"?(plan?.kind==="AT_OR_BELOW"?"기준가 이하 대기":"전략 상한가 초과 · 추격 금지"):
+    zone==="UNAVAILABLE"?plan?.reason??"저장 전략 가격 조건 없음":
+    zone==="STALE"?(closed?"장 마감 · 다음 거래 시간에 재평가":valid?.status==="STALE"?valid.reason:"최신 시세 확인 후 판단"):
+    plan?.eligible===false?plan.reason:exact?valid?.reason:busy?"현재 전략 확인 중":valid?.reason?"최근 판단 · "+valid.reason:"가격 조건 충족 · 전략 재확인 필요";
+  const title=zone==="LOADING"?"분석 확인 중":zone==="DATA"?"분석 자료 필요":zone==="EXCLUDE"?"매수 제외":
+    zone==="BELOW"||zone==="ABOVE"?"매수 대기":zone==="STALE"?(closed?"장중 재평가":"현재가 확인 필요"):"관망";
+  async function check(){
+    if(checking)return;
+    const stamp=latest.current?.received_at??"";
+    setChecking(true);
+    observations.delete(key+":INSIDE");suggestions.delete(key);
+    try{
+      const ok=onRefresh?await onRefresh():true;
+      if(ok && !closed && latest.current?.received_at===stamp)setAwaiting({stamp,at:Date.now()});
+      if(!ok)setObservation({key,value:{status:"DATA_REQUIRED",reason:"분석 자료 확인 필요"}});
+      // A successful analysis may reuse the same revision. Force a new GET anyway.
+      force(x=>x+1);
+    }finally{setChecking(false);}
+  }
   return <section className="portfolio-snapshot" aria-label="관심 가격 비교">
     <div className="holding-next" role="status">
       <div className="portfolio-line"><strong>{title}</strong>
-        <button className="holdings-secondary" disabled={busy||!!awaiting} onClick={()=>{
-          observations.delete(key+":INSIDE");suggestions.delete(key);
-          if(onRefresh){setAwaiting({stamp:quote?.received_at??"",at:Date.now()});onRefresh();}
-          else force(x=>x+1);
-        }}>{awaiting?"최신 시세 확인 중…":"현재가 판단"}</button></div>
+        <button className="holdings-secondary" disabled={checking||busy||!!awaiting} onClick={()=>void check()}>
+          {checking?"분석 확인 중…":awaiting?"최신 시세 확인 중…":zone==="DATA"?"데이터 준비 후 분석":"현재가 판단"}</button></div>
       <span>{reason}</span>
       {zone==="INSIDE"&&valid?.received&&<small>{quoteReceivedTime(valid.received)} · {won(String(valid.price))} 기준{exact?"":" · 이전 판단"}</small>}
-      {zone==="INSIDE"&&!exact&&!busy&&<small>현재 가격대 충족은 매수 확정이 아니에요.</small>}
     </div>
-    <div className="portfolio-tiles levels">
-      <div><small>전략 가격대</small><strong>{plan?.low&&plan.high?won(String(plan.low))+" ~ "+won(String(plan.high)):"—"}</strong></div>
-      <div><small>손절 참고</small><strong>{plan?.stop?won(String(plan.stop)):"—"}</strong></div>
-      <div><small>1차 목표</small><strong>{plan?.target?won(String(plan.target)):"—"}</strong></div>
-    </div>
-    <div className="portfolio-line"><small>{plan?.date??"일봉 분석 필요"} · {watchBand?"알림 "+won(String(watchBand.low))+" ~ "+won(String(watchBand.high)):"알림 미설정"}</small>
+    {(plan?.low!=null&&plan.high!=null||plan?.trigger||plan?.stop||plan?.target)&&<div className="portfolio-tiles levels">
+      {plan?.low!=null&&plan.high!=null?<div><small>전략 가격대</small><strong>{won(String(plan.low))+" ~ "+won(String(plan.high))}</strong></div>:
+        plan?.trigger?<div><small>전략 기준가</small><strong>{won(String(plan.trigger))}{plan.kind==="ABOVE"?" 이상":" 이하"}</strong></div>:null}
+      {plan?.stop&&<div><small>손절 참고</small><strong>{won(String(plan.stop))}</strong></div>}
+      {plan?.target&&<div><small>1차 목표 참고</small><strong>{won(String(plan.target))}</strong></div>}
+    </div>}
+    <div className="portfolio-line"><small>{plan?.date??stock.current_analysis?.market_date??"일봉 분석 필요"} · {watchBand?"알림 "+won(String(watchBand.low))+" ~ "+won(String(watchBand.high)):"알림 미설정"}</small>
       {onBand&&<button onClick={onBand}>{watchBand?"관심가 수정":"알림 설정"}</button>}</div>
   </section>;
 }

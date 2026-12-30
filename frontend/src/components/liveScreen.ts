@@ -169,7 +169,7 @@ export function liveAction(check:Check,hold:string,closed:boolean) {
   if (hold==="새 전략 관찰 · 검증 전") return "관망";
   if (check.group===3) return "매수 대기";
   if (check.group===2 || /미확인|근거 부족|재계산|재검증 중|확인 필요|조회 실패|일봉 부족/.test(hold)) return "분석 미완료";
-  if (closed && check.group<=1) return "관심";
+  if (closed && check.group<=1) return "장중 재평가";
   return "관망";
 }
 

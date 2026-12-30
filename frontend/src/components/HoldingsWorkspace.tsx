@@ -879,6 +879,7 @@ function performanceStatusText(status: string) {
 
 function stockDecisionText(stock: HoldingStock) {
   if (!stock.current_analysis) return "분석 필요";
+  if (!stock.is_held && stock.watch_enabled) return stock.current_analysis.action_state==="NO_TRADE"?"매수 제외":"전략 확인";
   return stock.decision_context?.entry.label
     ?? actionLabel[stock.current_analysis.action_state]
     ?? stock.current_analysis.action_state;
@@ -1604,6 +1605,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
         )
       : null;
 
+  const [watchRefreshKey,setWatchRefreshKey]=useState(0);
   async function refreshSelected() {
     const targetStockId = selectedStockIdRef.current;
     if (!targetStockId) return;
@@ -1614,7 +1616,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
     try {
       const result = await refreshHoldingAnalysis(targetStockId).catch(refreshError=>{
         if (refreshError instanceof HoldingsApiError && refreshError.code==="HOLD_ANALYSIS_HISTORY_INSUFFICIENT"
-            && selectedStockIdRef.current===targetStockId && detail?.is_held && detailPerspective==="held")
+            && selectedStockIdRef.current===targetStockId && detail?.stock_id===targetStockId)
           return refreshHoldingAnalysis(targetStockId,{prepareHistory:true});
         throw refreshError;
       });
@@ -1622,6 +1624,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
       if (selectedStockIdRef.current === targetStockId) {
         const updated = await loadSelected(targetStockId);
         setChartRefreshKey((value) => value + 1);
+        setWatchRefreshKey(k=>k+1);
         const dateLabel = compactDate(result.market_date);
         if (detailPerspective!=="held") setMessage(
           result.data_freshness.status === "UPDATED"
@@ -1873,7 +1876,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
     if (watchBusy) return;
     setWatchBusy(true);
     try {
-      await setWatchEnabled(stock.stock_id, enabled);
+      const watchResult=await setWatchEnabled(stock.stock_id, enabled);
       setRemoveTarget(null);
       const preferred = enabled || stock.is_held ? stock.stock_id : null;
       await reloadStocks(preferred);
@@ -1882,7 +1885,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
       }
       setMessage(
         enabled
-          ? `${stock.name}을(를) 관심 종목으로 등록했습니다.`
+          ? `${stock.name} 관심 등록 · ${watchResult.watch_analysis?.status==="DATA_REQUIRED"||watchResult.watch_analysis?.status==="FAILED"?"분석 자료 확인 필요":"등록 완료"}`
           : removedFromList
             ? `${stock.name}을(를) 내 종목 목록에서 제거했습니다. 저장된 분석 기록은 유지됩니다.`
             : `${stock.name}의 관심 등록을 해제했습니다. 보유 기록은 그대로 유지됩니다.`,
@@ -2766,6 +2769,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                 marketSession={selectedMarketSession}
                 marketSessionLoading={selectedMarketSessionLoading}
                 refreshLabel="시세 재평가"
+                savedClose={!heldView && selectedMarketPaused && !selectedQuote && detail.current_analysis?.reference_price && detail.current_analysis?.market_date ? {price:detail.current_analysis.reference_price,date:detail.current_analysis.market_date}:undefined}
                 receipt={receipt?.received && receipt.price && (!freshQuote || Date.parse(receipt.received)>Date.parse(freshQuote.received_at))
                   ? {price:receipt.price,received:receipt.received,closed:receipt.closed}:undefined}
                 onRefresh={reprice}
@@ -2829,7 +2833,8 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                 liveTime={receipt?.received ?? (usingLivePerformance?livePerformance?.quote?.received_at:undefined)}
                 proximity={receipt && receipt.received!==freshQuote?.received_at ? null : currentProximity}
                 watchBand={watchBands?.find(r=>r.stock_id===detail.stock_id)} price={currentPrice}
-                watchQuote={!heldView?freshQuote:null} onWatchRefresh={reprice}
+                watchQuote={!heldView?freshQuote:null} watchClosed={selectedMarketPaused} watchRefreshKey={watchRefreshKey}
+                onWatchRefresh={async()=>{const updated=await refreshSelected();if(updated&&selectedStockIdRef.current===detail.stock_id){reprice();return true;}return false;}}
                 onPlan={()=>switchView("plan")} onBand={onAlerts?()=>onAlerts({stock_id:detail.stock_id,name:detail.name,
                   is_held:detail.is_held,watch_enabled:detail.watch_enabled,mode:detailPerspective,reference:selectedAnalysis?.reference_price}):undefined}/>}
 

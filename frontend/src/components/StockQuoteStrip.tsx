@@ -21,6 +21,7 @@ type Props = {
   marketSessionLoading: boolean;
   onRefresh: () => void;
   refreshLabel?: string;
+  savedClose?: {price:string;date:string};
   receipt?: {price:string;received:string;closed?:boolean};
 };
 
@@ -32,7 +33,7 @@ export default function StockQuoteStrip({
   error,
   marketSession,
   marketSessionLoading,
-  onRefresh, receipt, refreshLabel="새로고침",
+  onRefresh, receipt, savedClose, refreshLabel="새로고침",
 }: Props) {
   const useReceipt=receipt && (receipt.received!==quote?.received_at || Number(receipt.price)!==Number(quote?.current_price));
   const hasQuote = quote !== null;
@@ -47,13 +48,14 @@ export default function StockQuoteStrip({
           ? quoteSessionMessage(marketSession, quote)
           : quoteStatusMessage(state, quote));
   const changeTone = quoteChangeTone(quote?.change_rate);
-  const priceLabel = pausedByMarket || receipt?.closed ? "마지막 시세" : "현재가";
+  const useClose=!useReceipt&&!hasQuote&&!!savedClose;
+  const priceLabel = useClose?"저장 종가":pausedByMarket || receipt?.closed ? "마지막 시세" : "현재가";
 
   return (
     <section className={`quote-strip state-${state.toLowerCase()}`} aria-label="KIS 현재가">
       <div className="quote-strip-main">
         <span>{priceLabel}</span>
-        <strong>{useReceipt ? quotePriceText(receipt.price) : hasQuote ? quotePriceText(quote.current_price) : state === "NOT_CONFIGURED" ? "시세 미설정" : "-"}</strong>
+        <strong>{useReceipt ? quotePriceText(receipt.price) : hasQuote ? quotePriceText(quote.current_price) : useClose?quotePriceText(savedClose!.price):state === "NOT_CONFIGURED" ? "시세 미설정" : "-"}</strong>
         {!useReceipt && hasQuote && (
           <b className={`quote-strip-change ${changeTone}`}>
             {quoteChangeRateText(quote.change_rate)}
@@ -62,7 +64,7 @@ export default function StockQuoteStrip({
       </div>
       <div className="quote-strip-meta">
         <span role="status" aria-live="polite">
-          {useReceipt ? "KIS · "+new Date(receipt.received).toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul",hourCycle:"h23"})+" 수신" : refreshing && hasQuote
+          {useClose ? savedClose!.date+" 확정 일봉 · "+statusMessage : useReceipt ? "KIS · "+new Date(receipt.received).toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul",hourCycle:"h23"})+" 수신" : refreshing && hasQuote
             ? `현재가 갱신 중 · ${statusMessage}`
             : statusMessage}
         </span>

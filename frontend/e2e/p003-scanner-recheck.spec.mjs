@@ -3779,3 +3779,42 @@ test("Whole page remains unpublished while a later review batch is pending",asyn
     await expect(live.locator(".live-open").filter({hasText:"분석 미완료"})).toHaveCount(0);
   }finally{release();}
 });
+
+test("Watch threshold stays visible after same revision refresh and closed quote uses saved close",async({page})=>{
+  await setup(page);
+  const {stock}=await mockHoldingDetail(page,()=>"complete");
+  const watched={...stock,positions:[],is_held:false,name:"가상 돌파 관심 종목"};
+  let prepared=0, suggestions=0, quotes=0;
+  await page.route("**/api/holdings/stocks",r=>fulfill(r,[watched]));
+  await page.route("**/api/holdings/stocks/*/workspace-context",r=>fulfill(r,{
+    stock:watched,context_identity:{stock_id:stock.stock_id,market:stock.market,ticker:stock.ticker},
+    source_status:{ledger:{status:"VALID"},analysis:{status:"AVAILABLE"},decision:{status:"AVAILABLE"},watch:{status:"UNAVAILABLE"}},
+    current_state:{held:false,analysis_current_use_allowed:true,review_conditions:[]},
+    data_contract:{resources:{analysis_result:{status:"VALID"},ledger:{status:"VALID"}},actions:[]},
+    performance:null,management:null,positions:[]}));
+  await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"CLOSED",market_active:false,quote_polling_allowed:false}));
+  await page.route("**/api/quotes/stocks/*?*",r=>{quotes++;return fulfill(r,{detail:"장 마감"},503);});
+  await page.route("**/api/holdings/stocks/*/watch-suggestion*",r=>{
+    suggestions++;
+    return fulfill(r,prepared?{status:"READY",kind:"ABOVE",trigger:12700,stop:11800,target:14500,
+      date:stock.current_analysis.market_date,revision:stock.current_analysis.revision_id,eligible:true}:{
+      status:"DATA_REQUIRED"});
+  });
+  await page.route("**/api/holdings/stocks/*/analysis/refresh?*",r=>{
+    prepared++;
+    return fulfill(r,{...stock.current_analysis,data_freshness:{status:"CURRENT"}});
+  });
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
+  const card=page.getByRole("region",{name:"관심 가격 비교"});
+  await expect(card).toContainText("분석 자료 필요");
+  await expect(card.locator(".portfolio-tiles")).toHaveCount(0);
+  await expect(page.locator(".quote-strip")).toContainText("저장 종가");
+  await expect(page.locator(".quote-strip")).toContainText("13,000원");
+  await card.getByRole("button",{name:"데이터 준비 후 분석"}).click();
+  await expect(card).toContainText("12,700원 이상");
+  await expect(card).toContainText("11,800원");
+  await expect(card).toContainText("14,500원");
+  await expect(card).toContainText("장중 재평가");
+  expect(prepared).toBe(1);
+  expect(suggestions).toBeGreaterThan(1);
+});

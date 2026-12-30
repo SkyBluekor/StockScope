@@ -5,7 +5,6 @@ import json
 import os
 import sqlite3
 from threading import Lock
-from math import isfinite
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
@@ -1117,26 +1116,8 @@ def watch_suggestion(stock_id: str, received: datetime | None = None, revision: 
         current = _current_analysis_payload(catalog, stock_id)
         if not rev or not current or rev.id != current["revision_id"] or str(history.latest_confirmed_market_date(stock_id)) != current["market_date"]:
             return {"status": "DATA_REQUIRED"}
-        guide = rev.snapshot.get("entry_risk_guide", {})
-        risk, rule = guide.get("risk") or {}, guide.get("price_rule") or {}
-        if rev.action_state == "NO_TRADE" or not risk.get("available") or risk.get("reference_only") is not False or risk.get("status") != "READY":
-            return {"status": "NO_VALID_RANGE"}
-        if rule.get("kind") != "RANGE":
-            return {"status": "NO_VALID_RANGE", "trigger": rule.get("trigger_price")}
-        lo, hi = float(rule["range_low"]), float(rule["range_high"])
-        stop, target = float(risk["invalidation_price"]), float(risk["target1_price"])
-        if not all(isfinite(x) and x > 0 for x in (lo, hi, stop, target)) or not stop < lo < hi < target:
-            return {"status": "NO_VALID_RANGE"}
-        from app.backtest.entry_risk_guide import _krx_tick_size
-        from math import ceil, floor
-        # Round inward only; don't invent a wider entry range for alert inputs.
-        lo, hi = int(ceil(lo/_krx_tick_size(lo))*_krx_tick_size(lo)), int(floor(hi/_krx_tick_size(hi))*_krx_tick_size(hi))
-        if not stop < lo < hi < target:
-            return {"status":"NO_VALID_RANGE"}
-        result = {"status": "READY", "low": lo, "high": hi, "stop": stop, "target": target,
-                  "date": current["market_date"], "reference_only": True,
-                  "revision": current["revision_id"], "strategy": current["strategy_key"].lower(),
-                  "entry": rev.snapshot.get("scanner_action")}
+        from app.holdings.watch_entry import describe
+        result = describe(rev, current)
         if received is not None:
             from app.holdings.watch_entry import observe
             from app.holdings.target_flow import store_path

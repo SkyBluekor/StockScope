@@ -7,16 +7,74 @@ from app.market_session.service import market_session_service
 from app.quotes import quote_service
 
 
+def describe(rev, current):
+    """Expose the saved qualification rule separately from risk reference prices.
+    No new price, trade plan or buy approval is calculated here.
+    """
+    from math import ceil, floor
+    from app.backtest.entry_risk_guide import _krx_tick_size
+
+    def positive(value):
+        try:
+            value = float(value)
+            return value if isfinite(value) and value > 0 else None
+        except (ValueError, TypeError):
+            return None
+
+    guide = rev.snapshot.get("entry_risk_guide") or {}
+    rule, risk = guide.get("price_rule") or {}, guide.get("risk") or {}
+    kind = rule.get("kind")
+    lo, hi, trigger = map(positive, (rule.get("range_low"), rule.get("range_high"), rule.get("trigger_price")))
+    stop, target, ref = map(positive, (risk.get("invalidation_price"), risk.get("target1_price"), risk.get("entry_reference_price")))
+    rule_valid = (kind == "RANGE" and lo is not None and hi is not None and lo <= hi) or (
+        kind in {"ABOVE","AT_OR_BELOW"} and trigger is not None)
+    risk_valid = bool(stop and target and ref and stop < ref < target and risk.get("available"))
+    eligible = bool(rule_valid and risk_valid and rev.action_state != "NO_TRADE"
+                    and risk.get("reference_only") is False and risk.get("status") == "READY")
+    result = dict(status="READY" if rule_valid else "NO_VALID_RANGE",
+                  kind=kind, date=current["market_date"], revision=current["revision_id"],
+                  strategy=(current.get("strategy_key") or "").lower(), entry=rev.snapshot.get("scanner_action"),
+                  saved_action=rev.action_state, reference_only=True, eligible=eligible,
+                  reason=("저장 전략은 매수 제외" if rev.action_state == "NO_TRADE" else
+                          "저장 전략 가격 조건 없음" if not rule_valid else
+                          "손절·목표 기준 미확인" if not risk_valid else
+                          "참고 전략 · 진입 적격 근거 미충족" if not eligible else "장중 재평가 필요"))
+    if rule_valid:
+        if kind == "RANGE":
+            result.update(low=lo,high=hi)
+        else:
+            result["trigger"]=trigger
+    if risk_valid:
+        result.update(stop=stop,target=target,risk_reference=ref)
+    # Alert inputs require an actual two-sided band. Never derive one from a threshold.
+    if eligible and kind=="RANGE":
+        l=int(ceil(lo/_krx_tick_size(lo))*_krx_tick_size(lo))
+        h=int(floor(hi/_krx_tick_size(hi))*_krx_tick_size(hi))
+        if stop < l < h < target:
+            result.update(alert_low=l,alert_high=h)
+    return result
+
+
 def assess_range(plan, price):
-    if price <= plan["stop"]:
+    if plan.get("saved_action") == "NO_TRADE":
+        return "EXCLUDE", "저장 전략은 매수 제외"
+    if plan.get("stop") and price <= plan["stop"]:
         return "EXCLUDE", "저장 손절 기준 이하"
-    if price >= plan["target"]:
+    if plan.get("target") and price >= plan["target"]:
         return "EXCLUDE", "저장 목표가 이상 · 추격 금지"
-    if price < plan["low"]:
-        return "WAIT", "진입 하한가 도달 대기"
-    if price > plan["high"]:
-        return "WAIT", "진입 상한가 초과 · 추격 금지"
-    return "CHECK", "진입 가격대 충족"
+    kind=plan.get("kind","RANGE")
+    if kind == "RANGE":
+        if price < plan["low"]:
+            return "WAIT", "진입 하한가 도달 대기"
+        if price > plan["high"]:
+            return "WAIT", "진입 상한가 초과 · 추격 금지"
+    elif kind == "ABOVE" and price < plan["trigger"]:
+        return "WAIT", "기준가 돌파 대기"
+    elif kind == "AT_OR_BELOW" and price > plan["trigger"]:
+        return "WAIT", "기준가 이하 대기"
+    if not plan.get("eligible",True):
+        return "WATCH", plan.get("reason","진입 근거 부족")
+    return "CHECK", "전략 가격 조건 충족"
 
 
 def observe(stock, plan, receipt, path):
