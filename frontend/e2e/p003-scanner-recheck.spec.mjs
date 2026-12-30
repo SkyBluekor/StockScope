@@ -1635,7 +1635,7 @@ test("UX-R05 Holdings separates actual recorded quantities, valuation and applie
 test("Personal price alerts differentiate holdings and watch entries and open the right perspective",async({page})=>{
   const {violations,pageErrors}=await setup(page);
   const {writes,stock}=await mockHoldingDetail(page,()=>"complete");
-  const changes=[];
+  const changes=[], visible=[];
   const state={rules:[],events:[],unread:0,version:"a",dropped:0,error:false};
   await page.evaluate(()=>{
     window.notices=[];
@@ -1653,6 +1653,13 @@ test("Personal price alerts differentiate holdings and watch entries and open th
       state.rules.push({...stock,...change,setting:change.mode,status:"WAITING",environment:"virtual"});
     }
     if(req.method()==="POST"){
+      const path=new URL(req.url()).pathname;
+      if(path.endsWith("/visible")){
+        // Visibility delivery is telemetry, not the user marking a notice read.
+        visible.push(...req.postDataJSON().seqs);
+        return fulfill(route,{status:"OK"});
+      }
+      expect(path).toBe("/api/watch/price-alerts/1/read");
       state.events[0].seen=true;
       state.unread=0;
     }
@@ -1679,6 +1686,7 @@ test("Personal price alerts differentiate holdings and watch entries and open th
   state.events=[{...state.rules[1],seq:1,seen:false,zone:"HOLD",price:"12500",trade_at:new Date().toISOString()}];
   state.unread=1;
   await expect(page.locator(".pa-toast")).toContainText("진입 보류");
+  await expect.poll(()=>visible).toContain(1);
   await page.getByRole("button",{name:"가격 알림함 · 미확인 1건"}).click();
   await panel.getByRole("button",{name:/관심 분석/}).click();
   await expect(page.locator(".holdings-analysis-disclosure")).toHaveClass(/perspective-watch/);
