@@ -1145,3 +1145,7 @@
   .scanner-workspace .scanner-selected-head>div:first-child{flex:0 1 auto}
   .scanner-ux3-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* 4C: actionable decision first; condition count is secondary evidence. */
+.scanner-workspace .scanner-compare-judgement > strong {font-size:12px;font-weight:500;color:var(--text-subtle)}
+.scanner-workspace .scanner-compare-judgement .scanner-ux2-row-next .scanner-r03-row-state {font-size:14px;font-weight:700;color:var(--text-primary)}

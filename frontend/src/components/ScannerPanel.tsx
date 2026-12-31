@@ -397,8 +397,8 @@ function CandidateCompareRow({
             && <small className="scanner-s29-tie-label">표시 {rank}번 · 동률</small>}
         </span>
         <span className="scanner-compare-judgement">
-          <strong>{allocationReason||compactCandidateStatus(candidate)}</strong>
-          <small>{candidate.conditions.passed}/{candidate.conditions.total} 충족 · 전략 참고</small>
+          <span className="scanner-ux2-row-next">{allocationReason?<span className="scanner-r03-row-state">{allocationReason}</span>:<span className="scanner-r03-row-state">{compactCandidateStatus(candidate)}</span>}</span>
+          <strong>{candidate.conditions.passed}/{candidate.conditions.total} 충족</strong>
           <small className="scanner-s29-metric">{evidenceView.riskLabel}</small>
           {aiStatusLabel && aiStatusLabel !== "AI 검토 미제공"
             && aiStatusLabel !== "AI 검토 미실행"
