@@ -13,7 +13,7 @@ def test_candidate_rows_are_compact_without_losing_actions_or_detail() -> None:
     assert 'aiStatusLabel !== "AI 검토 미실행"' in panel
     assert 'onAddWatch={() => void addCandidateToWatch(candidate)}' in panel
     assert 'onRegisterHeld={() => openHoldingRegistration(candidate)}' in panel
-    assert "반환 후보 <b>{allCandidates.length}개</b>" in panel
+    assert "전략 참고 후보 <b>{allCandidates.length}개</b>" in panel
     assert 'grid-template-columns:24px minmax(0,1fr) minmax(0,1.1fr) 108px' in css
 
 
