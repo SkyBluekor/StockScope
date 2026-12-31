@@ -2864,6 +2864,10 @@ export async function fetchExitPolicyProductionStatus(): Promise<ProductionExitP
 export type ScannerConditionDetail = MultiStrategyConditionDetail;
 
 export type ScannerHistoricalEvidence = {
+  quant_shadow?: {
+    version:string; status:"OBSERVED"|"INSUFFICIENT"; sample_count:number; immature_count:number;
+    cost_cases:Array<{cost_pct:number;mean_net_pct:number|null;win_rate_pct:number|null;profit_factor:number|null;tail_mean_pct:number|null}>;
+  };
   status: "GOOD" | "FAIR" | "WEAK" | "INSUFFICIENT" | "NO_CASES" | "DATA_UNAVAILABLE" | string;
   label: string;
   summary: string;

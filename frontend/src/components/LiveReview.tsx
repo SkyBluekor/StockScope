@@ -49,6 +49,7 @@ export function Evidence({check,verdict}:{check:Check;verdict:ReturnType<typeof 
       {!!s.risk.length && <small>주의 · {s.risk.join(" / ")}</small>}
     {s.alternative && <div><b>새 전략 관찰 · 검증 전</b><small>{({breakout:"돌파",pullback:"눌림",trend_following:"추세 추종",momentum_continuation:"추세 지속",support_bounce:"지지 반등",oversold_bounce:"과매도 반등",range_trading:"박스권",volatility_squeeze:"변동성 축소",ma20_rebound:"20일선 회복",trend_recovery:"추세 회복"} as Record<string,string>)[s.alternative.strategy]??"전략 재검토"} · 참고 손절 {display(s.alternative.stop,"원")} · 목표 {display(s.alternative.target,"원")}</small></div>}
     </>}
+    <small>현재가 심사 · 5·10일 일봉 배분 필터와 자금 배분은 별도 검증</small>
     <small>왕복 비용 반영 1차 손익비 {display(ratio,"배")} · {evidence?.sample_sufficient && evidence.verified?
       "기존 전략 "+evidence.sample_count+"건 · 평균 순수익 "+display(evidence.average_net_return_pct,"%"):"과거 검증 자료 부족"} · {check.close?"확정 일봉 전략 근거":"장중 조건 성과 별도 검증 필요"}</small>
     {!check.close&&<Minutes code={stock.code}/>}

@@ -1,3 +1,5 @@
+import QuantDecisionJournal from "./QuantDecisionJournal";
+import {decisionSnapshot} from "../services/decisionJournal.ts";
 import { LiveScanner } from "./LiveScanner";
 import { liveView, scannerViewKey } from "./liveScannerState";
 import { useJevSetup } from "./JevSetup";
@@ -1807,6 +1809,10 @@ export default function ScannerPanel({
     heldCodes,allocationDate,limitWon,excluded,entries) : initialReview,
     [expanded,allocationDate,comparisonPool,findings,budget,heldCodes,limitWon,excluded,entries,initialReview]);
   const allocation=review?.plan??null;
+  const journalSnapshot=useMemo(()=>result&&review&&!live&&!busy&&!review.pending?
+    decisionSnapshot(result,comparisonPool,review,budget,limitWon):null,
+    [result,review,live,busy,comparisonPool,budget,limitWon]);
+
   const positionFor=(row:ScannerCandidate)=>allocation?.positions.find(p=>p.row===row);
   function allocationReason(row:ScannerCandidate) {
     const reason=review?.reasons.get(row), action=review?.actions.get(row);
@@ -1815,7 +1821,8 @@ export default function ScannerPanel({
   }
   const [category,setCategory] = useState("전체");
   const filters=useMemo(()=>{
-    const buckets=new Map<string,ScannerCandidate[]>([["전체",comparisonPool]]);
+    const primary=review?comparisonPool.filter(row=>!["분석 미완료","분석 중"].includes(review.actions.get(row)??"")):comparisonPool;
+    const buckets=new Map<string,ScannerCandidate[]>([["전체",primary]]);
     if (review) {
       for (const label of ["매수 검토","가격 대기","관심","분석 미완료","매수 제외","이미 보유","직접 제외"]) {
         const group=comparisonPool.filter(row=>review.actions.get(row)===label);
@@ -1841,8 +1848,7 @@ export default function ScannerPanel({
     if (!query) return group;
     return group.filter(row=>row.code.includes(query) || row.name.replace(/\s/g,"").toLowerCase().includes(query));
   },[filters,activeCategory,keyword]);
-  const visible = useMemo(()=>!narrowed ? affordable : comparisonRows.filter(row=>!additionalSet.has(row)),
-    [narrowed,affordable,comparisonRows,additionalSet]);
+  const visible = useMemo(()=>!narrowed && !review ? affordable : comparisonRows.filter(row=>!additionalSet.has(row)),[narrowed,review,affordable,comparisonRows,additionalSet]);
   const visibleAdditional = comparisonRows.filter(row=>additionalSet.has(row))
     .sort((a,b)=>Number(!!positionFor(b))-Number(!!positionFor(a)));
   function openComparison(row: ScannerCandidate, days?: Horizon) {
@@ -2478,6 +2484,7 @@ export default function ScannerPanel({
               "범위 확대 · "+reserve.scanned+"개 더 탐색 · "+(expanded?"예산 내 "+backups.length+"개 "+(review?.pending?"검증 중":"검증 완료"):"추가 적격 후보 없음"):
               "추가로 분석할 종목 없음"}
           </small>}
+          <QuantDecisionJournal snapshot={journalSnapshot}/>
           {comparisonPool.length > 0 && <div className="candidate-filters">
             <div role="group" aria-label="분석 당시 후보 구분">
               {[...filters].map(([label,group])=>
@@ -2489,8 +2496,8 @@ export default function ScannerPanel({
               value={keyword} onChange={e=>setKeyword(e.currentTarget.value)}/></label>
             {narrowed && <button type="button" onClick={clearFilters}>초기화</button>}
           </div>}
-          {comparisonRows.length>0 && !busy && !analysisDateMismatch && workspaceTab==="analysis" &&
-            <CandidateOutlook key={completedAt} rows={comparisonRows} additional={additionalSet} fee={budget.fee} screen={screen} review={review}
+          {(comparisonRows.length>0 || (review && comparisonPool.length>0)) && !busy && !analysisDateMismatch && workspaceTab==="analysis" &&
+            <CandidateOutlook key={completedAt} rows={narrowed?comparisonRows:comparisonPool} additional={additionalSet} fee={budget.fee} screen={screen} review={review}
               excluded={excluded} onExclude={toggleExcluded}
               onOpen={openComparison}/>}
           {comparisonPool.length > 0 && !comparisonRows.length ? (

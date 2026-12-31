@@ -1,3 +1,4 @@
+import {priceRisk} from "../services/decisionEvidence.ts";
 import type { ExplorationRow, ScannerCandidate, ScannerResponse, StockQuoteResponse } from "../services/api";
 import type { JevStockChoicePreview } from "../services/jevApi";
 import { purchase,referenceTick } from "../services/priceOutlook.ts";
@@ -65,8 +66,7 @@ export function compareNow(reading: Reading, cap: number|null, fee: number) {
   const {stock,candidate:c}=source;
   const rule=c?.entry_risk_guide?.price_rule ?? stock.price_check?.rule;
   const risk=c?.entry_risk_guide?.risk;
-  const stop=risk?.invalidation_price ?? stock.price_check?.stop;
-  const target=risk?.target1_price ?? stock.price_check?.target;
+  const {stop,target}=priceRisk(c,price,fee,stock.price_check);
   const condition=assessPriceRule(rule,price);
   const format=(value:number|null)=>value==null?"미확인":value.toLocaleString("ko-KR")+"원";
   if(rule?.kind==="ABOVE")condition.reference=format(referenceTick(rule.trigger_price,"up"))+" 이상";
@@ -153,11 +153,7 @@ export type Check = ReturnType<typeof compareNow>;
 // close may identify a next-session candidate, never an active buy approval.
 function storedEvidence(c:Check,fee:number) {
   const candidate=c.source.candidate,risk=candidate?.entry_risk_guide?.risk,ev=candidate?.historical_evidence;
-  const stop=risk?.invalidation_price??c.source.stock.price_check?.stop;
-  const target=risk?.target1_price??c.source.stock.price_check?.target;
-  const cost=c.price*fee/100;
-  const ratio=stop && stop>0 && target && target>c.price && c.price>stop?
-    (target-c.price-cost)/(c.price-stop+cost):null;
+  const {ratio}=priceRisk(candidate,c.price,fee,c.source.stock.price_check);
   const hold=candidate?.action!=="ENTRY_CANDIDATE"?"기존 진입 근거 미충족":
     candidate.risk?.warning!==false || (candidate.priority?.tier ??
       (c.source.sample==null?candidate.review_tier:undefined))!=="READY"?"기존 우선 검토 조건 미충족":

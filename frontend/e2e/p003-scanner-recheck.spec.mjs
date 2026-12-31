@@ -64,7 +64,7 @@ function fulfill(route,data,status=200) {
     headers:{"cache-control":"no-store"},body:JSON.stringify(data)});
 }
 async function setup(page,{matched=false,additional=false,verifiedHistory=false,richList=false,seed=false,allocation=false,expandedPool=false,legacyPolicy=false,featureResponse=null}={}) {
-  const calls=[],violations=[],pageErrors=[];
+  const calls=[],violations=[],pageErrors=[],journalCalls=[];
   page.on("pageerror",error=>pageErrors.push(String(error)));
   page.on("console",msg=>{if(msg.type()==="error")pageErrors.push("console: "+msg.text());});
   const oldResult=scanner(previousDate,[verifiedHistory ? {...structuredClone(priorStock),historical_evidence:{
@@ -137,6 +137,11 @@ async function setup(page,{matched=false,additional=false,verifiedHistory=false,
   await page.route("**/api/**",route=>{
     const req=route.request(),path=new URL(req.url()).pathname;
     const entry={path,method:req.method(),body:req.postDataJSON?.()??null};
+    if(path==="/api/simulation/prospective/quant-decisions"){
+      journalCalls.push(entry);
+      if(req.method()==="POST")return fulfill(route,{revision_id:"a".repeat(64),reused:false});
+      return fulfill(route,{revisions:[]});
+    }
     calls.push(entry);
     if(req.method()==="GET"&&path==="/api/simulation/prospective/capture-journal"){
       return fulfill(route,{
@@ -366,7 +371,7 @@ async function setup(page,{matched=false,additional=false,verifiedHistory=false,
   },oldResult);
   await page.goto("/scanner");
   await expect(page.getByRole("button",{name:"이 후보 최신 확정 일봉으로 다시 판단"})).toBeVisible();
-  return {calls,violations,pageErrors};
+  return {calls,violations,pageErrors,journalCalls};
 }
 test("button → job completion → LOW_LIQUIDITY → no unrelated auto-selected stock",async({page})=>{
   const {calls,violations}=await setup(page);
@@ -2419,6 +2424,10 @@ test("seed budget filters original and extended rows and preserves sample order"
   await input.pressSequentially("20000");
   await page.getByLabel("분산 종목 수").selectOption("2");
   await expect(input).toHaveValue("20,000");
+  const incomplete=page.getByRole("group",{name:"분석 당시 후보 구분"}).getByRole("button",{name:/분석 미완료/});
+  await expect(incomplete).toBeVisible();
+  await expect(page.locator(".scanner-compare-row")).toHaveCount(0);
+  await incomplete.click();
   await expect(page.locator(".scanner-compare-row")).toHaveCount(1);
   await expect(page.locator(".scanner-compare-rank")).toHaveText("2");
   await expect(page.locator(".scanner-selected-head")).toContainText("가상 소액 후보");
@@ -3836,4 +3845,18 @@ test("Watch threshold stays visible after same revision refresh and closed quote
   expect(quotes).toBe(0);
   expect(prepared).toBe(1);
   expect(suggestions).toBeGreaterThan(1);
+});
+
+
+test("phase 3 saves completed decision evidence locally without activating research",async({page})=>{
+  const {journalCalls,calls,pageErrors,violations}=await setup(page,{allocation:true,seed:true});
+  await positiveSeedHistory(page);
+  await page.getByRole("button",{name:"10만",exact:true}).click();
+  await expect.poll(()=>journalCalls.filter(x=>x.method==="POST").length).toBeGreaterThan(0);
+  const payload=journalCalls.filter(x=>x.method==="POST").at(-1).body;
+  expect(payload.policy_version).toBe("PHASE3_EOD_COMPAT_V1");
+  expect(payload.amount).toBe(100000);
+  expect(payload.rows.some(r=>r.gates.some(g=>g.code==="H5_EXPECTED"))).toBe(true);
+  expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect([...pageErrors,...violations]).toEqual([]);
 });

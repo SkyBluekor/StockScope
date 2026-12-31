@@ -46,7 +46,7 @@ export default function CurrentEntryCheck({source,cap,fee,blocked,closedBasis,on
     {result&&verdict&&<div role="status">
       <b>{(fresh||closed)?complete?action:"판단 제외":"이전 판단 · 다시 확인"}</b>
       <small>{result.price.toLocaleString("ko-KR")}원 · {reading.close?reading.close.date+" KRX 종가":new Date(reading.quote!.received_at).toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul",hour12:false})+" 조회"}</small>
-      <small>{reason||"가격·기존 전략·손익비 조건 충족"}</small>
+      <small>{reason||"현재가·기존 전략·손익비 확인 · 일봉 수익 필터 및 배분 별도"}</small>
       <small>{closed?"거래 시작 후 새로운 가격·전략 조건 재검증":fresh?next:"새 시세가 필요해요."}</small>
       {fresh&&complete&&action==="매수 검토 가능"&&result.fit&&<small>설정 예산 내 최대 {result.fit.shares}주 · 실제 잔고 확인 필요</small>}
     </div>}

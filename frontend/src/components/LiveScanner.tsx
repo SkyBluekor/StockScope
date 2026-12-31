@@ -309,7 +309,7 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
             <span><b>{stock.name}</b><small>{held?"보유 중":rotation?.codes[0]===stock.code?"테마 5일 상승률 1위":strength(stock.code)?.key || quote?.industry || stock.market}</small></span>
             <span><b>{won(price)}</b><small>{check.close?check.close.date+" 종가":clock.format(Date.parse(quote!.received_at))+" "+(expired?"이전 조회":"조회")}</small></span>
             <span><b className={verdict.hold||!(closed&&!historical||actionable(quote))?"":"reviewable"}>{held?"계획 확인":!closed&&!actionable(quote)&&!verdict.hold?"당시 매수 검토":liveAction(check,verdict.hold,!!closed)}</b>
-              <small>{!held && check.group===3 && verdict.hold===check.label && !expired ? check.condition.reference : verdict.hold || (closed?"가격·저장 전략·위험 기준 충족":verdict.signal?.crossing?"20일선 회복":"가격·손익비 충족 · 체결 확인")}</small>{verdict.signal?.alternative && !held && !expired && <small>장중 다른 전략 포착 · 검증 전</small>}</span>
+              <small>{!held && check.group===3 && verdict.hold===check.label && !expired ? check.condition.reference : verdict.hold || (closed?"가격·저장 전략·위험 확인 · 배분 별도":verdict.signal?.crossing?"20일선 회복":"가격·손익비 충족 · 배분 별도")}</small>{verdict.signal?.alternative && !held && !expired && <small>장중 다른 전략 포착 · 검증 전</small>}</span>
           </button>
           <button type="button" onClick={()=>held?openHolding(stock):setChosen(stock.code)}>{held?"내 종목":"상세"} ›</button>
         </article>;

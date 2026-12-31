@@ -2,6 +2,7 @@ import type { ScannerCandidate } from "./api";
 import type { Horizon } from "./priceOutlook";
 import type { ProfitView } from "./profitOutlook";
 import {assessPriceRule} from "../components/scannerDecisionPresentation.ts";
+import { gate, profitGates, priceRisk, strategyShadow, type Gate } from "./decisionEvidence.ts";
 import { allocate, type Budget } from "./seedPlan.ts";
 
 export type Estimates = Record<Horizon, ProfitView | null>;
@@ -66,7 +67,31 @@ export function screenAllocation(rows: ScannerCandidate[], findings: Map<Scanner
   const reasons = new Map(reviews.map(({row,reason}) => [row,reason || (pending ? "비교 중" :
     plan?.positions.some(p => p.row === row) ? "배분" : "추가 후보")]));
   const actions = new Map(reviews.map(({row})=>[row,reviewAction(reasons.get(row)!)]));
-  return { pending, ordered, reasons, plan, actions };
+  // Diagnostics evaluate independent gates even after the representative gate fails.
+  // RATIO remains a diagnostic in the EOD compatibility policy.
+  const audits = new Map(rows.map(row=>{
+    const ev=row.historical_evidence;
+    const rr=priceRisk(row,Number(row.current_price),budget.fee).ratio;
+    const gates:Gate[]=[
+      gate("EXCLUDED",!excluded.has(row.code)),gate("HELD",!held.has(row.code)),
+      gate("RISK",row.risk?.warning===false&&row.action!=="NO_TRADE"&&row.priority?.tier!=="RISK_HOLD"&&row.entry_risk_guide?.action?.status!=="RISK_BLOCKED"),
+      gate("ENTRY",entries.has(row),{observed:row.conditions?.passed,threshold:row.conditions?.total}),
+      gate("STRATEGY",ev?.verified&&ev.sample_sufficient?["GOOD","FAIR"].includes(ev.status):null,{n:ev?.sample_count}),
+      gate("SIZE",!!allocate([row],budget,held,date)?.positions.length),
+      limit===undefined?{code:"LOSS",state:"NOT_RUN"}:gate("LOSS",!!allocate([row],budget,held,date,limit)?.positions.length),
+      ...profitGates(findings.get(row)),gate("RATIO",rr===null?null:rr>=1,{observed:rr,threshold:1,unit:"배",reason:"일봉 참고값"})
+    ];
+    return [row,{gates,shadow:strategyShadow(row,budget.fee)}] as const;
+  }));
+  // Research arm replaces only the fixed-horizon profit gate. All existing
+  // entry, risk, strategy and affordability checks stay in force.
+  const shadowRows=reviews.filter(r=>{
+    const g=audits.get(r.row)!;
+    return g.shadow?.status==="OBSERVED" && (g.shadow.mean_net_pct??0)>0
+      && g.gates.slice(0,7).every(x=>x.state==="PASS"||x.state==="NOT_RUN");
+  }).sort((a,b)=>(audits.get(b.row)!.shadow!.mean_net_pct??0)-(audits.get(a.row)!.shadow!.mean_net_pct??0)||a.row.code.localeCompare(b.row.code));
+  const shadowPlan=allocate(pending?[]:shadowRows.map(r=>r.row),budget,held,date,limit);
+  return { pending, ordered, reasons, plan, actions, audits, shadowPlan };
 }
 
 export function reviewAction(reason:string) {

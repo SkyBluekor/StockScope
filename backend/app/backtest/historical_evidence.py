@@ -404,6 +404,8 @@ def build_historical_evidence(
         validation_start=validation_start.isoformat(),
         validation_end=validation_end.isoformat(),
     )
+    from app.backtest.quant_shadow import strategy_trade_shadow
+    evidence["quant_shadow"] = strategy_trade_shadow(trades, cutoff=validation_end.isoformat(), minimum_sample=MIN_SAMPLE_FOR_EVALUATION)
     evidence["signal_count"] = int(strategy_row.get("signal_count") or 0)
     evidence["risk_blocked_signals"] = int(strategy_row.get("risk_blocked_signals") or 0)
     evidence["strategy"] = strategy_name.value

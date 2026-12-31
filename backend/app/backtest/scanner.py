@@ -50,7 +50,7 @@ class StockScannerService:
     FAST_HISTORY_CALENDAR_DAYS = 220  # current-condition scan only; ~150 weekdays
     EVIDENCE_CALENDAR_DAYS = 365
     THREE_YEAR_WARMUP_DAYS = 220
-    HISTORICAL_EVIDENCE_POLICY_VERSION = "v2"
+    HISTORICAL_EVIDENCE_POLICY_VERSION = "v3-quant-shadow"
     HISTORICAL_VALIDATION_MIN_ROWS = 220  # legacy diagnostic only; never selects production current path
     QUICK_LIMIT_PER_MARKET = 160
     DEEP_LIMIT = 18
@@ -159,7 +159,7 @@ class StockScannerService:
         )
         return cls.CACHE_ROOT / (
             f"scanner_{scope.lower()}_{stable_end.isoformat()}_{candidate_limit}_"
-            f"{cls.VERSION}_{exit_token}_{selection_token}.json"
+            f"{cls.VERSION}_{cls.HISTORICAL_EVIDENCE_POLICY_VERSION}_{exit_token}_{selection_token}.json"
         )
 
     @classmethod

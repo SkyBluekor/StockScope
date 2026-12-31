@@ -211,9 +211,15 @@ def test_news_retirement_revises_only_config_preserving_original_manifest():
     root = Path(__file__).resolve().parents[2]
     current = manifest_path(root)
     prior = load_manifest(current.with_name("scanner-production-baseline_0.21.3.9.json"))
-    revised = load_manifest(current)
+    revised = load_manifest(current.with_name("scanner-production-baseline_0.21.3.9-news-retired.json"))
+    newest = load_manifest(current)
     assert prior["baseline_id"] == "SS-SCANNER-0.21.3.9-fbccb83ade7c66a8"
     assert prior["baseline_id"] != revised["baseline_id"]
     assert prior["policy_fingerprint"] == revised["policy_fingerprint"]
-    assert [row["path"] for row in verify_baseline(root, prior).changed_files] == ["backend/app/core/config.py"]
-    assert verify_baseline(root, revised).valid
+    assert {row["path"] for row in verify_baseline(root, prior).changed_files} == {
+        "backend/app/core/config.py", "backend/app/backtest/scanner.py", "backend/app/backtest/historical_evidence.py"}
+    assert newest["policy_fingerprint"] == revised["policy_fingerprint"]
+    diff = verify_baseline(root, revised)
+    assert {row["path"] for row in diff.changed_files} == {"backend/app/backtest/scanner.py", "backend/app/backtest/historical_evidence.py"}
+    assert set(diff.extra_relevant_files) == {"backend/app/backtest/quant_shadow.py"}
+    assert verify_baseline(root, newest).valid

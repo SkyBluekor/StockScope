@@ -1,3 +1,4 @@
+import {gateText} from "../services/decisionEvidence.ts";
 import { useState } from "react";
 import { type ScannerCandidate } from "../services/api";
 import type { screenAllocation } from "../services/candidateScreen";
@@ -74,6 +75,10 @@ export function CandidateOutlook({rows,additional,fee,onOpen,screen,review,exclu
   const shown=new Set(rows);
   const order=review?review.ordered.map(r=>r.row).filter(r=>shown.has(r)):rows;
   const selected=review?.plan?.positions??[];
+  const shadow=review?.shadowPlan?.positions??[];
+  const reasons=review?Object.entries(review.ordered.reduce<Record<string,number>>((a,r)=>{
+    const key=review.reasons.get(r.row)??"미확인";a[key]=(a[key]??0)+1;return a;
+  },{})).sort((a,b)=>b[1]-a[1]):[];
   const unfinished=review?.ordered.filter(r=>review.actions.get(r.row)==="분석 미완료")??[];
   const needsChart=unfinished.find(r=>!additional.has(r.row) && !["가격 기준 미확인"].includes(r.reason));
   const needsRetry=unfinished.some(r=>["조회 실패","시세 확인 필요"].includes(r.reason));
@@ -105,6 +110,15 @@ export function CandidateOutlook({rows,additional,fee,onOpen,screen,review,exclu
           {needsChart.row.name} 일봉 확인 ›</button>}
         <button type="button" onClick={()=>setExpanded(!expanded)}>{expanded?"비교 접기":"종목별 이유 보기"}</button>
       </div>}
+      {!review.pending&&<details className="profit-guide"><summary>이번 판단 이유 · {review.ordered.length}개 비교</summary>
+        {reasons.map(([reason,n])=><div key={reason}><small>{reason} {n}개</small></div>)}
+        <p>전략 조건과 매수 적격성은 별개예요. 5·10일은 고정 보유 수익이며 실제 전략 청산 결과와 달라요.</p>
+      </details>}
+      {!review.pending&&<details className="profit-guide"><summary>전략별 실제 매매 규칙 비교 · 모의 {shadow.length}개</summary>
+        <small>현재 추천에 반영하지 않아요. 기존 청산 기록의 비용 후 평균을 비교하며 독립 성과 검증 전입니다.</small>
+        {shadow.map(p=><div key={p.row.code}>{p.row.name} · 모의 {p.shares}주 · 과거 평균 {rate(review.audits.get(p.row)!.shadow!.mean_net_pct!)}</div>)}
+        {!shadow.length&&<p>양수 근거가 있는 적격 사례가 없거나 저장된 전략 자료가 부족해요.</p>}
+      </details>}
       {!!selected.length && <small>비용 후 기대수익률 · 현재 진입가와 공시는 별도 확인</small>}
     </section>}
     <details className="profit-compare" open={expanded} onToggle={e=>setExpanded(e.currentTarget.open)}>
@@ -133,7 +147,12 @@ export function CandidateOutlook({rows,additional,fee,onOpen,screen,review,exclu
                 : result?.estimate && result.averageLoss!==null ? rate(result.averageLoss) : "—"}</span>
             </button>
             {review&&<div className="profit-reason">
-              <div><b className={pos?"profit-plus":""}>{reason}</b> <Evidence row={row}/></div>
+              <div><b className={pos?"profit-plus":""}>{reason}</b>
+                <details><summary>심사 기준과 실제 계산값</summary>
+                  {review.audits.get(row)?.gates.map(g=><div key={g.code}><small>{gateText(g)}{g.reason?" · "+g.reason:""}</small></div>)}
+                  {review.audits.get(row)?.shadow&&<small>전략 청산 과거 평균(모의) {review.audits.get(row)?.shadow?.mean_net_pct??"미확인"}% · {review.audits.get(row)?.shadow?.n}건</small>}
+                  <Evidence row={row}/>
+                </details></div>
               <div className="profit-tools">
               <button type="button" aria-expanded={disclosure===row.code} aria-label={row.name+" 공시 확인"}
                 onClick={()=>setDisclosure(prev=>prev===row.code?undefined:row.code)}>공시</button>

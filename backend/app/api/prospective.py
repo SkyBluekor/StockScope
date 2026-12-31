@@ -459,3 +459,96 @@ def get_prospective_evaluation_run(run_id: str):
         return _service().evaluation_detail(run_id)
     except ProspectiveCatalogError as error:
         _raise(error)
+
+
+# Client diagnostic observations are deliberately separate from the authoritative
+# recommendation ledger. They cannot alter captures or promote a strategy.
+from app.prospective.quant_decisions import persist_quant_decision, list_quant_decisions
+from pydantic import ConfigDict
+import sqlite3
+
+
+class QuantGate(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    code: str = Field(max_length=40)
+    state: Literal["PASS", "FAIL", "UNKNOWN", "NOT_RUN"]
+    observed: float | None = None
+    threshold: float | None = None
+    unit: str | None = Field(default=None, max_length=16)
+    n: int | None = Field(default=None, ge=0)
+    reason: str | None = Field(default=None, max_length=100)
+
+
+class QuantRow(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    code: str = Field(pattern=r"^\d{6}$")
+    market: Literal["KOSPI", "KOSDAQ"]
+    strategy: str = Field(max_length=100)
+    strategy_version: str | None = Field(default=None, max_length=200)
+    sample_index: int | None = Field(default=None, ge=0)
+    price: float | None = None
+    reason: str = Field(max_length=200)
+    action: str = Field(max_length=80)
+    shares: int = Field(ge=0)
+    shadow_shares: int = Field(ge=0)
+    shadow_mean_pct: float | None = None
+    shadow_n: int | None = Field(default=None, ge=0)
+    gates: list[QuantGate] = Field(max_length=20)
+
+
+class QuantDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
+    policy_version: Literal["PHASE3_EOD_COMPAT_V1"]
+    capture_id: str | None = Field(default=None, max_length=200)
+    generated_at: str = Field(max_length=64)
+    as_of: date
+    scope: Literal["ALL", "KOSPI", "KOSDAQ"]
+    amount: int = Field(gt=0, le=999_999_999_999_999)
+    slots: int = Field(ge=1, le=10)
+    reserve: int = Field(ge=0, le=100)
+    cost_pct: float = Field(ge=0, le=5)
+    loss_limit: int | None = Field(default=None, ge=0)
+    universe: int = Field(ge=0)
+    quick: int = Field(ge=0)
+    deep: int = Field(ge=0)
+    returned: int = Field(ge=0)
+    rows: list[QuantRow] = Field(max_length=500)
+
+
+def _quant_path():
+    return Path(os.getenv("STOCKSCOPE_SIM_DB") or DEFAULT_SIMULATION_DB)
+
+
+@router.post("/quant-decisions")
+def record_quant_decision(payload: QuantDecision):
+    try:
+        return persist_quant_decision(_quant_path(), payload.model_dump(mode="json"))
+    except (ValueError, sqlite3.Error) as exc:
+        raise HTTPException(status_code=503, detail="판정 기록 저장 실패") from exc
+
+
+@router.get("/quant-decisions")
+def quant_decisions(limit: int = Query(10, ge=1, le=30)):
+    try:
+        return {"revisions": list_quant_decisions(_quant_path(), limit)}
+    except sqlite3.Error as exc:
+        raise HTTPException(status_code=503, detail="판정 기록 조회 실패") from exc
+
+
+@router.get("/quant-decisions/{revision_id}/outcomes")
+def quant_decision_outcomes(revision_id: str):
+    from app.prospective.quant_decisions import read_revision, compare_revision
+    if len(revision_id)!=64 or any(c not in "0123456789abcdef" for c in revision_id):
+        raise HTTPException(status_code=404, detail="판정 기록 없음")
+    rev=read_revision(_quant_path(),revision_id)
+    if not rev:
+        raise HTTPException(status_code=404,detail="판정 기록 없음")
+    d=rev["decision"]
+    if not d.get("capture_id"):
+        return {"status":"CAPTURE_ID_MISSING"}
+    market=Path(os.getenv("STOCKSCOPE_MARKET_STORE_DB") or os.getenv("STOCKSCOPE_MARKET_DB") or DEFAULT_MARKET_DB)
+    paper=review_capture(_quant_path(),market,capture_id=d["capture_id"],holding_days=20,
+                         purchase_budget_won=min(d["amount"],100_000_000),round_trip_cost_pct=d["cost_pct"])
+    obs=evaluate_comparison_capture(_quant_path(),market,capture_id=d["capture_id"])
+    return {"status":"RESEARCH_ONLY","paper_status":paper.get("status"),"comparison_status":obs.get("status"),
+            **compare_revision(rev,paper.get("rows",[]),obs.get("members",[]))}
