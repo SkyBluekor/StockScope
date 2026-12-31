@@ -253,7 +253,7 @@ jobs:
           gh release download v0.7.6 --pattern StockScopeSetup.exe --dir "$old" --repo "${{ github.repository }}"
           if ($LASTEXITCODE) { throw "Prior release download failed" }
           $prior = "$old\StockScopeSetup.exe"
-          if ((Get-FileHash $prior -Algorithm SHA256).Hash.ToLowerInvariant() -ne '79955ae2bb60fc3cc0519fa1c94bbf567f7eda76d0b57eb77b4a3653b5b53696') { throw "Prior package integrity failure" }
+          if ((Get-FileHash $prior -Algorithm SHA256).Hash.ToLowerInvariant() -ne '53bfc154fd55db34fcda8fbe002a31b95f8ea56b3580dfd3c77d166d729e256d') { throw "Prior package integrity failure" }
           $root = "$env:RUNNER_TEMP\UpgradeStockScope"
           $setup = Start-Process $prior -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$root`"" -Wait -PassThru
           if ($setup.ExitCode) { throw "Prior version install failed" }
