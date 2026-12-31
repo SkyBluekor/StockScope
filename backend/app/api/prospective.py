@@ -494,11 +494,13 @@ class QuantRow(BaseModel):
     shadow_mean_pct: float | None = None
     shadow_n: int | None = Field(default=None, ge=0)
     gates: list[QuantGate] = Field(max_length=20)
+    entry_min: float | None = None
+    entry_max: float | None = None
 
 
 class QuantDecision(BaseModel):
     model_config = ConfigDict(extra="forbid", allow_inf_nan=False)
-    policy_version: Literal["PHASE3_EOD_COMPAT_V1"]
+    policy_version: Literal["PHASE3_EOD_COMPAT_V1", "PHASE5A_ENTRY_CONTRACT_V1"]
     capture_id: str | None = Field(default=None, max_length=200)
     generated_at: str = Field(max_length=64)
     as_of: date
@@ -522,7 +524,16 @@ def _quant_path():
 @router.post("/quant-decisions")
 def record_quant_decision(payload: QuantDecision):
     try:
-        return persist_quant_decision(_quant_path(), payload.model_dump(mode="json"))
+        from app.decision.contract import POLICY, validate_snapshot
+        body = payload.model_dump(mode="json")
+        if body["policy_version"] == POLICY:
+            validate_snapshot(body)
+        else:
+            # Preserve the legacy hash and immutable diagnostic record identity.
+            for row in body["rows"]:
+                row.pop("entry_min", None)
+                row.pop("entry_max", None)
+        return persist_quant_decision(_quant_path(), body)
     except (ValueError, sqlite3.Error) as exc:
         raise HTTPException(status_code=503, detail="판정 기록 저장 실패") from exc
 

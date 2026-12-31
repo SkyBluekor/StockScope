@@ -1,7 +1,7 @@
 import type {ScannerCandidate} from "./api";
 import type {Finding} from "./candidateScreen.ts";
 
-export const DECISION_VERSION="PHASE3_EOD_COMPAT_V1";
+export const DECISION_VERSION="PHASE5A_ENTRY_CONTRACT_V1";
 export type Gate={code:string;state:"PASS"|"FAIL"|"UNKNOWN"|"NOT_RUN";observed?:number|null;threshold?:number;unit?:string;n?:number;reason?:string};
 export const gate=(code:string,ok:boolean|null,fields:Partial<Omit<Gate,"code"|"state">>={}):Gate=>
   ({code,state:ok===null?"UNKNOWN":ok?"PASS":"FAIL",...fields});
@@ -26,7 +26,7 @@ export function profitGates(finding?:Finding):Gate[]{
 }
 export function gateLabel(code:string){
   return ({HELD:"미보유",EXCLUDED:"사용자 제외 안 함",RISK:"위험 경고 없음",ENTRY:"진입 조건",
-    STRATEGY:"과거 전략 근거",SIZE:"진입·예산·위험",LOSS:"손실 한도",RATIO:"비용 후 1차 손익비",
+    STRATEGY:"과거 전략 근거",SIZE:"진입·예산·위험",LOSS:"손실 한도",RATIO:"비용 후 1차 손익비",PLAN_BAND:"유효 진입 가격대",STORED_EVIDENCE:"저장 전략 적격성",UNIQUE:"종목 식별 유일성",
     H5_EXPECTED:"5일 보유 기대수익",H5_WITHOUT_BEST:"5일 최고 수익 제외 평균",
     H10_EXPECTED:"10일 보유 기대수익",H10_WITHOUT_BEST:"10일 최고 수익 제외 평균"} as Record<string,string>)[code]??code;
 }

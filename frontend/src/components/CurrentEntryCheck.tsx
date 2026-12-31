@@ -1,4 +1,4 @@
-import {planGate,type EntryPlan} from "../services/entryPlan";
+import {planGate,savedPlanReason,type EntryPlan} from "../services/entryPlan";
 import {useEffect,useRef,useState} from "react";
 import {compareNow,diagnose,closedVerdict,liveAction,resultState,quoteDeadline,type Source} from "./liveScreen";
 import {runSharedRound,type ScanRound} from "./liveScanRound";
@@ -36,8 +36,9 @@ export default function CurrentEntryCheck({source,cap,fee,blocked,closedBasis,on
   const verdict=result&&(closed?closedVerdict(result):diagnose(result,evidence,false,fee));
   const complete=result&&verdict&&resultState(result,verdict,evidence,!!closed,false,false)==="complete";
   const planCheck=result&&planGate(result,entryPlan??null);
-  const reason=blocked||(result?.over?"예산으로 1주 매수 불가":verdict?.hold||planCheck?.reason);
-  const action=result&&complete?blocked?"관망":result.over?"매수 제외":liveAction(result,reason??"",!!closed):"자료 확인 필요";
+  const saved=closed&&result?savedPlanReason(result,entryPlan):undefined;
+  const reason=blocked||(result?.over?"예산으로 1주 매수 불가":(saved&&saved!=="배분"?saved:verdict?.hold)||planCheck?.reason);
+  const action=result&&complete?blocked?"관망":result.over?"매수 제외":liveAction(result,reason??"",!!closed,saved):"자료 확인 필요";
   const next=action==="매수 검토 가능"?"가용 현금과 주문 호가 확인":
     result?.group===3?(result?.condition.reference??"진입 조건 재확인"):
     action==="매수 제외"?"위험 조건이 해소된 뒤 다시 탐색":"다음 시세 또는 전략 자료 확인 후 재평가";

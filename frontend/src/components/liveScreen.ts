@@ -1,3 +1,4 @@
+import {reviewAction} from "../services/candidateScreen.ts";
 import {priceRisk} from "../services/decisionEvidence.ts";
 import type { ExplorationRow, ScannerCandidate, ScannerResponse, StockQuoteResponse } from "../services/api";
 import type { JevStockChoicePreview } from "../services/jevApi";
@@ -184,7 +185,8 @@ export function closedVerdict(check:Check) {
     check.group>1?String(check.label):saved.hold;
   return {signal:undefined,ratio:saved.ratio,hold};
 }
-export function liveAction(check:Check,hold:string,closed:boolean) {
+export function liveAction(check:Check,hold:string,closed:boolean,savedReason?:string) {
+  if(closed&&savedReason&&savedReason!=="배분"&&savedReason===hold)return reviewAction(savedReason);
   if (!hold) return closed?"다음 거래 우선 검토":"매수 검토 가능";
   if (check.group===4 || hold==="전략 근거 약함" || hold==="목표까지 남은 이익이 손실폭보다 작음") return "매수 제외";
   if (hold==="새 전략 관찰 · 검증 전") return "관망";
@@ -196,7 +198,7 @@ export function liveAction(check:Check,hold:string,closed:boolean) {
 
 // A quote arrival is not a completed strategy review. Only an exact receipt
 // and an actual conclusion may enter the actionable results list.
-export function resultState(check:Check,verdict:ReturnType<typeof diagnose>,review:Review|undefined,closed:boolean,expired:boolean,held:boolean):"complete"|"pending"|"unavailable"|"stale" {
+export function resultState(check:Check,verdict:ReturnType<typeof diagnose>,review:Review|undefined,closed:boolean,expired:boolean,held:boolean,savedReason?:string):"complete"|"pending"|"unavailable"|"stale" {
   if(expired)return "stale";
   if(held)return "complete";
   if(/시장 자료·기준일 확인 필요|보유 여부 확인 필요/.test(verdict.hold))return "unavailable";
@@ -207,7 +209,9 @@ export function resultState(check:Check,verdict:ReturnType<typeof diagnose>,revi
     const failure=review?.missing?.find(r=>r.code===stock.code&&r.market===stock.market&&(Date.parse(r.received??"")===Date.parse(check.quote?.received_at??"")||(r.retryAfter??0)>Date.now()));
     return failure?"unavailable":"pending";
   }
-  if(liveAction(check,verdict.hold,closed)==="분석 미완료")return "unavailable";
+  const action=liveAction(check,verdict.hold,closed,savedReason);
+  if(action==="분석 중")return "pending";
+  if(action==="분석 미완료")return "unavailable";
   return "complete";
 }
 

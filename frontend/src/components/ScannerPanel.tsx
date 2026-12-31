@@ -1,3 +1,4 @@
+import {buildEntrySnapshot,publishEntrySnapshot} from "../services/entryDecision";
 import {configureEntryMonitor,holdingIdentity} from "./entryMonitor";
 import ConditionalPlans from "./ConditionalPlans";
 import {makeEntryPlan} from "../services/entryPlan";
@@ -1815,6 +1816,10 @@ export default function ScannerPanel({
   const review=useMemo(()=>expanded && allocationDate ? screenAllocation(comparisonPool,findings,budget,
     heldCodes,allocationDate,limitWon,excluded,entries) : initialReview,
     [expanded,allocationDate,comparisonPool,findings,budget,heldCodes,limitWon,excluded,entries,initialReview]);
+  const snapshot=useMemo(()=>result&&allocationDate&&review?
+    buildEntrySnapshot(result,comparisonPool,review,budget,limitWon,managedStocks,excluded):null,
+    [result,allocationDate,review,comparisonPool,budget,limitWon,managedStocks,excluded]);
+  useEffect(()=>{publishEntrySnapshot(snapshot);},[snapshot]);
   const allocation=review?.plan??null;
   const entryPlan=useMemo(()=>makeEntryPlan(allocationDate,review,budget,limitWon),[allocationDate,review,budget,limitWon]);
   useEffect(()=>{configureEntryMonitor(result,entryPlan,liveKey,holdingIdentity(managedStocks));},[result,entryPlan,liveKey,managedStocks]);
@@ -1828,12 +1833,13 @@ export default function ScannerPanel({
     if (!reason || !action) return undefined;
     return reason.startsWith(action) || reason==="비교 중" ? reason : action+" · "+reason;
   }
-  const [category,setCategory] = useState("전체");
+  const [category,setCategory] = useState("완료");
   const filters=useMemo(()=>{
-    const primary=review?comparisonPool.filter(row=>!["분석 미완료","분석 중"].includes(review.actions.get(row)??"")):comparisonPool;
+    const primary=comparisonPool;
     const buckets=new Map<string,ScannerCandidate[]>([["전체",primary]]);
     if (review) {
-      for (const label of ["매수 검토","가격 대기","관심","분석 미완료","매수 제외","이미 보유","직접 제외"]) {
+      buckets.set("완료",comparisonPool.filter(row=>!["분석 미완료","분석 중"].includes(review.actions.get(row)??"")));
+      for (const label of ["매수 검토","가격 대기","관심","분석 중","분석 미완료","매수 제외","이미 보유","직접 제외"]) {
         const group=comparisonPool.filter(row=>review.actions.get(row)===label);
         if (group.length || label==="매수 검토") buckets.set(label,group);
       }
@@ -1843,14 +1849,14 @@ export default function ScannerPanel({
     }
     return buckets;
   },[comparisonPool,review,entries]);
-  const activeCategory=filters.has(category)?category:"전체";
+  const activeCategory=filters.has(category)?category:review?"완료":"전체";
   const [keyword,setKeyword] = useState("");
   function clearFilters() {
-    setCategory("전체");
+    setCategory("완료");
     setKeyword("");
   }
   useEffect(clearFilters,[result]);
-  const narrowed = keyword.trim() !== "" || activeCategory !== "전체";
+  const narrowed = keyword.trim() !== "" || activeCategory !== (review?"완료":"전체");
   const comparisonRows = useMemo(()=>{
     const query = keyword.replace(/\s/g,"").toLowerCase();
     const group=filters.get(activeCategory)!;

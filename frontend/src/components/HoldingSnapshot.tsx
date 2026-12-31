@@ -1,3 +1,4 @@
+import {entryDecisionTitle,type EntryDecision} from "../services/entryDecision";
 import {useEffect,useRef,useState} from "react";
 import type {StockQuoteResponse} from "../services/api";
 import {watchSuggestion,type WatchSuggestion,type WatchObservation} from "../services/holdingsApi";
@@ -21,14 +22,15 @@ export function editable(p:HoldingPosition) {
   return p.account_kind==="MANUAL" || p.account_kind==="VIRTUAL";
 }
 
-export function HoldingSnapshot({stock,position,managed,performance,liveTime,proximity,watchBand,price,onPlan,onBand,nextAction,watchQuote,onWatchRefresh,watchClosed,watchRefreshKey,onWatchJudgment}:{
+export function HoldingSnapshot({stock,position,managed,performance,liveTime,proximity,watchBand,price,onPlan,onBand,nextAction,watchQuote,onWatchRefresh,watchClosed,watchRefreshKey,onWatchJudgment,entryDecision}:{
+  entryDecision?:EntryDecision;
   nextAction: {priority:number;title:string;reason:string} | null;
   stock:HoldingStock; position?:HoldingPosition; managed?:Managed; performance:HoldingPerformanceResponse|null;
   liveTime?:string; proximity:LiveHoldingManagementProximityResponse|null;
   watchBand?:WatchBand; price?:string; onPlan:()=>void; onBand?:()=>void; watchQuote?:StockQuoteResponse|null; onWatchRefresh?:()=>Promise<boolean>; watchClosed?:boolean; watchRefreshKey?:number; onWatchJudgment?:(result:WatchDisplayJudgment)=>void;
 }) {
   if (!position) return <WatchSnapshot stock={stock} watchBand={watchBand} quote={watchQuote}
-    onBand={onBand} onRefresh={onWatchRefresh} closed={watchClosed} refreshKey={watchRefreshKey} onJudgment={onWatchJudgment}/>;
+    onBand={onBand} onRefresh={onWatchRefresh} closed={watchClosed} refreshKey={watchRefreshKey} onJudgment={onWatchJudgment} entryDecision={entryDecision}/>;
   const pnl=performance?.positions.find(item=>item.position_id===position.position_id);
   const plan=managed?.active_plan;
   const live=plan && proximity?.positions.find(item=>item.position_id===position.position_id &&
@@ -86,7 +88,7 @@ function watchZone(plan:WatchSuggestion|undefined,price:number) {
   if(plan.low&&plan.high)return price<plan.low?"BELOW":price>plan.high?"ABOVE":"INSIDE";
   return "UNAVAILABLE";
 }
-function WatchSnapshot({stock,watchBand,quote,onBand,onRefresh,closed,refreshKey,onJudgment}:{stock:HoldingStock;watchBand?:WatchBand;
+function WatchSnapshot({stock,watchBand,quote,onBand,onRefresh,closed,refreshKey,onJudgment,entryDecision}:{entryDecision?:EntryDecision;stock:HoldingStock;watchBand?:WatchBand;
   quote?:StockQuoteResponse|null;onBand?:()=>void;onRefresh?:()=>Promise<boolean>;closed?:boolean;refreshKey?:number;onJudgment?:(result:WatchDisplayJudgment)=>void}){
   const revision=stock.current_analysis?.revision_id;
   const key=stock.stock_id+":"+revision;
@@ -180,10 +182,13 @@ function WatchSnapshot({stock,watchBand,quote,onBand,onRefresh,closed,refreshKey
   }
   return <section className="portfolio-snapshot" aria-label="관심 가격 비교">
     <div className="holding-next" role="status">
-      <div className="portfolio-line"><strong>{title}</strong>
+      <div className="portfolio-line"><strong>{entryDecision?entryDecisionTitle(entryDecision):"신규 진입 미검증"}</strong>
         <button className="holdings-secondary" disabled={checking||busy||!!awaiting} onClick={()=>void check()}>
           {checking?"분석 확인 중…":awaiting?"최신 시세 확인 중…":zone==="DATA"?"데이터 준비 후 분석":"판단 다시 하기"}</button></div>
-      <span>{reason}</span>
+      {entryDecision&&<><span>{entryDecision.reason==="배분"?"확정 일봉 진입 계획 · 다음 거래 조건 확인":entryDecision.reason}</span>
+        <small>{entryDecision.date} 탐색 판정 · {entryDecision.price?.toLocaleString("ko-KR")}원 · {entryDecision.strategy}</small>
+        {entryDecision.band&&entryDecision.state==="COMPLETE"&&entryDecision.shares>0&&<small>유효 진입 {entryDecision.band.low.toLocaleString("ko-KR")}~{entryDecision.band.high.toLocaleString("ko-KR")}원</small>}</>}
+      <span>가격 관찰 · {title} · {reason}</span>
       {closed&&<small>{daily?daily.date+" 종가 "+won(String(daily.price??""))+" · ":""}다음 거래 시간에 재평가</small>}
       {!closed&&zone==="INSIDE"&&valid?.received&&<small>{quoteReceivedTime(valid.received)} · {won(String(valid.price))} 기준{exact?"":" · 이전 판단"}</small>}
     </div>

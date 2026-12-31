@@ -2,6 +2,7 @@ import type {ScannerCandidate, ScannerResponse} from "./api";
 import {seedPlan,type Budget} from "./seedPlan.ts";
 import {purchase} from "./priceOutlook.ts";
 import type {screenAllocation} from "./candidateScreen.ts";
+import {conditionalBand} from "./entryPolicy.ts";
 import {DECISION_VERSION,gate} from "./decisionEvidence.ts";
 
 export function decisionSnapshot(scan:ScannerResponse, rows:ScannerCandidate[], review:ReturnType<typeof screenAllocation>, budget:Budget, limit?:number){
@@ -18,9 +19,10 @@ export function decisionSnapshot(scan:ScannerResponse, rows:ScannerCandidate[], 
     universe:scan.summary.universe_total,quick:scan.summary.quick_analyzed,deep:scan.summary.deep_analyzed,returned:original.length,
     rows:[...rows,...omitted].map(row=>{
       const audit=review.audits.get(row),index=original.indexOf(row);
+      const band=conditionalBand(row,budget.fee);
       const outside=omitted.includes(row), affordable=!!purchase(cap,row.current_price,budget.fee);
       return {code:row.code,market:row.market,strategy:row.strategy,strategy_version:row.strategy_version_id??null,
-        sample_index:index>=0?index:null,price:row.current_price,reason:outside?(affordable?"비교 범위 외":row.current_price?"종목당 예산 초과":"가격 자료 없음"):review.reasons.get(row)??"미확인",
+        sample_index:index>=0?index:null,price:row.current_price,entry_min:band?.low??null,entry_max:band?.high??null,reason:outside?(affordable?"비교 범위 외":row.current_price?"종목당 예산 초과":"가격 자료 없음"):review.reasons.get(row)??"미확인",
         action:outside?"미비교":review.actions.get(row)??"미확인",
         shares:review.plan?.positions.find(p=>p.row===row)?.shares??0,
         shadow_shares:review.shadowPlan?.positions.find(p=>p.row===row)?.shares??0,

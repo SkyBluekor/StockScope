@@ -14,7 +14,7 @@ export type HoldingHorizonContext = {
   confirmation_policy: string | null;
 };
 
-export type WatchCloseAssessment = {date:string;revision:string;price?:number|null;action:string;title:string;reason:string;reward_risk?:number};
+export type WatchCloseAssessment = {decision_scope?:"PRICE_OBSERVATION";entry_approval?:"UNVERIFIED";date:string;revision:string;price?:number|null;action:string;title:string;reason:string;reward_risk?:number};
 
 export type HoldingAnalysis = {
   market_date: string;

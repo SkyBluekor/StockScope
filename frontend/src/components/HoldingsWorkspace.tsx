@@ -1,3 +1,6 @@
+import {useSyncExternalStore} from "react";
+import {currentEntrySnapshot,subscribeEntrySnapshot,watchEntryDecision,entryDecisionTitle,type EntryDecision} from "../services/entryDecision";
+import {readBudget} from "../services/seedPlan";
 import { TradeBook } from "./TradeBook";
 import { sample, type Sample } from "./targetFlow";
 import { useTargetFlow, TargetDetail, TargetJournal, AddScenario } from "./TargetReview";
@@ -877,10 +880,11 @@ function performanceStatusText(status: string) {
   }
 }
 
-function stockDecisionText(stock: HoldingStock, observed?:WatchDisplayJudgment) {
-  if(!stock.is_held && observed?.revision===stock.current_analysis?.revision_id && observed)return observed.title;
+function stockDecisionText(stock: HoldingStock, observed?:WatchDisplayJudgment, decision?:EntryDecision) {
+  if(!stock.is_held && decision)return entryDecisionTitle(decision);
+  if(!stock.is_held && observed?.revision===stock.current_analysis?.revision_id && observed)return "신규 진입 미검증 · 가격 관찰: "+observed.title;
   if (!stock.current_analysis) return "분석 필요";
-  if (!stock.is_held && stock.watch_enabled) return stock.current_analysis.close_assessment?.title??(stock.current_analysis.action_state==="NO_TRADE"?"매수 제외":"종가 판단 확인 필요");
+  if (!stock.is_held && stock.watch_enabled) return stock.current_analysis.action_state==="NO_TRADE"?"저장 전략 제외":("신규 진입 미검증"+(stock.current_analysis.close_assessment?" · 가격 관찰: "+stock.current_analysis.close_assessment.title:""));
   return stock.decision_context?.entry.label
     ?? actionLabel[stock.current_analysis.action_state]
     ?? stock.current_analysis.action_state;
@@ -1013,6 +1017,8 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
   const planRequest=useRef<{stock:string;position:string}|null>(null);
   const [watchBatch,setWatchBatch]=useState(false);
   const [stocks, setStocks] = useState<HoldingStock[]>([]);
+  const sharedDecision=useSyncExternalStore(subscribeEntrySnapshot,currentEntrySnapshot);
+  const decisionFor=(stock:HoldingStock)=>watchEntryDecision(stock,sharedDecision,readBudget(),stocks);
   const [overviewRefreshKey, setOverviewRefreshKey] = useState(0);
   const [navigationTarget] = useState<HoldingsNavigationTarget | null>(() => target ?? readHoldingsNavigationTarget());
   const [initialViewContext] = useState(() => readHoldingsViewContext());
@@ -1620,6 +1626,8 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
     return selectedMarketSession?.market_active===true && saved?.revision===stock.current_analysis?.revision_id ? saved:undefined;
   }
   function watchBasis(stock:HoldingStock){
+    const common=decisionFor(stock);
+    if(common)return compactDate(common.date)+" 탐색 판정";
     const saved=watchJudgment(stock);
     return saved?quoteReceivedTime(saved.received)+" 조회 판단":stock.current_analysis?.close_assessment?compactDate(stock.current_analysis.market_date)+" 종가 기준":"";
   }
@@ -2606,7 +2614,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                               <small>{compactDate(stock.current_analysis?.market_date)} 기준</small>
                             </td>
                             <td className="holdings-decision-cell">
-                              <strong>{historyRecovery?.stockId === stock.stock_id ? "데이터 준비 필요" : stockDecisionText(stock,watchJudgment(stock))}</strong>
+                              <strong>{historyRecovery?.stockId === stock.stock_id ? "데이터 준비 필요" : stockDecisionText(stock,watchJudgment(stock),decisionFor(stock))}</strong>
                               {!stock.is_held && watchBasis(stock) && <small>{watchBasis(stock)}</small>}
                               {stock.is_held && stock.decision_context && isPlanEvent(stock.decision_context) && (
                                 <small>{stock.decision_context.previous_plan.label}</small>
@@ -2660,7 +2668,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                             <td className="holdings-decision-cell">
                               <strong>{historyRecovery?.stockId === stock.stock_id ? "데이터 준비 필요" : stock.is_held
                                 ? (detail?.stock_id===stock.stock_id && nextAction ? nextAction.title : "보유 관리")
-                                : stockDecisionText(stock,watchJudgment(stock))}</strong>
+                                : stockDecisionText(stock,watchJudgment(stock),decisionFor(stock))}</strong>
                               {!stock.is_held && watchBasis(stock) && <small>{watchBasis(stock)}</small>}
                               {stock.is_held && stock.decision_context && isPlanEvent(stock.decision_context) && (
                                 <small>{stock.decision_context.previous_plan.label}</small>
@@ -2846,7 +2854,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                   }}
                 />}
 
-              {page==="summary" && (!heldView || account) && <HoldingSnapshot stock={detail} nextAction={nextAction}
+              {page==="summary" && (!heldView || account) && <HoldingSnapshot stock={detail} entryDecision={decisionFor(detail)} nextAction={nextAction}
                 position={heldView?account:undefined} managed={selectedPlan} performance={receipt?.liveValuation ?? (snapshot?.previous && !usingLivePerformance?null:displayedPerformance)}
                 liveTime={receipt?.received ?? (usingLivePerformance?livePerformance?.quote?.received_at:undefined)}
                 proximity={receipt && receipt.received!==freshQuote?.received_at ? null : currentProximity}
@@ -2957,7 +2965,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                   <div className="holdings-watch-overview-head">
                     <div>
                       <span>저장된 분석 당시 판단</span>
-                      <strong>{selectedAnalysis ? stockDecisionText(detail,watchJudgment(detail)) : "분석 필요"}</strong>
+                      <strong>{selectedAnalysis ? stockDecisionText(detail,watchJudgment(detail),decisionFor(detail)) : "분석 필요"}</strong>
                       <p>{detail.decision_context?.entry.summary || detail.decision_context?.entry.decision_reason || "최신 분석에서 현재 조건을 확인하세요."}</p>
                     </div>
                     <div className="holdings-watch-date">

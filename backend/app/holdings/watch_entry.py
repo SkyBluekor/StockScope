@@ -1,5 +1,6 @@
 """Current-price observation of an existing watch thesis. Never submits orders."""
 from math import isfinite
+from app.decision.contract import PRICE_OBSERVATION
 
 from app.market.kst import now_kst
 from app.market.live_review import fresh, review
@@ -62,7 +63,7 @@ def assess_close(plan, reference_price):
         price = float(reference_price)
     except (TypeError, ValueError):
         price = 0
-    result = dict(date=plan["date"], revision=plan["revision"], price=price if isfinite(price) and price > 0 else None)
+    result = dict(**PRICE_OBSERVATION, date=plan["date"], revision=plan["revision"], price=price if isfinite(price) and price > 0 else None)
     if plan.get("saved_action") == "NO_TRADE":
         return dict(result, action="EXCLUDE", title="매수 제외", reason="저장 전략은 매수 제외")
     if not result["price"]:
@@ -96,7 +97,7 @@ def saved_close_assessment(row):
         rev = SimpleNamespace(snapshot=json.loads(row["snapshot_json"]), action_state=row["action_state"])
         return describe(rev, dict(row))["close_assessment"]
     except (ValueError, TypeError, KeyError, AttributeError):
-        return dict(date=row["market_date"], revision=row["revision_id"], action="DATA_REQUIRED",
+        return dict(**PRICE_OBSERVATION, date=row["market_date"], revision=row["revision_id"], action="DATA_REQUIRED",
                     title="분석 자료 필요", reason="저장 분석 확인 필요")
 
 
@@ -148,7 +149,7 @@ def observe(stock, plan, receipt, path):
     if not isfinite(value) or value<=0:
         return {"status":"STALE","reason":"유효한 현재가 확인 필요"}
     action, reason = assess_range(plan,value)
-    data = dict(status="READY", action=action, reason=reason, price=value,
+    data = dict(status="READY", **PRICE_OBSERVATION, action=action, reason=reason, price=value,
                 received=q.received_at.isoformat(),revision=plan["revision"],phase=session.phase)
     # Price exclusions need no new indicator computation. Only in-band
     # observations use the existing live engine, retaining its data checks.

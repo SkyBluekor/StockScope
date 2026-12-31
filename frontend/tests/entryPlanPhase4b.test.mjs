@@ -25,7 +25,8 @@ test("live sizing stays in plan budget, risk and same candidate identity",()=>{
   assert.match(planGate({...check,price:11000},p).reason,/상한/);
   assert.match(planGate({...check,price:9400},p).reason,/하한/);
   assert.match(planGate({...check,price:10001},p).reason,/호가/);
-  assert.match(planGate({...check,source:{candidate:{...row},stock:row}},p).reason,/식별/);
+  assert.equal(planGate({...check,source:{candidate:{...row},stock:row}},p).reason,"");
+  assert.match(planGate({...check,source:{candidate:{...row,strategy:"breakout"},stock:row}},p).reason,/식별/);
   assert.match(planGate(check,null).reason,/계획 확인/);
 });
 test("pending profit review and unallocated stocks cannot be upgraded by a quote",()=>{

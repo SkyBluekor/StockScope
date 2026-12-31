@@ -91,14 +91,15 @@ async function setup(page,{matched=false,additional=false,verifiedHistory=false,
           target1_price:14000,target2_price:15000}
       }}];
   }
-  if(allocation==="phase4b")oldResult.candidates[0].priority={...oldResult.candidates[0].priority,tier:"READY"};
+  if(allocation==="phase5-weak")oldResult.candidates[0].historical_evidence={...oldResult.candidates[0].historical_evidence,status:"WEAK",expectancy_pct:-1};
+  if(allocation)oldResult.candidates[0].priority={...oldResult.candidates[0].priority,tier:"READY"};
   if(expandedPool){
     const row=oldResult.candidates[0];
     const history={verified:true,sample_sufficient:true,status:"GOOD",sample_count:20,win_rate_pct:55,
       minimum_sample:10,period:{start:"2023-10-20",end:previousDate},exit_counts:{stop:9,target1:11},
-      market_regime_summary:[],warnings:[],average_net_return_pct:1.2,max_drawdown_pct:-10};
+      market_regime_summary:[],warnings:[],expectancy_pct:1.2,average_net_return_pct:1.2,max_drawdown_pct:-10};
     oldResult.expanded_review={checked:110,additional_scanned:320,ready:3,weak:1,insufficient:1,
-      candidates:[{...row,name:"추가 통과 종목",priority:undefined,historical_evidence:history}]};
+      candidates:[{...row,name:"추가 통과 종목",priority:undefined,review_tier:"READY",historical_evidence:history}]};
     oldResult.candidates=[{...row,code:"233333",historical_evidence:{...history,status:"WEAK"}}];
   }
   if(expandedPool==="backup"){
@@ -3857,7 +3858,7 @@ test("phase 3 saves completed decision evidence locally without activating resea
   await page.getByRole("button",{name:"10만",exact:true}).click();
   await expect.poll(()=>journalCalls.filter(x=>x.method==="POST").length).toBeGreaterThan(0);
   const payload=journalCalls.filter(x=>x.method==="POST").at(-1).body;
-  expect(payload.policy_version).toBe("PHASE3_EOD_COMPAT_V1");
+  expect(payload.policy_version).toBe("PHASE5A_ENTRY_CONTRACT_V1");
   expect(payload.amount).toBe(100000);
   expect(payload.rows.some(r=>r.gates.some(g=>g.code==="H5_EXPECTED"))).toBe(true);
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
@@ -3975,4 +3976,31 @@ test("phase 4C closed plan monitoring does not poll stock quotes and reuses comp
   expect(sessions-before).toBeLessThanOrEqual(2);
   await plan.getByRole("button",{name:"자동 감시 중지"}).click();
   expect([...pageErrors,...violations]).toEqual([]);
+});
+
+test("phase 5A same confirmed candidate uses the scanner exclusion in watched detail",async({page})=>{
+  await setup(page,{allocation:"phase5-weak"});
+  await positiveSeedHistory(page);
+  await page.getByRole("button",{name:"10만",exact:true}).click();
+  await expect(page.locator(".scanner-r03-row-state").first()).toContainText("매수 제외 · 전략 근거 약함");
+  const {stock}=await mockHoldingDetail(page,()=>"complete");
+  const analysis={...stock.current_analysis,market_date:previousDate,reference_price:"12000",
+    close_assessment:{date:previousDate,revision:stock.current_analysis.revision_id,price:12000,
+      action:"CHECK",title:"가격 조건 충족",reason:"가격 조건 충족 · 장중 전략 재확인 필요"}};
+  const watched={...stock,ticker:"145720",name:"가상 이전 후보",positions:[],is_held:false,current_analysis:analysis};
+  await page.route("**/api/holdings/stocks",r=>fulfill(r,[watched]));
+  await page.route("**/api/holdings/stocks/*/workspace-context",r=>fulfill(r,{
+    stock:watched,context_identity:{stock_id:stock.stock_id,market:watched.market,ticker:watched.ticker},
+    source_status:{ledger:{status:"VALID"},analysis:{status:"AVAILABLE"},decision:{status:"AVAILABLE"},watch:{status:"UNAVAILABLE"}},
+    current_state:{held:false,analysis_current_use_allowed:true,review_conditions:[]},
+    data_contract:{resources:{analysis_result:{status:"VALID"},ledger:{status:"VALID"}},actions:[]},performance:null,management:null,positions:[]}));
+  await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"CLOSED",market_active:false,quote_polling_allowed:false}));
+  await page.route("**/api/holdings/stocks/*/watch-suggestion*",r=>fulfill(r,{status:"READY",kind:"ABOVE",trigger:11000,stop:11000,target:14000,
+    date:previousDate,revision:analysis.revision_id,eligible:true,close_assessment:analysis.close_assessment}));
+  await page.getByRole("navigation",{name:"주요 기능"}).getByRole("button",{name:"내 종목",exact:true}).click();
+  await expect(page.getByRole("row").filter({hasText:"가상 이전 후보"})).toContainText("매수 제외");
+  const card=page.getByRole("region",{name:"관심 가격 비교"});
+  await expect(card).toContainText("매수 제외");
+  await expect(card).toContainText("전략 근거 약함");
+  await expect(card).toContainText("가격 관찰");
 });

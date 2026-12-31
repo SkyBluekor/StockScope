@@ -1,3 +1,5 @@
+import {useSyncExternalStore} from "react";
+import {currentEntrySnapshot,subscribeEntrySnapshot,entryDecisionTitle} from "../services/entryDecision";
 import { ReadingSwitch, MoreInfo } from "./ReadingMode";
 import { StockOutlook } from "./PriceOutlook";
 import type { ReactNode } from "react";
@@ -167,6 +169,10 @@ export default function StockAnalysisWorkspace({
   scenarioSettings,
   children,
 }: Props) {
+  const common=useSyncExternalStore(subscribeEntrySnapshot,currentEntrySnapshot);
+  const commonDecision=originEvidence&&common?.generatedAt===originEvidence.generatedAt?
+    common.rows.get(originEvidence.market+":"+originEvidence.code):undefined;
+  const originDecision=commonDecision?.date===originEvidence?.basisDate?commonDecision:undefined;
   const selectedStrategy = strategyAnalysis?.top_strategy ?? strategyAnalysis?.best_regular_strategy ?? null;
   const plan = strategyAnalysis?.risk_analysis.selected_plan ?? null;
   const summary = strategyAnalysis?.analysis_summary ?? null;
@@ -204,8 +210,8 @@ export default function StockAnalysisWorkspace({
         <section className="stock-analysis-data-state" aria-label="선택 당시 Scanner 판단">
           <div className="stock-analysis-resource-state">
             <span>당시 탐색 판단 · {formatDate(originEvidence.basisDate)}</span>
-            <strong>{originEvidence.action} · {originEvidence.strategy}</strong>
-            <small>{originEvidence.reason}</small>
+            <strong>{originDecision?entryDecisionTitle(originDecision):"전략 조건 · "+originEvidence.action} · {originEvidence.strategy}</strong>
+            <small>{originDecision?(originDecision.reason==="배분"?"확정 일봉 진입 계획":originDecision.reason):"최종 진입 판단 별도 · "+originEvidence.reason}</small>
             <small>조건 {originEvidence.passed ?? "?"}/{originEvidence.total ?? "?"}
               {originEvidence.rank != null ? " · 당시 순위 "+originEvidence.rank : ""}
               {" · 위험 "+(originEvidence.riskStatus === "REVIEW" ? "확인 필요" : originEvidence.riskStatus ?? "미확인")}</small>

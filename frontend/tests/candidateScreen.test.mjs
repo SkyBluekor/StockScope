@@ -16,10 +16,10 @@ const cases=[
   ["356680",27200,48,3.04,49,7.79],
 ];
 const rows=cases.map(([code,current_price])=>({code,current_price,data_date:date,action:"ENTRY_CANDIDATE",
-  historical_evidence:{verified:true,sample_sufficient:true,status:"FAIR"},
-  candidate_state:"READY",risk:{warning:false},entry_risk_guide:{action:{status:"ENTRY_CANDIDATE"},
-    risk:{available:true,status:"READY",reference_only:false,
-      invalidation_price:current_price-200,target1_price:current_price+300}}}));
+  historical_evidence:{verified:true,sample_sufficient:true,status:"FAIR",expectancy_pct:1},
+  candidate_state:"READY",priority:{tier:"READY"},risk:{warning:false},entry_risk_guide:{action:{status:"ENTRY_CANDIDATE"},
+    price_rule:{kind:"RANGE",range_low:current_price-150,range_high:current_price+100},risk:{available:true,status:"READY",reference_only:false,
+      invalidation_price:current_price-200,target1_price:current_price+1000}}}));
 const view=(probability,expected)=>({estimate:{probability:probability/100,expected},withoutBest:expected-.1});
 const observations=()=>new Map(rows.map((row,i)=>[row,{5:view(cases[i][2],cases[i][3]),10:view(cases[i][4],cases[i][5]),20:null}]));
 const run=(map,held=new Set(),limit,excluded=new Set())=>screenAllocation(rows,map,budget,held,date,limit,excluded,new Set(rows));
@@ -75,7 +75,7 @@ test("budget labels distinguish a blocked trade, missing data and the price to w
   assert.equal(result.actions.get(rows[5]),"매수 검토");
   const r=rows[4], finding=map.get(r);
   const absent={...r,historical_evidence:null};
-  const wait={...r,entry_risk_guide:{...r.entry_risk_guide,price_rule:{kind:"RANGE",range_low:4000,range_high:4150}}};
+  const wait={...r,code:"000001",entry_risk_guide:{...r.entry_risk_guide,price_rule:{kind:"RANGE",range_low:4000,range_high:4150}}};
   const held=screenAllocation([absent,wait],new Map([[absent,finding],[wait,finding]]),budget,new Set(),
     date,undefined,new Set(),new Set([absent]));
   assert.equal(held.actions.get(absent),"분석 미완료");

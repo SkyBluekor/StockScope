@@ -1,3 +1,4 @@
+import {canonical} from "../services/entryPolicy.ts";
 import { useEffect, useMemo, useState } from "react";
 import { fetchStockChart, type ScannerCandidate, type ScannerResponse, type StockChartResponse } from "../services/api";
 import type { Finding } from "../services/candidateScreen";
@@ -8,6 +9,19 @@ import { record } from "../services/outlookLedger";
 type Evidence = {chart:StockChartResponse; history:number[]} | "failed" | "missing";
 type Cache = {source: ScannerResponse | null; items: Map<ScannerCandidate,Evidence>};
 const retained=new WeakMap<ScannerResponse,Map<ScannerCandidate,Evidence>>();
+const historyCache=new Map<string,Map<string,Evidence>>();
+function sourceIdentity(source:ScannerResponse){
+  return source.input_fingerprint?.id&&source.generated_at&&!source.partial_data?
+    canonical([source.version,source.input_fingerprint.id,source.generated_at,source.market_scope,source.requested_as_of,source.strategy_selection_policy?.policy_hash]):null;
+}
+const rowIdentity=(row:ScannerCandidate)=>canonical([row.market,row.code,row.data_date,row.current_price]);
+function sharedHistory(source:ScannerResponse){
+  const key=sourceIdentity(source);
+  if(!key)return undefined;
+  let map=historyCache.get(key);
+  if(!map){map=new Map();historyCache.set(key,map);while(historyCache.size>4)historyCache.delete(historyCache.keys().next().value!);}
+  return map;
+}
 const calculatedByRow=new WeakMap<ScannerCandidate,Map<number,{chart:StockChartResponse;finding:Finding}>>();
 
 export function useCandidateScreen(source:ScannerResponse|null, rows:ScannerCandidate[], fee:number, auto:boolean) {
@@ -22,6 +36,8 @@ export function useCandidateScreen(source:ScannerResponse|null, rows:ScannerCand
     if (!source || !active || !rows.length) return;
     const existing=retained.get(source)??new Map<ScannerCandidate,Evidence>();
     retained.set(source,existing);
+    const shared=sharedHistory(source);
+    for(const row of rows){const cached=shared?.get(rowIdentity(row));if(!existing.has(row)&&cached)existing.set(row,cached);}
     if(cache.source!==source||existing.size>cache.items.size)setCache({source,items:new Map(existing)});
     const queue=rows.filter(row=>!existing.has(row));
     if (!queue.length) return;
@@ -47,6 +63,7 @@ export function useCandidateScreen(source:ScannerResponse|null, rows:ScannerCand
         }
         if(signal.aborted)return;
         existing.set(row,item);
+        if(typeof item!=="string")shared?.set(rowIdentity(row),item);
         setCache({source,items:new Map(existing)});
       }
     }
@@ -91,7 +108,7 @@ export function useCandidateScreen(source:ScannerResponse|null, rows:ScannerCand
     }catch{setStorageError(true);}
   },[expanded,cache,source,rows,fee,findings]);
   function reload(){
-    if(source)retained.delete(source);
+    if(source){retained.delete(source);const key=sourceIdentity(source);if(key)historyCache.delete(key);}
     setCache({source,items:new Map()});
     setRetry(n=>n+1);
   }

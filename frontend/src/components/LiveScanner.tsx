@@ -1,5 +1,5 @@
 import {recordEntryNotice,subscribeEntryMonitor,entryMonitorStatus} from "./entryMonitor";
-import {planGate,entryKey,type EntryPlan} from "../services/entryPlan";
+import {planGate,entryKey,savedPlanReason,type EntryPlan} from "../services/entryPlan";
 import ConditionalPlans from "./ConditionalPlans";
 import {useEffect,useMemo,useState,useRef,useSyncExternalStore,type ReactNode} from "react";
 import {type ScannerResponse,type ExplorationRow} from "../services/api";
@@ -226,9 +226,11 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
     if(closeGap) verdict.hold="시장 자료·기준일 확인 필요";
     if(!holdingsReady) verdict.hold="보유 여부 확인 필요";
     const planCheck=planGate(check,entryPlan);
+    const savedReason=closed&&!verdict.hold?.includes("시장 자료")&&holdingsReady&&!closeGap&&!scan.partial_data?savedPlanReason(check,entryPlan):undefined;
+    if(savedReason&&savedReason!=="배분")verdict.hold=savedReason;
     if(!verdict.hold)verdict.hold=planCheck.reason;
     if(held) verdict.hold=expired?"시세 만료":heldLevels?.get(r.source.stock.code)??"보유 중 · 관리 계획 확인";
-    return {...check,held,verdict,expired,planCheck,state:resultState(check,verdict,evidence,!!closed,expired,held)};
+    return {...check,held,verdict,expired,planCheck,savedReason,state:resultState(check,verdict,evidence,!!closed,expired,held,savedReason)};
   });
   const originals=rows.filter(r=>!r.expired && r.source.sample!=null && r.source.candidate?.action==="ENTRY_CANDIDATE" &&
     r.quote?.change_rate?.trim() && Number.isFinite(Number(r.quote.change_rate)));
@@ -336,7 +338,7 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
           <button type="button" className="live-open" onClick={()=>setChosen(stock.code)} aria-label={stock.name+" 상세 보기"}>
             <span><b>{stock.name}</b><small>{held?"보유 중":rotation?.codes[0]===stock.code?"테마 5일 상승률 1위":strength(stock.code)?.key || quote?.industry || stock.market}</small></span>
             <span><b>{won(price)}</b><small>{check.close?check.close.date+" 종가":clock.format(Date.parse(quote!.received_at))+" "+(expired?"이전 조회":"조회")}</small></span>
-            <span><b className={verdict.hold||!(closed&&!historical||actionable(quote))?"":"reviewable"}>{held?"계획 확인":!closed&&!actionable(quote)&&!verdict.hold?"당시 매수 검토":liveAction(check,verdict.hold,!!closed)}</b>
+            <span><b className={verdict.hold||!(closed&&!historical||actionable(quote))?"":"reviewable"}>{held?"계획 확인":!closed&&!actionable(quote)&&!verdict.hold?"당시 매수 검토":liveAction(check,verdict.hold,!!closed,check.savedReason)}</b>
               <small>{!held && check.group===3 && verdict.hold===check.label && !expired ? check.condition.reference : verdict.hold || (closed?"일봉 계획·가격·위험 확인 · 장중 재검증":verdict.signal?.crossing?"20일선 회복":"가격·전략·손익비·계획 배분 충족")}</small>{verdict.signal?.alternative && !held && !expired && <small>장중 다른 전략 포착 · 검증 전</small>}</span>
           </button>
           <button type="button" onClick={()=>held?openHolding(stock):setChosen(stock.code)}>{held?"내 종목":"상세"} ›</button>
@@ -354,7 +356,7 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
       const risk=candidate?.entry_risk_guide?.risk;
       const watching=owner(stock)?.watch_enabled;
       const previous=busy||!closed&&!actionable(quote);
-      const label=liveAction(selected,verdict.hold,!!closed);
+      const label=liveAction(selected,verdict.hold,!!closed,selected.savedReason);
       const priceBasis=selected.close?selected.close.date+" KRX 종가":clock.format(Date.parse(quote!.received_at))+" 조회"+(quote!.provider_timestamp?"":" · 체결 시각 미확인");
       return <Selection stock={stock} close={()=>setChosen("")}>
         <div className="drawer-price"><strong>{won(price)}</strong> <small>{priceBasis} · {session}</small></div>
