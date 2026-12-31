@@ -1149,3 +1149,10 @@
 /* 4C: actionable decision first; condition count is secondary evidence. */
 .scanner-workspace .scanner-compare-judgement > strong {font-size:12px;font-weight:500;color:var(--text-subtle)}
 .scanner-workspace .scanner-compare-judgement .scanner-ux2-row-next .scanner-r03-row-state {font-size:14px;font-weight:700;color:var(--text-primary)}
+
+/* Phase 5B: distinguish the selected data basis and diagnosis controls. */
+.scanner-ux2-result-identity .scan-mode-heading{font-weight:600;color:var(--text-primary)}
+.scanner-category-group .scan-diagnostic-toggle{border-style:dashed;color:var(--text-secondary)}
+.scanner-category-group .scan-diagnostic-toggle[aria-expanded="true"]{border-style:solid;color:var(--text-primary)}
+.scanner-category-group button:focus-visible,.scanner-mode-switch:focus-visible{outline:2px solid var(--accent-primary);outline-offset:2px}
+@media(max-width:640px){.scanner-category-group{gap:5px}}

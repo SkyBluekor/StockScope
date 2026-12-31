@@ -73,7 +73,7 @@ export function ExtraStocks({ rows, cap, fee, onAnalyze }: {
   const [limit, setLimit] = useState(5);
   if (!rows.length) return null;
   return <details className="seed-extra">
-    <summary>예산에 맞는 다른 종목 {rows.length}개</summary>
+    <summary>예산 조건만 충족한 참고 종목 {rows.length}개</summary>
     <p>기본 추천 밖의 1차 분석 종목이에요. 추천 성과에 포함되지 않아요.</p>
     {rows.slice(0, limit).map(row => <button type="button" className="seed-stock" key={row.market + row.code}
       onClick={() => onAnalyze(row)}>

@@ -1,3 +1,4 @@
+import {reviewVisible} from "../services/reviewVisibility";
 import {buildEntrySnapshot,publishEntrySnapshot} from "../services/entryDecision";
 import {configureEntryMonitor,holdingIdentity} from "./entryMonitor";
 import ConditionalPlans from "./ConditionalPlans";
@@ -1833,12 +1834,13 @@ export default function ScannerPanel({
     if (!reason || !action) return undefined;
     return reason.startsWith(action) || reason==="비교 중" ? reason : action+" · "+reason;
   }
-  const [category,setCategory] = useState("완료");
+  const [category,setCategory] = useState("검토 대상");
+  const [diagnostics,setDiagnostics]=useState(false);
   const filters=useMemo(()=>{
     const primary=comparisonPool;
     const buckets=new Map<string,ScannerCandidate[]>([["전체",primary]]);
     if (review) {
-      buckets.set("완료",comparisonPool.filter(row=>!["분석 미완료","분석 중"].includes(review.actions.get(row)??"")));
+      buckets.set("검토 대상",comparisonPool.filter(row=>reviewVisible(row,review,budget.fee)));
       for (const label of ["매수 검토","가격 대기","관심","분석 중","분석 미완료","매수 제외","이미 보유","직접 제외"]) {
         const group=comparisonPool.filter(row=>review.actions.get(row)===label);
         if (group.length || label==="매수 검토") buckets.set(label,group);
@@ -1848,15 +1850,16 @@ export default function ScannerPanel({
       buckets.set("대기·주의",comparisonPool.filter(r=>!entries.has(r)));
     }
     return buckets;
-  },[comparisonPool,review,entries]);
-  const activeCategory=filters.has(category)?category:review?"완료":"전체";
+  },[comparisonPool,review,entries,budget.fee]);
+  const activeCategory=filters.has(category)?category:review?"검토 대상":"전체";
   const [keyword,setKeyword] = useState("");
   function clearFilters() {
-    setCategory("완료");
+    setCategory("검토 대상");
+    setDiagnostics(false);
     setKeyword("");
   }
   useEffect(clearFilters,[result]);
-  const narrowed = keyword.trim() !== "" || activeCategory !== (review?"완료":"전체");
+  const narrowed = keyword.trim() !== "" || activeCategory !== (review?"검토 대상":"전체");
   const comparisonRows = useMemo(()=>{
     const query = keyword.replace(/\s/g,"").toLowerCase();
     const group=filters.get(activeCategory)!;
@@ -1869,6 +1872,7 @@ export default function ScannerPanel({
   function openComparison(row: ScannerCandidate, days?: Horizon) {
     if (!comparisonRows.includes(row)) {
       setKeyword("");
+      setDiagnostics(true);
       setCategory(filters.get("전체")?.includes(row)?"전체":
         (review?.actions.get(row)??"전체"));
     }
@@ -2305,11 +2309,12 @@ export default function ScannerPanel({
         <>
           <section id="scanner-candidate-list" tabIndex={-1} className="scanner-result-summary scanner-ux2-result-strip" aria-label="종목 찾기 결과 요약">
             <div className="scanner-ux2-result-identity">
-              {cap === null ? <strong>반환 후보 <b>{allCandidates.length}개</b></strong>
+              {review&&<small>{comparisonPool.length}개 비교 · 검토 대상 {filters.get("검토 대상")?.length??0}개 · 자료 확인 중/불가 {(filters.get("분석 중")?.length??0)+(filters.get("분석 미완료")?.length??0)}개</small>}
+              {cap === null ? <strong>전략 참고 후보 <b>{allCandidates.length}개</b></strong>
                 : <strong>{additional.length ? "예산 내 기본 후보" : "예산 내 후보"} <b>{affordable.length} / {allCandidates.length}개</b></strong>}
               {preparationItems.length > 0 && <small className="scanner-ux2-result-alert">일부 시장 자료 부족 · 제한된 탐색 결과</small>}
               {jobBusy && <small className="scanner-ux3-global-ai-state">이전 결과 · 새 분석 중</small>}
-              <span>{analysisDataDate ? formatDate(analysisDataDate) + " 확정 일봉" : "분석 기준일 확인 필요"} · 다음 거래 계획</span>
+              <span className="scan-mode-heading">{analysisDataDate ? formatDate(analysisDataDate) + " 확정 일봉" : "분석 기준일 확인 필요"} · 다음 거래 계획</span>
               {analysisDateMismatch && <small className="scanner-ux2-result-alert">시장별 기준일이 달라요.</small>}
               {restoredFromSession && <small>이전 결과</small>}
               {!result.candidate_recheck && !busy && liveNote && <small>{liveNote}</small>}
@@ -2484,7 +2489,7 @@ export default function ScannerPanel({
                 <TabIcon name="scanner"/> {expansion?.failed ? "추가 검증 실패 · 다시 시도" : expansion?"범위 넓혀 다시 찾기":"후보 더 찾기"}
               </button>}
             {expansion && !expansion.failed && allocationDate && <details className="seed-note expanded-summary">
-              <summary>추가 검토 {expansion.checked}개 · 예산 내 비교 후보 {extra.length}개</summary>
+              <summary>추가 정밀 검증 {expansion.checked}개 · 이번 비교 추가 {extra.length}개</summary>
               <p>기본 목록 밖에서 진입 조건을 충족한 {expansion.ready}개를 3년간 검증했어요.
                 근거 약함 {expansion.weak}개 · 자료 부족 {expansion.insufficient}개 · 양호·보통 {expansion.candidates.length}개</p>
               <p>거래대금순으로 {expansion.additional_scanned}개를 더 탐색했어요. 추가 후보는 아래 목록 맨 위에서 확인할 수 있어요.</p>
@@ -2492,7 +2497,7 @@ export default function ScannerPanel({
             {!result.exploration_rows && !expansion && <p className="seed-note">{result.partial_data
               ? "시장 자료가 부족해 기본 후보만 확인했어요."
               : "기본 후보만 확인했어요. 후보 더 찾기로 탐색 범위를 넓혀 보세요."}</p>}
-            <ConditionalPlans plan={entryPlan}/>
+            <ConditionalPlans plan={entryPlan} compact/>
             <SeedPortfolio pending={review?.pending} plan={allocation} budget={budget} date={allocationDate}
               riskPct={riskPct} setRiskPct={setRiskPct} limit={limitWon}
               onSelect={row=>{clearFilters();openComparison(row);}} />
@@ -2504,13 +2509,18 @@ export default function ScannerPanel({
               "범위 확대 · "+reserve.scanned+"개 더 탐색 · "+(expanded?"예산 내 "+backups.length+"개 "+(review?.pending?"검증 중":"검증 완료"):"추가 적격 후보 없음"):
               "추가로 분석할 종목 없음"}
           </small>}
+          
           <QuantDecisionJournal snapshot={journalSnapshot}/>
           {comparisonPool.length > 0 && <div className="candidate-filters">
             <div className="scanner-category-group" role="group" aria-label="분석 당시 후보 구분">
-              {[...filters].map(([label,group])=>
+              {[...filters].filter(([label])=>!review||["검토 대상","매수 검토"].includes(label)).map(([label,group])=>
                 <button type="button" key={label} aria-pressed={activeCategory===label} onClick={()=>setCategory(label)}>
                   {label} <b>{group.length}</b>
                 </button>)}
+              {review&&<button type="button" className="scan-diagnostic-toggle" aria-expanded={diagnostics}
+                onClick={()=>{setDiagnostics(!diagnostics);if(diagnostics)clearFilters();}}>분석 진단 {comparisonPool.length-(filters.get("검토 대상")?.length??0)}개 {diagnostics?"접기":"보기"}</button>}
+              {review&&diagnostics&&[...filters].filter(([label])=>!["검토 대상","매수 검토"].includes(label)).map(([label,group])=>
+                <button type="button" key={label} aria-pressed={activeCategory===label} onClick={()=>setCategory(label)}>{label} <b>{group.length}</b></button>)}
             </div>
             <label><TabIcon name="scanner"/><input type="search" aria-label="후보 내 검색" placeholder="종목명 · 코드"
               value={keyword} onChange={e=>setKeyword(e.currentTarget.value)}/></label>
@@ -2522,8 +2532,8 @@ export default function ScannerPanel({
               onOpen={openComparison}/>}
           {comparisonPool.length > 0 && !comparisonRows.length ? (
             <section className="scanner-no-candidate" role="status">
-              <strong>{keyword.trim() ? "일치하는 후보가 없어요." : "이 조건에 맞는 후보가 없어요."}</strong>
-              <button type="button" onClick={clearFilters}>전체 후보 보기</button>
+              <strong>{keyword.trim() ? "일치하는 후보가 없어요." : review?.pending ? "자료 확인 중 · 완료 후 검토 대상 표시" : review&&activeCategory==="검토 대상" ? "현재 검토할 수 있는 종목이 없어요." : "이 조건에 맞는 후보가 없어요."}</strong>
+              {review&&activeCategory==="검토 대상"&&!keyword.trim()?<button type="button" onClick={()=>{setDiagnostics(true);setCategory("전체");}}>분석 진단 보기</button>:<button type="button" onClick={clearFilters}>검토 대상으로 돌아가기</button>}
             </section>
           ) : cap !== null && !comparisonPool.length && allCandidates.length > 0 ? (
             <section className="scanner-no-candidate" role="status">

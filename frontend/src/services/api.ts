@@ -1448,7 +1448,7 @@ export async function fetchStockChart(
     } catch {
       // keep fallback message
     }
-    throw new Error(message);
+    throw new ApiError(message,{status:response.status,retryable:response.status===429||response.status>=500,retryAfter:Number(response.headers.get("Retry-After"))||null});
   }
   return response.json() as Promise<StockChartResponse>;
 }

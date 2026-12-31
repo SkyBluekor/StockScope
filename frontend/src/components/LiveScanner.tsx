@@ -118,6 +118,7 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
   const lastRequest=useRef(request);
   const [now,setNow]=useState(Date.now);
   const [tab,setTab]=useState(memory.tab);
+  const [showDiagnostic,setShowDiagnostic]=useState(false);
   const [chosen,setChosen]=useState("");
   const owner=(stock:ExplorationRow)=>managed.get(stock.market+"-"+stock.code);
   const page=useMemo(()=>pool.slice(offset,offset+PAGE_SIZE),[pool,offset]);
@@ -245,7 +246,10 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
     }
   },[live,closed,historical,entryPlan,snapshot,holdingsReady,ready,viewKey]);
   const crowded=groups.find(g=>ready.filter(c=>g.codes.has(c.source.stock.code)).length>1);
-  const visible=affordable.filter(r=>r.state==="complete"&&(!activeGroup||activeGroup.codes.has(r.source.stock.code)));
+  const completeRows=affordable.filter(r=>r.state==="complete"&&(!activeGroup||activeGroup.codes.has(r.source.stock.code)));
+  const actionableRows=completeRows.filter(r=>r.held||!r.verdict.hold||!!entryPlan?.entries.has(entryKey(r.source.stock))&&(planOnly||/가격 대기|매수 대기|진입 가격 미달|계획 진입 하한가 대기/.test(liveAction(r,r.verdict.hold,!!closed,r.savedReason)+" "+r.verdict.hold)));
+  const hiddenComplete=completeRows.filter(r=>!actionableRows.includes(r));
+  const visible=showDiagnostic?completeRows:actionableRows;
   const tabs:Record<string,typeof rows>={"전체":visible,"검토":visible.filter(r=>!r.held&&(closed&&!historical||actionable(r.quote))&&!r.verdict.hold),
     "대기":visible.filter(r=>!r.held && r.verdict.hold),"보유":visible.filter(r=>r.held)};
   // Group actual eligibility ahead of conditional and excluded rows; within
@@ -291,7 +295,7 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
           {g.market} · {g.name} · {g.phase}</option>)}</select>}
       </div>
     </details>}
-    <ConditionalPlans plan={entryPlan}/>
+    <ConditionalPlans plan={entryPlan} compact/>
     {(planOnly||!!entryPlan?.entries.size)&&<button type="button" aria-pressed={planOnly} disabled={busy} onClick={()=>{
       setPlanOnly(!planOnly);setDiscoveryMode(false);setRotation(undefined);setFilter("");setTab("전체");run(0);
     }}>{planOnly?"전체 후보로 돌아가기":"계획 종목 자동 확인"}</button>}
@@ -329,6 +333,10 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
         {notQuoted.map(({source:{stock},reason})=><div key={stock.code} className="live-missing"><b>{stock.name}</b><small>{reason}</small></div>)}
         {needsHistory && <button type="button" disabled={busy} onClick={repairHistory}>일봉 자료 보완 후 다시 분석</button>}
         <button type="button" disabled={busy} onClick={()=>run(offset,true)}>다시 확인</button>
+      </details>}
+      {!!hiddenComplete.length&&<details className="live-note"><summary>검토 목록에서 제외 {hiddenComplete.length}개 · 이유 보기</summary>
+        {hiddenComplete.map(r=><div key={r.source.stock.market+r.source.stock.code} className="live-missing"><b>{r.source.stock.name}</b><small>{r.verdict.hold}</small></div>)}
+        <button type="button" onClick={()=>{setShowDiagnostic(!showDiagnostic);setTab("전체");}}>{showDiagnostic?"검토 목록으로 돌아가기":"제외 후보 상세 목록 보기"}</button>
       </details>}
       {notice && <small role="status">{notice}</small>}
       {!invalid && shown.map(check=>{

@@ -63,6 +63,18 @@ function fulfill(route,data,status=200) {
   return route.fulfill({status,contentType:"application/json",
     headers:{"cache-control":"no-store"},body:JSON.stringify(data)});
 }
+async function dailyDiagnostics(page,category="전체"){
+  const group=page.getByRole("group",{name:"분석 당시 후보 구분"});
+  const toggle=group.getByRole("button",{name:/분석 진단/});
+  if(await toggle.getAttribute("aria-expanded")!=="true")await toggle.click();
+  if(category)await group.getByRole("button",{name:new RegExp("^"+category+" ")}).click();
+}
+async function liveDiagnostics(live){
+  const summary=live.locator("summary").filter({hasText:/검토 목록에서 제외/});
+  await expect(summary).toBeVisible();
+  if(!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();
+  await live.getByRole("button",{name:"제외 후보 상세 목록 보기"}).click();
+}
 async function setup(page,{matched=false,additional=false,verifiedHistory=false,richList=false,seed=false,allocation=false,expandedPool=false,legacyPolicy=false,featureResponse=null}={}) {
   const calls=[],violations=[],pageErrors=[],journalCalls=[];
   page.on("pageerror",error=>pageErrors.push(String(error)));
@@ -952,7 +964,7 @@ test("UX-01 tracking shows existing records first and aligns numeric comparisons
 test("UX-02 scanner separates featured and additional returned candidates",async({page})=>{
   const {calls,violations}=await setup(page,{additional:true});
   const summary=page.getByRole("region",{name:"종목 찾기 결과 요약"});
-  await expect(summary).toContainText("반환 후보 2개");
+  await expect(summary).toContainText("전략 참고 후보 2개");
   await expect(summary).toContainText("상단 1개 · 추가 1개");
   await expect(page.getByRole("tab",{name:"후보 목록 · 2개",exact:true})).toBeVisible();
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
@@ -1164,7 +1176,7 @@ test("UX-R03 rich Scanner keeps risk and action visible, details progressive",as
   const {calls,violations}=await setup(page,{richList:true,verifiedHistory:true});
   const detail=page.locator(".scanner-selected-detail");
   const decision=detail.getByRole("region",{name:"선택한 종목의 쉬운 판단"});
-  await expect(page.getByRole("region",{name:"종목 찾기 결과 요약"})).toContainText("반환 후보 15개");
+  await expect(page.getByRole("region",{name:"종목 찾기 결과 요약"})).toContainText("전략 참고 후보 15개");
   await expect(decision).toContainText("6/9 조건 충족");
   await expect(decision.locator(".scanner-r03-key-reasons").getByText(/합성 중요 위험 경고/)).toBeVisible();
   await expect(decision.getByText("현재 가격 미확인 · 지금 진입 판단 불가",{exact:true})).toBeVisible();
@@ -2427,8 +2439,9 @@ test("seed budget filters original and extended rows and preserves sample order"
   await page.getByLabel("분산 종목 수").selectOption("2");
   await expect(input).toHaveValue("20,000");
   const incomplete=page.getByRole("group",{name:"분석 당시 후보 구분"}).getByRole("button",{name:/분석 미완료/});
-  await expect(incomplete).toBeVisible();
   await expect(page.locator(".scanner-compare-row")).toHaveCount(0);
+  await dailyDiagnostics(page,null);
+  await expect(incomplete).toBeVisible();
   await incomplete.click();
   await expect(page.locator(".scanner-compare-row")).toHaveCount(1);
   await expect(page.locator(".scanner-compare-rank")).toHaveText("2");
@@ -2586,7 +2599,7 @@ test("quick budget, entry filter and name or code search preserve source order a
   await query.fill("012345");
   await expect(page.getByText("일치하는 후보가 없어요.")).toBeVisible();
   await expect(page.locator(".scanner-selected-detail")).toHaveCount(0);
-  await filters.getByRole("button",{name:/분석 미완료/}).click();
+  await dailyDiagnostics(page,"분석 미완료");
   await expect(page.locator(".scanner-compare-rank")).toHaveText("2");
   await query.fill("소 액");
   await expect(page.locator(".scanner-selected-head")).toContainText("가상 소액 후보");
@@ -2734,7 +2747,10 @@ test("loss limits size only the simulated positions including fees",async({page}
   await expect(page.locator(".scanner-selected-detail .seed-plan")).toContainText("가상 배분 1주");
   await select.getByRole("button",{name:"1%"}).click();
   await expect(plan).toContainText("가상 배분 0 / 1종목");
+  await expect(page.locator(".scanner-compare-row")).toHaveCount(0);
+  await dailyDiagnostics(page,"매수 제외");
   await expect(page.locator(".scanner-compare-judgement").first()).toContainText("매수 제외 · 손실 한도 초과");
+  await page.getByRole("button",{name:"초기화",exact:true}).click();
   await select.getByRole("button",{name:"기본"}).click();
   await expect(plan).toContainText("8주");
   await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toBeVisible();
@@ -2783,6 +2799,7 @@ test("high win frequency still warns when modeled losses outweigh gains",async({
   await expect(pick).toContainText("79%");
   await expect(pick).toContainText("-0.62%");
   await expect(pick).toContainText("매수 제외");
+  await dailyDiagnostics(page,"매수 제외");
   await expect(page.locator(".scanner-selected-detail .seed-plan")).toContainText("매수 제외 · 5일 기대수익 부족");
   await expect(page.locator(".profit-reason")).toContainText("5일 기대수익 부족");
   await expect(page.locator(".seed-portfolio")).toContainText("가상 배분 0 / 1종목 · 투자 0원 · 현금 100,000원");
@@ -2802,7 +2819,7 @@ test("Budget screen holds cash on failed reads, recovers, excludes manually and 
   await page.route("**/api/stocks/145720/chart?*",route=>fulfill(route,{detail:"조회 실패"},503),{times:2});
   await page.getByRole("button",{name:"10만",exact:true}).click();
   const shortlist=page.getByRole("region",{name:"배분 검토"});
-  await expect(shortlist).toContainText("분석 미완료 1개");
+  await expect(shortlist).toContainText("자료 확인 불가 1개");
   const panel=page.locator(".profit-compare");
   await panel.locator("summary").click();
   await expect(panel).toContainText("조회 실패");
@@ -2836,9 +2853,9 @@ test("Extra verified rows can fill an empty allocation without changing the orig
   await positiveSeedHistory(page);
   await page.route("**/api/stocks/233333/chart?*",route=>fulfill(route,{bars:[]}));
   await page.getByRole("button",{name:"10만",exact:true}).click();
-  await expect(page.locator(".expanded-summary")).toContainText("추가 검토 110개 · 예산 내 비교 후보 1개");
+  await expect(page.locator(".expanded-summary")).toContainText("추가 정밀 검증 110개 · 이번 비교 추가 1개");
   await expect(page.locator(".profit-pick")).toContainText("추가 · 추가 통과 종목 · 8주");
-  await expect(page.locator(".scanner-selected-head")).toContainText("가상 이전 후보");
+  await expect(page.locator(".scanner-selected-head")).toContainText("추가 통과 종목");
   const panel=page.locator(".profit-compare");
   await panel.locator("summary").first().click();
   await expect(panel).toContainText("전략 근거 약함");
@@ -2866,12 +2883,14 @@ test("Budget list separates six base and three extended rows by completed eviden
   const detail=page.locator(".scanner-selected-detail");
   const head=detail.locator(".scanner-selected-head");
   await expect(page.locator(".profit-pick")).toContainText("추가 통과 종목 · 2주");
-  await expect(list.locator(".scanner-compare-row")).toHaveCount(7);
+  await expect(list.locator(".scanner-compare-row")).toHaveCount(1);
+  await dailyDiagnostics(page,"전체");
+  await expect(list.locator(".scanner-compare-row")).toHaveCount(9);
   await expect(list.locator(".scanner-compare-row").first()).toContainText("추가 통과 종목");
   await expect(list.locator(".scanner-compare-row").first()).toContainText("배분 2주");
-  await expect(list.locator(".scanner-compare-rank")).toHaveText(["+","·","·","·","·","·","·"]);
+  await expect(list.locator(".scanner-compare-rank").first()).toHaveText("+");
   await expect(list.locator(".scanner-s30-group-heading")).toContainText("6/18");
-  await page.getByRole("group",{name:"분석 당시 후보 구분"}).getByRole("button",{name:"분석 미완료 2"}).click();
+  await dailyDiagnostics(page,"분석 미완료");
   await expect(list.locator(".scanner-compare-row")).toHaveCount(2);
   await list.getByRole("button",{name:/추가 관찰 B 선택/}).click();
   await expect(head).toContainText("추가 관찰 B");
@@ -2891,6 +2910,7 @@ test("Budget list separates six base and three extended rows by completed eviden
   await expect(head).toContainText("추가 통과 종목");
   await expect(detail.getByRole("tab",{name:"요약"})).toHaveAttribute("aria-selected","true");
   await expect(detail).toContainText("가상 배분 2주");
+  await dailyDiagnostics(page,"전체");
   await list.getByRole("button",{name:/가상 이전 후보 선택/}).click();
   await expect(head).toContainText("표시 1번");
   await expect(detail.getByRole("tab",{name:"AI 검토"})).toHaveCount(1);
@@ -3204,8 +3224,9 @@ test("Live search uses after-market prices and keeps stale, mismatched and unaff
   await page.setViewportSize({width:390,height:844});
   expect(await live.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(2);
   await page.setViewportSize({width:1280,height:800});
-  await expect(live).toContainText("11,500원");
   await expect(live).toContainText("현재 매수 검토 가능 후보 없음");
+  await liveDiagnostics(live);
+  await expect(live).toContainText("11,500원");
   await expect(live).toContainText("20일 고점을 넘었다가 다시 밀림");
   await live.locator(".live-open").filter({hasText:"11,500원"}).click();
   await live.locator("dialog summary").first().click();
@@ -3327,6 +3348,7 @@ test("Closed search distinguishes the stored cohort from last prices and preserv
   await page.getByRole("button",{name:"최신 시세로 찾기"}).click();
   const live=page.getByRole("region",{name:"현재가 탐색"});
   await expect(live).toContainText("거래 종료 · 확정 종가 기준");
+  await liveDiagnostics(live);
   await expect(live.locator(".live-open")).toHaveCount(1);
   await expect(live).toContainText("검토 0");
   await live.getByRole("button",{name:/^대기 /}).click();
@@ -3357,6 +3379,8 @@ test("Budget fallback compares verified reserve once, deduplicates and retries a
   await expect(page.locator(".profit-picks")).toContainText("범위 확대 종목 · 8주");
   await expect(page.locator(".reserve-status")).toContainText("160개 더 탐색 · 예산 내 1개 검증 완료");
   await expect(page.locator(".candidate-filters")).toContainText("매수 검토 1");
+  await expect(page.locator(".scanner-compare-row")).toHaveCount(1);
+  await dailyDiagnostics(page,"전체");
   await expect(page.locator(".candidate-filters")).toContainText("매수 제외 1");
   await expect(page.locator(".scanner-compare-row")).toHaveCount(2);
   await page.locator(".profit-pick").click();
@@ -3575,6 +3599,7 @@ test("Round expiry retains completed snapshot and does not poll each quote",asyn
   await page.getByRole("button",{name:"최신 시세로 찾기"}).click();
   const live=page.getByRole("region",{name:"현재가 탐색"});
   await expect(live).toContainText("KIS 통합 3/3개 확인");
+  await liveDiagnostics(live);
   const before=await live.locator(".live-open").count();
   expect(before).toBeGreaterThan(0);
   await page.clock.runFor(20000);
@@ -3684,6 +3709,7 @@ test("Intraday discovery reviews new symbols not present in saved scanner and bi
   await expect(live).not.toContainText("매수 검토 가능 1개");
   expect(receipt).toBe(time);
   const callsBefore=reviewCalls;
+  await liveDiagnostics(live);
   const row=live.getByRole("button",{name:"장중 신규 가상 종목 상세 보기"});
   await row.click();
   price=9700;
@@ -3722,6 +3748,7 @@ test("Slow quote does not publish partial results or restart completed peers",as
     expect([...counts.values()]).toEqual([1,1,1]);
     unblock();
     await expect(live).toContainText("KIS 통합 3/3개 확인");
+    await liveDiagnostics(live);
     await expect(live.locator(".live-open").first()).toBeVisible();
   }finally{unblock();}
 });
@@ -3751,6 +3778,9 @@ test("Latest scan shows completed outcomes only, with delayed and missing review
     await expect(live.locator(".live-open")).toHaveCount(0);
     await expect(live).toContainText("후보 분석 중 · 완료 후 표시");
     unblock();
+    await expect(live.locator("summary").filter({hasText:/검토 목록에서 제외/})).toBeVisible();
+    await expect(live.locator(".live-open")).toHaveCount(0);
+    await liveDiagnostics(live);
     await expect(live.locator(".live-open")).toHaveCount(1);
     await expect(live.locator(".live-open").first()).toContainText("돌파 실패");
     const detail=live.getByLabel("판단 제외 상세");
@@ -3792,6 +3822,8 @@ test("Whole page remains unpublished while a later review batch is pending",asyn
     await expect(live.locator(".live-open")).toHaveCount(0);
     await expect(live).toContainText("후보 분석 중 · 완료 후 표시");
     release();
+    await expect(live).toContainText("분석 완료");
+    await liveDiagnostics(live);
     await expect(live.locator(".live-open").first()).toBeVisible();
     await expect(live).toContainText("분석 완료");
     expect(requests).toBe(2);
@@ -3982,6 +4014,9 @@ test("phase 5A same confirmed candidate uses the scanner exclusion in watched de
   await setup(page,{allocation:"phase5-weak"});
   await positiveSeedHistory(page);
   await page.getByRole("button",{name:"10만",exact:true}).click();
+  await expect(page.locator(".profit-picks")).toContainText("매수 검토 0개");
+  await expect(page.locator(".scanner-compare-row")).toHaveCount(0);
+  await dailyDiagnostics(page,"매수 제외");
   await expect(page.locator(".scanner-r03-row-state").first()).toContainText("매수 제외 · 전략 근거 약함");
   const {stock}=await mockHoldingDetail(page,()=>"complete");
   const analysis={...stock.current_analysis,market_date:previousDate,reference_price:"12000",
@@ -4003,4 +4038,25 @@ test("phase 5A same confirmed candidate uses the scanner exclusion in watched de
   await expect(card).toContainText("매수 제외");
   await expect(card).toContainText("전략 근거 약함");
   await expect(card).toContainText("가격 관찰");
+});
+
+test("phase 5B diagnostics require deliberate reveal and permanent failure is not retried",async({page})=>{
+  await setup(page,{allocation:true,seed:true});
+  let transient=0,permanent=0;
+  const bars=Array.from({length:321},(_,i)=>({date:new Date(Date.parse(previousDate)-(320-i)*86400000).toISOString().slice(0,10),close:"12000",volume:"10000",open:i%30===1?"12100":"11600"}));
+  await page.route("**/api/stocks/145720/chart?*",r=>{transient++;return transient===1?fulfill(r,{detail:"temporary"},503):fulfill(r,{ticker:"145720",market:"KOSPI",range:"3y",source:"MARKET_STORE_CONFIRMED_EOD",bars,session_breaks:[],to_date:previousDate});});
+  await page.route("**/api/stocks/012345/chart?*",r=>{permanent++;return fulfill(r,{detail:"not found"},404);});
+  await page.getByRole("button",{name:"10만",exact:true}).click();
+  await expect(page.locator(".profit-picks")).toContainText("매수 검토 1종목");
+  await expect(page.locator(".scanner-compare-row")).toHaveCount(1);
+  await expect(page.locator(".scanner-compare-row")).not.toContainText("가상 소액 후보");
+  expect(transient).toBe(2);
+  expect(permanent).toBe(1);
+  await dailyDiagnostics(page,"분석 미완료");
+  await expect(page.locator(".scanner-compare-row")).toHaveCount(1);
+  await expect(page.locator(".scanner-compare-row")).toContainText("가상 소액 후보");
+  await page.getByRole("button",{name:"초기화",exact:true}).click();
+  await expect(page.locator(".scanner-compare-row")).toHaveCount(1);
+  expect(transient).toBe(2);
+  expect(permanent).toBe(1);
 });

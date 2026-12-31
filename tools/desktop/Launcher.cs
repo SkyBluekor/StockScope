@@ -5,8 +5,8 @@ using System.IO;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyInformationalVersion("0.8.4")]
-[assembly: System.Reflection.AssemblyFileVersion("0.8.4.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("0.8.5")]
+[assembly: System.Reflection.AssemblyFileVersion("0.8.5.0")]
 static class Launcher {
     static string install;
     static ProcessStartInfo RecoveryProcess(string python, string args, string root) {

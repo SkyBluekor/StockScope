@@ -1,6 +1,6 @@
 import {canonical} from "../services/entryPolicy.ts";
 import { useEffect, useMemo, useState } from "react";
-import { fetchStockChart, type ScannerCandidate, type ScannerResponse, type StockChartResponse } from "../services/api";
+import { ApiError, fetchStockChart, type ScannerCandidate, type ScannerResponse, type StockChartResponse } from "../services/api";
 import type { Finding } from "../services/candidateScreen";
 import { confirmedCloses } from "../services/priceOutlook";
 import { profitOutlook } from "../services/profitOutlook";
@@ -24,6 +24,34 @@ function sharedHistory(source:ScannerResponse){
 }
 const calculatedByRow=new WeakMap<ScannerCandidate,Map<number,{chart:StockChartResponse;finding:Finding}>>();
 
+const inflight=new Map<string,Promise<Evidence>>();
+function readEvidence(source:ScannerResponse,row:ScannerCandidate):Promise<Evidence>{
+  const identity=sourceIdentity(source);
+  const key=identity?canonical([identity,rowIdentity(row)]):null;
+  const existing=key&&inflight.get(key);
+  if(existing)return existing;
+  async function read():Promise<Evidence>{
+    for(let attempt=0;attempt<2;attempt++){
+      const timeout=new AbortController(),timer=setTimeout(()=>timeout.abort(),6000);
+      try{
+        const chart=await fetchStockChart(row.code,row.market,"3y",timeout.signal);
+        const history=confirmedCloses(chart,row);
+        return history?.length?{chart,history}:"missing";
+      }catch(error){
+        if(attempt||error instanceof ApiError&&!error.retryable)return "failed";
+        const delay=error instanceof ApiError?(error.retryAfter??0)*1000:0;
+        // Do not hold the UI indefinitely or bypass provider backoff.
+        if(delay>6000)return "failed";
+        await new Promise(resolve=>setTimeout(resolve,Math.max(300,delay)));
+      }finally{clearTimeout(timer);}
+    }
+    return "failed";
+  }
+  const pending=read().finally(()=>{if(key)inflight.delete(key);});
+  if(key)inflight.set(key,pending);
+  return pending;
+}
+
 export function useCandidateScreen(source:ScannerResponse|null, rows:ScannerCandidate[], fee:number, auto:boolean) {
   const [cache,setCache]=useState<Cache>(()=>({source,items:source?new Map(retained.get(source)):new Map()}));
   const [openSource,setOpenSource]=useState<ScannerResponse|null>(null);
@@ -46,24 +74,10 @@ export function useCandidateScreen(source:ScannerResponse|null, rows:ScannerCand
     async function worker(){
       while(!signal.aborted && queue.length){
         const row=queue.shift()!;
-        let item:Evidence="failed";
-        // One bounded retry for failed local reads. Do not fill missing observations
-        // with a quote or start provider downloads from a restored session.
-        for(let attempt=0;attempt<2 && !signal.aborted;attempt++){
-          const timeout=new AbortController();
-          const timer=setTimeout(()=>timeout.abort(),6000);
-          try {
-            const chart=await fetchStockChart(row.code,row.market,"3y",AbortSignal.any([signal,timeout.signal]));
-            const history=confirmedCloses(chart,row);
-            item=history?.length ? {chart,history} : "missing";
-            break;
-          }catch{
-            if (!attempt && !signal.aborted) await new Promise(resolve=>setTimeout(resolve,300));
-          }finally{clearTimeout(timer);}
-        }
+        const item=await readEvidence(source!,row);
+        if(typeof item!=="string")shared?.set(rowIdentity(row),item);
         if(signal.aborted)return;
         existing.set(row,item);
-        if(typeof item!=="string")shared?.set(rowIdentity(row),item);
         setCache({source,items:new Map(existing)});
       }
     }
@@ -108,8 +122,12 @@ export function useCandidateScreen(source:ScannerResponse|null, rows:ScannerCand
     }catch{setStorageError(true);}
   },[expanded,cache,source,rows,fee,findings]);
   function reload(){
-    if(source){retained.delete(source);const key=sourceIdentity(source);if(key)historyCache.delete(key);}
-    setCache({source,items:new Map()});
+    const valid=new Map<ScannerCandidate,Evidence>();
+    if(source){
+      for(const [row,item] of retained.get(source)??[])if(typeof item!=="string")valid.set(row,item);
+      retained.set(source,valid);
+    }
+    setCache({source,items:new Map(valid)});
     setRetry(n=>n+1);
   }
   return {findings,expanded,setExpanded,storageError,reload};
