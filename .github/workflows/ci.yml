@@ -255,8 +255,9 @@ jobs:
           $prior = "$old\StockScopeSetup.exe"
           $actual = (Get-FileHash $prior -Algorithm SHA256).Hash.ToLowerInvariant()
           $checksum = ((Get-Content "$old\StockScopeSetup.exe.sha256" -Raw).Trim() -split '\s+')[0].ToLowerInvariant()
-          $digest = gh api "repos/${{ github.repository }}/releases/tags/v0.8.3" --jq '.assets[] | select(.name=="StockScopeSetup.exe") | .digest'
-          if ($LASTEXITCODE -or $checksum -ne $actual -or $digest -ne "sha256:$actual") { throw "Prior package integrity failure" }
+          # Pin the digest reported and downloaded by the successful v0.8.3 publish job.
+          $expected = '218a3274a34654d7212a5634256349f8764d4964a7d2a335855bb98cd7646979'
+          if ($checksum -ne $expected -or $actual -ne $expected) { throw "Prior package integrity failure" }
           $root = "$env:RUNNER_TEMP\UpgradeStockScope"
           $setup = Start-Process $prior -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$root`"" -Wait -PassThru
           if ($setup.ExitCode) { throw "Prior version install failed" }
