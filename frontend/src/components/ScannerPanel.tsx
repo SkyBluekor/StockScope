@@ -1,3 +1,5 @@
+import ConditionalPlans from "./ConditionalPlans";
+import {makeEntryPlan} from "../services/entryPlan";
 import QuantDecisionJournal from "./QuantDecisionJournal";
 import {decisionSnapshot} from "../services/decisionJournal.ts";
 import { LiveScanner } from "./LiveScanner";
@@ -1789,7 +1791,7 @@ export default function ScannerPanel({
     if(codes.has(code))codes.delete(code);else codes.add(code);
     setOmitted({result,codes});
   }
-  const auto=!!(!live && allocationDate && cap && workspaceTab==="analysis" && !busy);
+  const auto=!!(allocationDate && cap && workspaceTab==="analysis" && !busy);
   const heldCodes=useMemo(()=>new Set(managedStocks.filter(s=>s.is_held).map(s=>s.ticker)),[managedStocks]);
   const first=useCandidateScreen(result,initialPool,budget.fee,auto);
   const initialReview=useMemo(()=>allocationDate && cap ? screenAllocation(initialPool,first.findings,
@@ -1809,6 +1811,7 @@ export default function ScannerPanel({
     heldCodes,allocationDate,limitWon,excluded,entries) : initialReview,
     [expanded,allocationDate,comparisonPool,findings,budget,heldCodes,limitWon,excluded,entries,initialReview]);
   const allocation=review?.plan??null;
+  const entryPlan=useMemo(()=>makeEntryPlan(allocationDate,review,budget,limitWon),[allocationDate,review,budget,limitWon]);
   const journalSnapshot=useMemo(()=>result&&review&&!live&&!busy&&!review.pending?
     decisionSnapshot(result,comparisonPool,review,budget,limitWon):null,
     [result,review,live,busy,comparisonPool,budget,limitWon]);
@@ -2273,7 +2276,7 @@ export default function ScannerPanel({
       )}
 
       {result && !result.candidate_recheck && !busy && workspaceTab==="analysis" &&
-        <LiveScanner key={liveKey} viewKey={liveKey} request={liveRequest} setNote={setLiveNote} note={liveNote} scan={result} cap={cap} fee={budget.fee} invalid={invalid}
+        <LiveScanner key={liveKey} viewKey={liveKey} request={liveRequest} setNote={setLiveNote} note={liveNote} scan={result} cap={cap} fee={budget.fee} invalid={invalid} entryPlan={entryPlan}
           repairHistory={()=>void runScanner(false,false,null,null,true)} live={live} setLive={setLive} managed={managedStockMap} holdingsReady={holdingsReady}
           adding={!!holdingActionBusyKey} addWatch={addCandidateToWatch}
           notice={holdingError ?? holdingNotice?.message} openHolding={stock=>{
@@ -2477,6 +2480,7 @@ export default function ScannerPanel({
             {!result.exploration_rows && !expansion && <p className="seed-note">{result.partial_data
               ? "시장 자료가 부족해 기본 후보만 확인했어요."
               : "기본 후보만 확인했어요. 후보 더 찾기로 탐색 범위를 넓혀 보세요."}</p>}
+            <ConditionalPlans plan={entryPlan}/>
             <SeedPortfolio pending={review?.pending} plan={allocation} budget={budget} date={allocationDate}
               riskPct={riskPct} setRiskPct={setRiskPct} limit={limitWon}
               onSelect={row=>{clearFilters();openComparison(row);}} />

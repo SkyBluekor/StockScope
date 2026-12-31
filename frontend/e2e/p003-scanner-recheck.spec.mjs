@@ -91,6 +91,7 @@ async function setup(page,{matched=false,additional=false,verifiedHistory=false,
           target1_price:14000,target2_price:15000}
       }}];
   }
+  if(allocation==="phase4b")oldResult.candidates[0].priority={...oldResult.candidates[0].priority,tier:"READY"};
   if(expandedPool){
     const row=oldResult.candidates[0];
     const history={verified:true,sample_sufficient:true,status:"GOOD",sample_count:20,win_rate_pct:55,
@@ -3860,5 +3861,39 @@ test("phase 3 saves completed decision evidence locally without activating resea
   expect(payload.amount).toBe(100000);
   expect(payload.rows.some(r=>r.gates.some(g=>g.code==="H5_EXPECTED"))).toBe(true);
   expect(calls.filter(x=>x.method==="POST")).toEqual([]);
+  expect([...pageErrors,...violations]).toEqual([]);
+});
+
+test("phase 4B carries a conditional daily allocation to fresh live decisions and deduplicates entry alerts",async({page})=>{
+  const {pageErrors,violations}=await setup(page,{allocation:"phase4b"});
+  await positiveSeedHistory(page);
+  await page.getByRole("button",{name:"10만",exact:true}).click();
+  const plan=page.getByRole("region",{name:"다음 거래 조건부 계획"});
+  await expect(plan).toContainText("조건부 진입 계획 1개");
+  await expect(plan).toContainText("11,010원");
+  let price=12000;
+  await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"REGULAR",local_date:"2026-10-21",
+    quote_polling_allowed:true,market_active:true,next_transition_at:null}));
+  await page.route("**/api/quotes/stocks/*?*",r=>{
+    const u=new URL(r.request().url()),ticker=u.pathname.split("/").pop(),market=u.searchParams.get("market");
+    return fulfill(r,{ticker,market,resource_key:market+":"+ticker,provider:"KIS",environment:"real",venue:"INTEGRATED",
+      mode:"SNAPSHOT",current_price:String(price),received_at:new Date().toISOString(),delivery:{cache_age_ms:0}});
+  });
+  await page.route("**/api/market/live-review?*",r=>fulfill(r,{markets:{KOSPI:{regime:"RANGE",up:5,down:2,flat:1,ratio:.6,change:0,momentum:0}},
+    rows:new URL(r.request().url()).searchParams.getAll("row").map(x=>{const [market,code,strategy,,received]=x.split(",");
+      return {market,code,strategy,received,price,risk:[],missing:[],positive:[],trade_time:true};})}));
+  await page.getByRole("button",{name:"최신 시세로 찾기"}).click();
+  const live=page.getByRole("region",{name:"현재가 탐색"});
+  await expect(live).toContainText("매수 검토 가능 1개");
+  await expect(live).toContainText("진입 조건 확인 알림 1건");
+  await live.getByRole("button",{name:"계획 종목 자동 확인"}).click();
+  await expect(live).toContainText("매수 검토 가능 1개");
+  await expect(live).toContainText("진입 조건 확인 알림 1건");
+  await expect(live.getByRole("button",{name:"최신 시세로 찾기"})).toBeEnabled();
+  price=12900;
+  await live.getByRole("button",{name:"최신 시세로 찾기"}).click();
+  await expect(live).toContainText("12,900원");
+  await expect(live).toContainText("현재 매수 검토 가능 후보 없음");
+  await expect(live).toContainText("진입 조건 확인 알림 1건");
   expect([...pageErrors,...violations]).toEqual([]);
 });

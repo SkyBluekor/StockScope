@@ -1,6 +1,6 @@
 import {fetchDomesticMarketSession,fetchStockQuote,type DomesticMarketSessionResponse} from "../services/api";
 import {usableQuote,quoteDeadline,confirmedReading,type LiveReading,type Reading,type Review,type Source} from "./liveScreen";
-import {sessionDeadline,sourceKey} from "./liveScannerState";
+import {sessionDeadline,sourceKey,nextRoundAt} from "./liveScannerState";
 
 export type Failure={source:Source;reason:string};
 export type ScanRound={
@@ -9,10 +9,9 @@ export type ScanRound={
   // The market context is attached to the analysis that actually used it.
   observations:Map<string,Review>;
 };
-export const REFRESH_ROUND_MS=60000;
 const GROUP=6;
 const strategyOf=(s:Source)=>!s.stock.strategy||s.stock.strategy.toLowerCase()==="no_trade"?"auto":s.stock.strategy.toLowerCase();
-export const historyFailure=(reason:string)=>/일봉 부족|일봉 저장|기준일 갱신|전일 종가|과거 일봉/.test(reason);
+
 
 export async function collectRound(key:string,page:Source[],session:DomesticMarketSessionResponse,signal:AbortSignal,
   progress:(count:number,quoted:number)=>void, quote=fetchStockQuote, request=fetch):Promise<ScanRound> {
@@ -118,11 +117,11 @@ export function cachedRound(key:string,now=Date.now()){
   const r=cache.get(key);
   return r&&sessionDeadline(r.session,r.started)>now?r:undefined;
 }
-export function runSharedRound(key:string,page:Source[],progress:(done:number,quoted:number)=>void,manual:boolean){
+export function runSharedRound(key:string,page:Source[],progress:(done:number,quoted:number)=>void,manual:boolean,planOnly=false){
   const flight=running.get(key);
   if(flight)return flight;
   const old=cachedRound(key);
-  if(!manual&&old&&(old.session.phase==="CLOSED"||old.session.phase==="INTERMISSION"||!old.review.rows.length||Date.now()-old.finished<REFRESH_ROUND_MS))return Promise.resolve(old);
+  if(!manual&&old&&Date.now()<nextRoundAt(old,planOnly))return Promise.resolve(old);
   const ctrl=new AbortController();
   const p=(async()=>{
     const session=await fetchDomesticMarketSession({signal:AbortSignal.timeout(5000)});

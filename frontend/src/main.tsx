@@ -9,7 +9,7 @@ import "./navigation.css";
 import "./discovery.css";
 import "./portfolio.css";
 
-document.documentElement.dataset.stockscopeVersion = "0.8.1";
+document.documentElement.dataset.stockscopeVersion = "0.8.2";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
   <React.StrictMode>

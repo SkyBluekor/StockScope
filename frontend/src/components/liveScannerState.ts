@@ -17,6 +17,17 @@ export function sessionDeadline(session:DomesticMarketSessionResponse,now:number
   const transition=Date.parse(session.next_transition_at??"");
   return Number.isFinite(transition)?Math.min(transition,midnight):midnight;
 }
+export const REFRESH_ROUND_MS=60000;
+export const RETRY_ROUND_MS=30000;
+export const historyFailure=(reason:string)=>/일봉 부족|일봉 저장|기준일 갱신|전일 종가|과거 일봉/.test(reason);
+export function nextRoundAt(r:{session:DomesticMarketSessionResponse;started:number;finished:number;review:{rows:unknown[];missing?:{reason:string}[]};failures:unknown[]},planOnly=false){
+  const boundary=sessionDeadline(r.session,r.started);
+  if(["CLOSED","INTERMISSION"].includes(r.session.phase))return boundary;
+  if(r.review.rows.length)return Math.min(boundary,r.finished+(planOnly?20000:REFRESH_ROUND_MS));
+  if(r.failures.length || r.review.missing?.some(m=>!historyFailure(m.reason)))
+    return Math.min(boundary,r.finished+RETRY_ROUND_MS);
+  return boundary;
+}
 export type SavedPrice = {quote:StockQuoteResponse;session:string;failed?:boolean};
 export type LiveView = {
   key:string;live?:boolean;offset:number;rotation?:Leader;tab:string;filter:string;chosen:string;

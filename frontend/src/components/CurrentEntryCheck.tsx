@@ -1,3 +1,4 @@
+import {planGate,type EntryPlan} from "../services/entryPlan";
 import {useEffect,useRef,useState} from "react";
 import {compareNow,diagnose,closedVerdict,liveAction,resultState,quoteDeadline,type Source} from "./liveScreen";
 import {runSharedRound,type ScanRound} from "./liveScanRound";
@@ -5,7 +6,7 @@ import {sessionDeadline,sourceKey} from "./liveScannerState";
 
 // Explicit recheck for the selected candidate, independent of the page's atomic
 // scan result. No history repairs, recommendation writes or orders.
-export default function CurrentEntryCheck({source,cap,fee,blocked,closedBasis,onReviewed}:{source:Source;cap:number|null;fee:number;blocked:string;closedBasis?:boolean;onReviewed?:(round:ScanRound)=>void}){
+export default function CurrentEntryCheck({source,cap,fee,blocked,closedBasis,onReviewed,entryPlan}:{source:Source;cap:number|null;fee:number;blocked:string;closedBasis?:boolean;entryPlan?:EntryPlan|null;onReviewed?:(round:ScanRound)=>void}){
   const [round,setRound]=useState<ScanRound>();
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -29,12 +30,13 @@ export default function CurrentEntryCheck({source,cap,fee,blocked,closedBasis,on
   }
   const reading=round?.rows[0];
   const closed=!!round&&["CLOSED","INTERMISSION"].includes(round.session.phase);
-  const fresh=!!round&&!!reading&&!closed&&now<Math.min(quoteDeadline(reading.quote),sessionDeadline(round.session,round.started));
+  const fresh=!!round&&!!reading&&!closed&&Math.max(now,Date.now())<Math.min(quoteDeadline(reading.quote),sessionDeadline(round.session,round.started));
   const result=reading&&compareNow(reading,cap,fee);
   const evidence=round?.observations.get(sourceKey(source));
   const verdict=result&&(closed?closedVerdict(result):diagnose(result,evidence,false,fee));
   const complete=result&&verdict&&resultState(result,verdict,evidence,!!closed,false,false)==="complete";
-  const reason=blocked||(result?.over?"예산으로 1주 매수 불가":verdict?.hold);
+  const planCheck=result&&planGate(result,entryPlan??null);
+  const reason=blocked||(result?.over?"예산으로 1주 매수 불가":verdict?.hold||planCheck?.reason);
   const action=result&&complete?blocked?"관망":result.over?"매수 제외":liveAction(result,reason??"",!!closed):"자료 확인 필요";
   const next=action==="매수 검토 가능"?"가용 현금과 주문 호가 확인":
     result?.group===3?(result?.condition.reference??"진입 조건 재확인"):
@@ -44,11 +46,11 @@ export default function CurrentEntryCheck({source,cap,fee,blocked,closedBasis,on
     {error&&<small role="status">{error}</small>}
     {round&&!reading&&<small role="status">{round.failures[0]?.reason??"현재가 확인 실패"}</small>}
     {result&&verdict&&<div role="status">
-      <b>{(fresh||closed)?complete?action:"판단 제외":"이전 판단 · 다시 확인"}</b>
+      <b>{(fresh||closed&&!!round&&Math.max(now,Date.now())<sessionDeadline(round.session,round.started))?complete?action:"판단 제외":"이전 판단 · 다시 확인"}</b>
       <small>{result.price.toLocaleString("ko-KR")}원 · {reading.close?reading.close.date+" KRX 종가":new Date(reading.quote!.received_at).toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul",hour12:false})+" 조회"}</small>
-      <small>{reason||"현재가·기존 전략·손익비 확인 · 일봉 수익 필터 및 배분 별도"}</small>
+      <small>{reason||"현재가·전략·손익비·일봉 수익성 및 계획 배분 확인"}</small>
       <small>{closed?"거래 시작 후 새로운 가격·전략 조건 재검증":fresh?next:"새 시세가 필요해요."}</small>
-      {fresh&&complete&&action==="매수 검토 가능"&&result.fit&&<small>설정 예산 내 최대 {result.fit.shares}주 · 실제 잔고 확인 필요</small>}
+      {fresh&&complete&&action==="매수 검토 가능"&&planCheck?.position&&<small>계획 기준 {planCheck.position.shares}주 · 실제 잔고 확인 필요</small>}
     </div>}
   </section>;
 }
