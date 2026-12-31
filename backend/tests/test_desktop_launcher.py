@@ -242,7 +242,7 @@ def test_document_refresh_preserves_hashed_asset_cache(tmp_path):
     (tmp_path/"assets").mkdir()
     (tmp_path/"assets/index-hash.js").write_text("code")
     with TestClient(server.desktop_app(FastAPI(),tmp_path),base_url=server.URL) as client:
-        assert client.get("/?build=0.7.6").headers["cache-control"]=="no-store"
+        assert client.get("/?build="+server.BUILD_VERSION).headers["cache-control"]=="no-store"
         assert client.get("/scanner").headers["cache-control"]=="no-store"
         assert "immutable" in client.get("/assets/index-hash.js").headers["cache-control"]
 
@@ -254,3 +254,14 @@ def test_current_installed_version_is_not_an_update():
     with httpx.Client(transport=httpx.MockTransport(lambda r:httpx.Response(200,json={
         "tag_name":version,"draft":False,"prerelease":False,"assets":[]}))) as client:
         assert update.latest(client) is None
+
+
+def test_release_versions_are_consistent():
+    from tools.desktop import update
+    root=Path(__file__).resolve().parents[2]
+    version=".".join(map(str,update.VERSION))
+    assert server.BUILD_VERSION==version
+    assert f'content="{version}"' in (root/"frontend/index.html").read_text(encoding="utf-8")
+    assert f'stockscopeVersion = "{version}"' in (root/"frontend/src/main.tsx").read_text(encoding="utf-8")
+    assert f'AssemblyInformationalVersion("{version}")' in (root/"tools/desktop/Launcher.cs").read_text(encoding="utf-8")
+    assert f"AppVersion={version}" in (root/"tools/desktop/setup.iss").read_text(encoding="utf-8")
