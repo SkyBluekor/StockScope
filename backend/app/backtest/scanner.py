@@ -22,6 +22,7 @@ from app.backtest.reproducibility_audit import write_scanner_reproducibility_aud
 from app.backtest.models import BacktestConfig
 from app.backtest.multi_strategy import MultiStrategyBacktestEngine, SUPPORTED_STRATEGIES
 from app.backtest.selector import build_condition_state, current_readiness, strategy_guide
+from app.backtest.strategy_comparison import research_choices
 from app.market.providers import KrxProvider
 from app.market.providers.base import ProviderError
 from app.strategy.context import regime_from_index
@@ -50,7 +51,7 @@ class StockScannerService:
     FAST_HISTORY_CALENDAR_DAYS = 220  # current-condition scan only; ~150 weekdays
     EVIDENCE_CALENDAR_DAYS = 365
     THREE_YEAR_WARMUP_DAYS = 220
-    HISTORICAL_EVIDENCE_POLICY_VERSION = "v3-quant-shadow"
+    HISTORICAL_EVIDENCE_POLICY_VERSION = "v4-strategy-comparison"
     HISTORICAL_VALIDATION_MIN_ROWS = 220  # legacy diagnostic only; never selects production current path
     QUICK_LIMIT_PER_MARKET = 160
     DEEP_LIMIT = 18
@@ -1681,6 +1682,7 @@ class StockScannerService:
         )
         best: dict[str, Any] | None = None
         strategy_trace: list[dict[str, Any]] = []
+        research_ready: list[str] = []
         for index, evaluation in enumerate(evaluations):
             strategy = evaluation.strategy
             strategy_name = str(getattr(strategy, "value", strategy) or "")
@@ -1693,21 +1695,39 @@ class StockScannerService:
                 "selector_unmet": [str(item) for item in (getattr(evaluation, "unmet", None) or [])],
                 "current_evaluated": index < 3,
             }
-            if index >= 3:
+            if index >= 3 and not trace_row["selector_eligible"]:
                 strategy_trace.append(trace_row)
                 continue
 
-            condition_state = build_condition_state(
-                evaluation,
-                data=snapshot.get("strategy_input"),
-                technical=snapshot.get("technical") or {},
-            )
-            risk_plan = self.multi._current_risk_plan(snapshot, strategy)  # noqa: SLF001
-            current = current_readiness(
-                evaluation=evaluation,
-                risk_plan=risk_plan,
-                condition_state=condition_state,
-            )
+            try:
+                condition_state = build_condition_state(
+                    evaluation,
+                    data=snapshot.get("strategy_input"),
+                    technical=snapshot.get("technical") or {},
+                )
+                risk_plan = self.multi._current_risk_plan(snapshot, strategy)  # noqa: SLF001
+                current = current_readiness(
+                    evaluation=evaluation,
+                    risk_plan=risk_plan,
+                    condition_state=condition_state,
+                )
+            except Exception:
+                if index < 3:
+                    raise
+                # Optional arm must not block the original scanner decision.
+                trace_row["research_check_failed"] = True
+                strategy_trace.append(trace_row)
+                continue
+            if (
+                trace_row["selector_eligible"]
+                and current.get("status") == "READY"
+                and current.get("risk_status") == "READY"
+                and not current.get("risk_warning")
+            ):
+                research_ready.append(strategy_name)
+            if index >= 3:
+                strategy_trace.append(trace_row)
+                continue
             score = float(current.get("internal_score") or 0.0)
             trace_row.update({
                 "current_status": str(current.get("status") or ""),
@@ -1791,6 +1811,8 @@ class StockScannerService:
             "quick_condition_state": best.get("condition_state") or {},
             "quick_entry_risk_guide": entry_risk_guide,
             "quick_score": round(quick_score, 4),
+            "_research_choices": research_ready,
+            "_research_policy_token": run_policy.cache_token,
             "_strategy_trace": {
                 "selection_method": "selector eligible/score 상위 3개를 현재 조건·Risk로 재평가한 뒤 current_internal_score 최대 전략 선택",
                 "selected_strategy": best["strategy"],
@@ -1909,6 +1931,8 @@ class StockScannerService:
             "_repro_market_cap": item.get("market_cap"),
             "_repro_history_points": item.get("history_points"),
             "_repro_strategy_trace": item.get("_strategy_trace") or {},
+            "_research_choices": item.get("_research_choices") or [],
+            "_research_policy_token": item.get("_research_policy_token") or "",
         }
 
     def _fast_candidate(self, item: dict[str, Any]) -> dict[str, Any] | None:
@@ -2103,6 +2127,14 @@ class StockScannerService:
                         else None
                     ),
                 )
+                alternatives = research_choices(strategy, candidate.get("_research_choices") or [])
+                policy_token = candidate.get("_research_policy_token") or ""
+                comparison = (cached or {}).get("strategy_comparison") or {}
+                if cached is not None and (
+                    comparison.get("requested") != alternatives
+                    or comparison.get("policy_token") != policy_token
+                ):
+                    cached = None
                 if cached is not None:
                     evidence = cached
                     stats["cache_hits"] += 1
@@ -2129,6 +2161,8 @@ class StockScannerService:
                         validation_end=data_end,
                         round_trip_cost_pct=0.0,
                         history_scope_complete=history_scope_complete,
+                        alternative_strategies=alternatives,
+                        research_policy_token=policy_token,
                     )
                     # Missing local history can be filled later on the same day.
                     # Cache only completed historical calculations so an unavailable
@@ -2621,6 +2655,8 @@ class StockScannerService:
                 item.pop("_repro_market_cap", None)
                 item.pop("_repro_history_points", None)
                 item.pop("_repro_strategy_trace", None)
+                item.pop("_research_choices", None)
+                item.pop("_research_policy_token", None)
                 item.pop("_sector_input_audit", None)
 
             timings["total_seconds"] = time.perf_counter() - started_at

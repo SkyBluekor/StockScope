@@ -243,27 +243,27 @@ jobs:
           if ($second.ExitCode -or $bookHash -ne (Get-FileHash $book).Hash -or $before -ne (Get-FileHash $db).Hash -or (Get-Content $config) -ne 'KRX_API_KEY=local-ci-fixture') {
             throw "Upgrade modified local data"
           }
-      - name: Upgrade actual v0.7.6 through verified recovery transaction
+      - name: Upgrade actual v0.8.0 through verified recovery transaction
         shell: powershell
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           $old = "$env:RUNNER_TEMP\StockScopePrior"
           New-Item -ItemType Directory -Force $old | Out-Null
-          gh release download v0.7.6 --pattern StockScopeSetup.exe --dir "$old" --repo "${{ github.repository }}"
+          gh release download v0.8.0 --pattern StockScopeSetup.exe --dir "$old" --repo "${{ github.repository }}"
           if ($LASTEXITCODE) { throw "Prior release download failed" }
           $prior = "$old\StockScopeSetup.exe"
-          if ((Get-FileHash $prior -Algorithm SHA256).Hash.ToLowerInvariant() -ne '53bfc154fd55db34fcda8fbe002a31b95f8ea56b3580dfd3c77d166d729e256d') { throw "Prior package integrity failure" }
+          if ((Get-FileHash $prior -Algorithm SHA256).Hash.ToLowerInvariant() -ne '8d7ae29f2d57cf5034ce6f728080353901c381eb0b056c1fd75f18a09b589320') { throw "Prior package integrity failure" }
           $root = "$env:RUNNER_TEMP\UpgradeStockScope"
           $setup = Start-Process $prior -ArgumentList "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=`"$root`"" -Wait -PassThru
           if ($setup.ExitCode) { throw "Prior version install failed" }
-          if ((Get-Item "$root\StockScope.exe").VersionInfo.ProductVersion -ne '0.7.6') { throw "Prior executable version mismatch" }
+          if ((Get-Item "$root\StockScope.exe").VersionInfo.ProductVersion -ne '0.8.0') { throw "Prior executable version mismatch" }
           $env:SS_CI_UPGRADE_ROOT = $root
           $env:SS_CI_UPGRADE_INSTALLER = "$PWD\StockScopeSetup.exe"
           $env:SS_CI_UPGRADE_BACKUP = "$old\backup"
           & .\.venv\Scripts\python.exe -c "import os,sqlite3; from pathlib import Path; from tools.desktop.recovery import prepare,apply_update,digest; root=Path(os.environ['SS_CI_UPGRADE_ROOT']); exe=Path(os.environ['SS_CI_UPGRADE_INSTALLER']); config=root/'.env'; config.write_text('STOCKSCOPE_TEST_MARKER=fixture',encoding='utf-8'); book=root/'backend/runtime/holdings/holdings.db'; book.parent.mkdir(parents=True,exist_ok=True); db=sqlite3.connect(book); db.execute('CREATE TABLE IF NOT EXISTS upgrade_fixture(id INTEGER)'); db.execute('INSERT INTO upgrade_fixture VALUES(71)'); db.commit(); db.close(); hashes=[digest(config),digest(book)]; sha=digest(exe); snap=prepare(root,exe,sha,Path(os.environ['SS_CI_UPGRADE_BACKUP'])); assert apply_update(snap,root,exe,sha)=='INSTALLED'; assert hashes==[digest(config),digest(book)]"
           if ($LASTEXITCODE) { throw "Verified upgrade transaction failed" }
-          if ((Get-Item "$root\StockScope.exe").VersionInfo.ProductVersion -ne '0.8.0') { throw "Upgraded executable version mismatch" }
+          if ((Get-Item "$root\StockScope.exe").VersionInfo.ProductVersion -ne '0.8.1') { throw "Upgraded executable version mismatch" }
           # Reuse the WebView2 TestProfile from earlier smoke runs; the host now
           # checks executing JS identity, not merely the window title.
           $app = Start-Process "$root\StockScope.exe" -WorkingDirectory $root -ArgumentList '--smoke' -PassThru
@@ -507,9 +507,9 @@ jobs:
         run: .\.venv\Scripts\python.exe -m pytest -q -c .\backend\pyproject.toml .\backend\tests\test_desktop_recovery.py
 
   release:
-    name: Publish verified StockScope 0.8.0
+    name: Publish verified StockScope 0.8.1
     needs: [backend, frontend, fresh-clone-windows]
-    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/p0-01-mvp-c1-c2-integration-20261022' && contains(github.event.head_commit.message, '[release v0.8.0]')
+    if: github.event_name == 'push' && github.ref == 'refs/heads/codex/p0-01-mvp-c1-c2-integration-20261022' && contains(github.event.head_commit.message, '[release v0.8.1]')
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -527,18 +527,18 @@ jobs:
           cd release
           test -s StockScopeSetup.exe
           sha256sum StockScopeSetup.exe > StockScopeSetup.exe.sha256
-          zip -q StockScope-v0.8.0-Windows.zip StockScopeSetup.exe StockScopeSetup.exe.sha256
-          unzip -tq StockScope-v0.8.0-Windows.zip
-          if gh release view v0.8.0 >/dev/null 2>&1; then
+          zip -q StockScope-v0.8.1-Windows.zip StockScopeSetup.exe StockScopeSetup.exe.sha256
+          unzip -tq StockScope-v0.8.1-Windows.zip
+          if gh release view v0.8.1 >/dev/null 2>&1; then
             echo 'Release already exists; refusing replacement.'; exit 1
           fi
-          gh release create v0.8.0 StockScopeSetup.exe StockScopeSetup.exe.sha256 StockScope-v0.8.0-Windows.zip --target "$RELEASE_SHA" --draft --title 'StockScope 0.8.0' --notes '추천 심사 근거·탈락 통계·전략별 비용 후 모의 성과·판정 기록 및 가상 성과 비교. 기존 실거래 판단 정책 유지.'
+          gh release create v0.8.1 StockScopeSetup.exe StockScopeSetup.exe.sha256 StockScope-v0.8.1-Windows.zip --target "$RELEASE_SHA" --draft --title 'StockScope 0.8.1' --notes '4차 A: 동일 종목의 대체 전략을 실제 매매 규칙으로 비교, 비용 및 최고 수익 제외 검증, 시간순 분리 평가. 검증 전 추천 정책 유지.'
           EXPECTED=$(cut -d' ' -f1 StockScopeSetup.exe.sha256)
-          RID=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v0.8.0" and .draft==true) | .id')
+          RID=$(gh api --paginate "repos/$GH_REPO/releases?per_page=100" --jq '.[] | select(.tag_name=="v0.8.1" and .draft==true) | .id')
           [[ "$RID" =~ ^[0-9]+$ ]]
-          gh api "repos/$GH_REPO/releases/$RID" | jq -e --arg sha "$RELEASE_SHA" --arg digest "sha256:$EXPECTED" '.draft and .tag_name=="v0.8.0" and .target_commitish==$sha and any(.assets[]; .name=="StockScopeSetup.exe" and .digest==$digest and .state=="uploaded")' >/dev/null
+          gh api "repos/$GH_REPO/releases/$RID" | jq -e --arg sha "$RELEASE_SHA" --arg digest "sha256:$EXPECTED" '.draft and .tag_name=="v0.8.1" and .target_commitish==$sha and any(.assets[]; .name=="StockScopeSetup.exe" and .digest==$digest and .state=="uploaded")' >/dev/null
           gh api --method PATCH "repos/$GH_REPO/releases/$RID" -F draft=false -f make_latest=true >/dev/null
-          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$EXPECTED" '.tag_name=="v0.8.0" and .draft==false and .prerelease==false and any(.assets[]; .name=="StockScopeSetup.exe" and .digest==$digest)' >/dev/null
-          curl -fsSL --retry 3 "https://github.com/$GH_REPO/releases/download/v0.8.0/StockScopeSetup.exe" -o verified.exe
+          gh api "repos/$GH_REPO/releases/latest" | jq -e --arg digest "sha256:$EXPECTED" '.tag_name=="v0.8.1" and .draft==false and .prerelease==false and any(.assets[]; .name=="StockScopeSetup.exe" and .digest==$digest)' >/dev/null
+          curl -fsSL --retry 3 "https://github.com/$GH_REPO/releases/download/v0.8.1/StockScopeSetup.exe" -o verified.exe
           test "$(sha256sum verified.exe | cut -d' ' -f1)" = "$EXPECTED"
-          gh release view v0.8.0 --json url,isDraft,assets
+          gh release view v0.8.1 --json url,isDraft,assets

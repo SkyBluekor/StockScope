@@ -2863,7 +2863,19 @@ export async function fetchExitPolicyProductionStatus(): Promise<ProductionExitP
 
 export type ScannerConditionDetail = MultiStrategyConditionDetail;
 
+export type StrategyComparisonPeriod = {
+  sample_count:number; minimum_sample:number; usable:boolean; median_holding_days:number|null;
+  cost_cases:Array<{cost_pct:number;mean_net_pct:number|null;without_best_pct:number|null;tail_mean_pct:number|null;win_rate_pct:number|null}>;
+};
+export type StrategyComparison = {
+  version:string; research_only:true; status:string; primary:string; proposed:string|null;
+  start:string; split:string; end:string; stress_cost_pct:number; requested:string[];
+  omitted_count:number; failed_count?:number;
+  arms:Array<{strategy:string;train:StrategyComparisonPeriod;check:StrategyComparisonPeriod;
+    excluded:{invalid:number;immature:number;boundary:number;overlap:number}}>;
+};
 export type ScannerHistoricalEvidence = {
+  strategy_comparison?:StrategyComparison;
   quant_shadow?: {
     version:string; status:"OBSERVED"|"INSUFFICIENT"; sample_count:number; immature_count:number;
     cost_cases:Array<{cost_pct:number;mean_net_pct:number|null;win_rate_pct:number|null;profit_factor:number|null;tail_mean_pct:number|null}>;

@@ -221,5 +221,5 @@ def test_news_retirement_revises_only_config_preserving_original_manifest():
     assert newest["policy_fingerprint"] == revised["policy_fingerprint"]
     diff = verify_baseline(root, revised)
     assert {row["path"] for row in diff.changed_files} == {"backend/app/backtest/scanner.py", "backend/app/backtest/historical_evidence.py"}
-    assert set(diff.extra_relevant_files) == {"backend/app/backtest/quant_shadow.py"}
+    assert set(diff.extra_relevant_files) == {"backend/app/backtest/quant_shadow.py", "backend/app/backtest/strategy_comparison.py"}
     assert verify_baseline(root, newest).valid

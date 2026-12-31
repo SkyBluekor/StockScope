@@ -1,3 +1,4 @@
+import {strategyLabel} from "../services/strategyLabels";
 import {gateText} from "../services/decisionEvidence.ts";
 import { useState } from "react";
 import { type ScannerCandidate } from "../services/api";
@@ -68,6 +69,39 @@ function Evidence({row}:{row:ScannerCandidate}){
     {history.exit_counts && <> · 손절 {history.exit_counts.stop} / 1차 목표 {history.exit_counts.target1}건</>}</small>;
 }
 
+function AlternativeEvidence({row,fee}:{row:ScannerCandidate;fee:number}) {
+  const comparison=row.historical_evidence?.strategy_comparison;
+  if(!comparison)return null;
+  const labels:Record<string,string>={
+    NO_ELIGIBLE_ALTERNATIVE:"현재 조건·위험을 통과한 다른 전략 없음",
+    NO_TRAIN_CANDIDATE:"앞선 기간의 비용 후 근거 부족",
+    BASELINE_TRAIN_BETTER:"기존 전략의 앞선 기간 근거가 더 나음",
+    COMPARISON_INSUFFICIENT:"비교 표본 부족",
+    CHECK_NOT_FAVORABLE:"최근 기간에서 개선 확인 안 됨",
+    RESEARCH_FAVORABLE:"추가 검증 가치 있음 · 추천 미반영",
+    COMPARISON_INCOMPLETE:"일부 전략 검증 실패 · 판단 보류",
+  };
+  const supported=comparison.arms[0]?.train.cost_cases.some(c=>Math.abs(c.cost_pct-fee)<1e-6);
+  const cost=supported?fee:comparison.stress_cost_pct;
+  const value=(period:typeof comparison.arms[number]["train"])=>{
+    const mean=period.cost_cases.find(c=>Math.abs(c.cost_pct-cost)<1e-6)?.mean_net_pct;
+    return mean==null?"자료 없음":rate(mean);
+  };
+  return <details>
+    <summary>{row.name} · {labels[comparison.status]??"추가 검증 필요"}</summary>
+    {comparison.proposed&&<p>앞선 기간에서 선정: {strategyLabel(comparison.proposed)} (모의)</p>}
+    <small>앞선 기간 / 최근 1년 · 왕복 {cost}% {supported?"가정":"고정 비교 가정"} · 선정 기준은 왕복 {comparison.stress_cost_pct}% 및 최고 수익 1건 제외</small>
+    {comparison.arms.map(arm=><div key={arm.strategy}>
+      <strong>{strategyLabel(arm.strategy)}{arm.strategy===comparison.primary?" (기존)":""}</strong>
+      <small> · 앞선 {value(arm.train)} ({arm.train.sample_count}/{arm.train.minimum_sample}건)
+      · 최근 {value(arm.check)} ({arm.check.sample_count}/{arm.check.minimum_sample}건)
+      {arm.check.median_holding_days!=null?" · 최근 보유 중앙값 "+arm.check.median_holding_days+"일":""}
+      {(!arm.train.usable||!arm.check.usable)?" · 검증 근거 부족":""}</small>
+    </div>)}
+    {!!comparison.omitted_count&&<small>비교 제한 또는 실패 {comparison.omitted_count}개</small>}
+  </details>;
+}
+
 export function CandidateOutlook({rows,additional,fee,onOpen,screen,review,excluded,onExclude}:Props) {
   const [days,setDays]=useState<Horizon>(5);
   const [disclosure,setDisclosure]=useState<string>();
@@ -118,6 +152,13 @@ export function CandidateOutlook({rows,additional,fee,onOpen,screen,review,exclu
         <small>현재 추천에 반영하지 않아요. 기존 청산 기록의 비용 후 평균을 비교하며 독립 성과 검증 전입니다.</small>
         {shadow.map(p=><div key={p.row.code}>{p.row.name} · 모의 {p.shares}주 · 과거 평균 {rate(review.audits.get(p.row)!.shadow!.mean_net_pct!)}</div>)}
         {!shadow.length&&<p>양수 근거가 있는 적격 사례가 없거나 저장된 전략 자료가 부족해요.</p>}
+      </details>}
+      {!review.pending&&<details className="profit-guide"><summary>대체 전략 검증 · 연구 전용</summary>
+        <p>현재 조건과 위험 기준을 통과한 최대 2개 대체 전략을 기존 전략과 비교해요. 실제 매매 규칙으로 모의 계산하지만, 추천을 바꾸지는 않아요.</p>
+        <small>최근 1년은 전략 선택에 사용하지 않아요. 현재 후보를 대상으로 한 과거 비교라 독립적인 미래 성과 검증은 아니에요.</small>
+        {rows.filter(row=>row.historical_evidence?.strategy_comparison).map(row=>
+          <AlternativeEvidence key={row.market+row.code} row={row} fee={fee}/>)}
+        {!rows.some(row=>row.historical_evidence?.strategy_comparison)&&<p>새 탐색 또는 3년 일봉 준비가 필요해요.</p>}
       </details>}
       {!!selected.length && <small>비용 후 기대수익률 · 현재 진입가와 공시는 별도 확인</small>}
     </section>}
