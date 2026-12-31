@@ -2854,7 +2854,7 @@ test("Extra verified rows can fill an empty allocation without changing the orig
   expect([...pageErrors,...violations]).toEqual([]);
 });
 
-test("Budget list shows all six base and three extended rows with one shared detail selection",async({page})=>{
+test("Budget list separates six base and three extended rows by completed evidence with shared detail selection",async({page})=>{
   const {calls,pageErrors,violations}=await setup(page,{allocation:true,expandedPool:"nine"});
   await page.route("**/api/stocks/*/chart?*",route=>fulfill(route,{bars:[]}));
   await positiveSeedHistory(page);
@@ -2864,11 +2864,13 @@ test("Budget list shows all six base and three extended rows with one shared det
   const detail=page.locator(".scanner-selected-detail");
   const head=detail.locator(".scanner-selected-head");
   await expect(page.locator(".profit-pick")).toContainText("추가 통과 종목 · 2주");
-  await expect(list.locator(".scanner-compare-row")).toHaveCount(9);
+  await expect(list.locator(".scanner-compare-row")).toHaveCount(7);
   await expect(list.locator(".scanner-compare-row").first()).toContainText("추가 통과 종목");
   await expect(list.locator(".scanner-compare-row").first()).toContainText("배분 2주");
-  await expect(list.locator(".scanner-compare-rank")).toHaveText(["+","+","+","·","·","·","·","·","·"]);
+  await expect(list.locator(".scanner-compare-rank")).toHaveText(["+","·","·","·","·","·","·"]);
   await expect(list.locator(".scanner-s30-group-heading")).toContainText("6/18");
+  await page.getByRole("group",{name:"분석 당시 후보 구분"}).getByRole("button",{name:"분석 미완료 2"}).click();
+  await expect(list.locator(".scanner-compare-row")).toHaveCount(2);
   await list.getByRole("button",{name:/추가 관찰 B 선택/}).click();
   await expect(head).toContainText("추가 관찰 B");
   await page.locator(".profit-pick").click();

@@ -1852,7 +1852,11 @@ export default function ScannerPanel({
   const visibleAdditional = comparisonRows.filter(row=>additionalSet.has(row))
     .sort((a,b)=>Number(!!positionFor(b))-Number(!!positionFor(a)));
   function openComparison(row: ScannerCandidate, days?: Horizon) {
-    if (!comparisonRows.includes(row)) clearFilters();
+    if (!comparisonRows.includes(row)) {
+      setKeyword("");
+      setCategory(filters.get("전체")?.includes(row)?"전체":
+        (review?.actions.get(row)??"전체"));
+    }
     selectCandidateForReview(row,days);
   }
   const extras = useMemo(() => cap && result?.exploration_rows
