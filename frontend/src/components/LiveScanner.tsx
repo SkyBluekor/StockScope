@@ -1,6 +1,7 @@
-import {planGate,entryEventKey,addEntryEvent,entryKey,type EntryPlan} from "../services/entryPlan";
+import {recordEntryNotice,subscribeEntryMonitor,entryMonitorStatus} from "./entryMonitor";
+import {planGate,entryKey,type EntryPlan} from "../services/entryPlan";
 import ConditionalPlans from "./ConditionalPlans";
-import {useEffect,useMemo,useState,useRef,type ReactNode} from "react";
+import {useEffect,useMemo,useState,useRef,useSyncExternalStore,type ReactNode} from "react";
 import {type ScannerResponse,type ExplorationRow} from "../services/api";
 import {getJevStockChoicePreview} from "../services/jevApi";
 import {liveAction,resultState,closedVerdict,mostFrequent,diagnose,strongGroups,type Membership,compareNow,PAGE_SIZE,reviewHint,screenPool,type Reading,type Source,quoteDeadline} from "./liveScreen";
@@ -62,7 +63,7 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
   const [activeSession,setActiveSession]=useState(false);
   const [discovery,setDiscovery]=useState<ExplorationRow[]>([]);
   const [discoveryMode,setDiscoveryMode]=useState(false);
-  const [planOnly,setPlanOnly]=useState(false);
+  const [planOnly,setPlanOnly]=useState(memory.planOnly===true);
   const [discoveryStatus,setDiscoveryStatus]=useState("");
   const [discoveryRevision,setDiscoveryRevision]=useState(0);
   const discoveryRequest=useRef({request,revision:0});
@@ -130,7 +131,7 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
   const capture=scan.prospective_capture?.canonical_capture_id || scan.prospective_capture?.capture_id || "";
   const sessionActive=!!snapshot && snapshot.session.market_active===true && snapshot.session.quote_polling_allowed;
   useEffect(()=>{if(snapshot)setActiveSession(sessionActive);else if(!live)setActiveSession(false);},[snapshot,sessionActive,live]);
-  useEffect(()=>{Object.assign(memory,{offset,rotation,tab,filter});},[memory,offset,rotation,tab,filter]);
+  useEffect(()=>{Object.assign(memory,{offset,rotation,tab,filter,planOnly});},[memory,offset,rotation,tab,filter,planOnly]);
   useEffect(()=>{
     if(!live||invalid||!page.length){setBusy(false);return;}
     let disposed=false,running=false,timer:number|undefined;
@@ -234,26 +235,11 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
   const affordable=rows.filter(r=>!r.over || r.held);
   const primary=affordable.filter(r=>!r.held && !r.expired && r.group<=1);
   const ready=primary.filter(c=>(closed&&!historical||actionable(c.quote))&&c.state==="complete"&&!c.verdict.hold);
-  const seenEntryEvents=useRef<string[]>([]);
-  const [entryNotices,setEntryNotices]=useState<{key:string;name:string;time:number}[]>([]);
+  const {notices:entryNotices}=useSyncExternalStore(subscribeEntryMonitor,entryMonitorStatus);
   useEffect(()=>{
     if(!live||closed||busy||closeGap||!entryPlan||!snapshot||!holdingsReady||document.hidden)return;
-    const active=ready.filter(r=>r.planCheck.position&&r.verdict.signal&&actionable(r.quote));
-    if(!active.length)return;
-    let seen:string[]=seenEntryEvents.current;
-    try {const data=JSON.parse(localStorage.getItem("stockscope.entry-notices.v1")??"[]");if(Array.isArray(data))seen=[...new Set([...seen,...data.filter(v=>typeof v==="string")])];}catch{}
-    const events:typeof entryNotices=[];
-    for(const r of active){
-      const entry=entryPlan.entries.get(entryKey(r.source.stock));
-      if(!entry)continue;
-      const key=entryEventKey(viewKey,snapshot.session.local_date,entry,entryPlan);
-      const next=addEntryEvent(seen,key);
-      if(next){seen=next;events.push({key,name:r.source.stock.name,time:Date.now()});}
-    }
-    if(events.length){
-      seenEntryEvents.current=seen;
-      try{localStorage.setItem("stockscope.entry-notices.v1",JSON.stringify(seen));}catch{}
-      setEntryNotices(old=>[...events.filter(e=>!old.some(o=>o.key===e.key)),...old].slice(0,10));
+    for(const r of ready.filter(r=>r.planCheck.position&&r.verdict.signal&&actionable(r.quote))){
+      recordEntryNotice(viewKey,snapshot.session.local_date,entryPlan,entryKey(r.source.stock),r.source.stock.name);
     }
   },[live,closed,historical,entryPlan,snapshot,holdingsReady,ready,viewKey]);
   const crowded=groups.find(g=>ready.filter(c=>g.codes.has(c.source.stock.code)).length>1);
@@ -275,7 +261,8 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
   const needsHistory=closeGap||excluded.some(r=>historyFailure(r.verdict.hold))||!!snapshot?.review.missing?.some(m=>historyFailure(m.reason));
   if(!live)return null;
   return <section id="scanner-candidate-list" tabIndex={-1} className="live-screen" aria-label="현재가 탐색">
-    <div className="live-bar">
+    <div className="scanner-mode-title">최신 시세 · 현재 판단</div>
+    <div className="live-bar scanner-mode-buttons">
       <button type="button" disabled={invalid || busy} aria-pressed={live} onClick={()=>run(offset,true)}>
         <TabIcon name="scanner"/>{"최신 시세로 찾기"}</button>
       <button type="button" aria-pressed={!live} onClick={()=>{setLive(false);setNote("");}}>확정 일봉</button>

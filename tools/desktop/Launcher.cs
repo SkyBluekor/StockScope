@@ -5,8 +5,8 @@ using System.IO;
 using System.Threading;
 using System.Windows.Forms;
 
-[assembly: System.Reflection.AssemblyInformationalVersion("0.8.2")]
-[assembly: System.Reflection.AssemblyFileVersion("0.8.2.0")]
+[assembly: System.Reflection.AssemblyInformationalVersion("0.8.3")]
+[assembly: System.Reflection.AssemblyFileVersion("0.8.3.0")]
 static class Launcher {
     static string install;
     static ProcessStartInfo RecoveryProcess(string python, string args, string root) {
@@ -125,6 +125,7 @@ static class Launcher {
                 else if (Interlocked.Exchange(ref alert,0) == 1)
                     tray.ShowBalloonTip(4000,"StockScope","가격 조건 도달 · 내 종목에서 대응을 확인하세요.", ToolTipIcon.Info);
                 else if (reopen.WaitOne(0)) window.Reveal();
+                else window.PulseEntryMonitor();
             };
             timer.Start();
             Application.Run();

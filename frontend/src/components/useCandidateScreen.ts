@@ -7,9 +7,11 @@ import { record } from "../services/outlookLedger";
 
 type Evidence = {chart:StockChartResponse; history:number[]} | "failed" | "missing";
 type Cache = {source: ScannerResponse | null; items: Map<ScannerCandidate,Evidence>};
+const retained=new WeakMap<ScannerResponse,Map<ScannerCandidate,Evidence>>();
+const calculatedByRow=new WeakMap<ScannerCandidate,Map<number,{chart:StockChartResponse;finding:Finding}>>();
 
 export function useCandidateScreen(source:ScannerResponse|null, rows:ScannerCandidate[], fee:number, auto:boolean) {
-  const [cache,setCache]=useState<Cache>({source:null,items:new Map()});
+  const [cache,setCache]=useState<Cache>(()=>({source,items:source?new Map(retained.get(source)):new Map()}));
   const [openSource,setOpenSource]=useState<ScannerResponse|null>(null);
   const expanded=!!source && openSource===source;
   const setExpanded=(open:boolean)=>setOpenSource(open?source:null);
@@ -18,7 +20,10 @@ export function useCandidateScreen(source:ScannerResponse|null, rows:ScannerCand
   const active=auto||expanded;
   useEffect(()=>{
     if (!source || !active || !rows.length) return;
-    const queue=rows.filter(row=>cache.source!==source || !cache.items.has(row));
+    const existing=retained.get(source)??new Map<ScannerCandidate,Evidence>();
+    retained.set(source,existing);
+    if(cache.source!==source||existing.size>cache.items.size)setCache({source,items:new Map(existing)});
+    const queue=rows.filter(row=>!existing.has(row));
     if (!queue.length) return;
     const controller=new AbortController();
     const {signal}=controller;
@@ -41,7 +46,8 @@ export function useCandidateScreen(source:ScannerResponse|null, rows:ScannerCand
           }finally{clearTimeout(timer);}
         }
         if(signal.aborted)return;
-        setCache(old=>({source,items:new Map(old.source===source?old.items:[]).set(row,item)}));
+        existing.set(row,item);
+        setCache({source,items:new Map(existing)});
       }
     }
     // Local, confirmed daily bars only. A short debounce avoids duplicate
@@ -51,7 +57,6 @@ export function useCandidateScreen(source:ScannerResponse|null, rows:ScannerCand
   },[source,active,rows,retry]);
 
   // A new chart must not trigger a full re-evaluation of all earlier rows.
-  const calculated=useMemo(()=>new WeakMap<StockChartResponse,Finding>(),[fee,source]);
   const findings=useMemo(()=>{
     const result=new Map<ScannerCandidate,Finding>();
     if (source===cache.source) for(const row of rows){
@@ -59,17 +64,20 @@ export function useCandidateScreen(source:ScannerResponse|null, rows:ScannerCand
       if (!item) continue;
       if (typeof item==="string") result.set(row,item);
       else {
-        let windows=calculated.get(item.chart);
+        const saved=calculatedByRow.get(row)??new Map<number,{chart:StockChartResponse;finding:Finding}>();
+        calculatedByRow.set(row,saved);
+        const cached=saved.get(fee);
+        let windows=cached?.chart===item.chart?cached.finding:undefined;
         if(!windows){
           const view=(days:5|10|20)=>profitOutlook(item.chart,row,days,fee);
           windows={5:view(5),10:view(10),20:view(20)};
-          calculated.set(item.chart,windows);
+          saved.set(fee,{chart:item.chart,finding:windows});
         }
         result.set(row,windows);
       }
     }
     return result;
-  },[cache,source,rows,fee,calculated]);
+  },[cache,source,rows,fee]);
 
   // Auto screening is read-only. Preserve forecast tracking on explicit comparison.
   useEffect(()=>{
@@ -83,6 +91,7 @@ export function useCandidateScreen(source:ScannerResponse|null, rows:ScannerCand
     }catch{setStorageError(true);}
   },[expanded,cache,source,rows,fee,findings]);
   function reload(){
+    if(source)retained.delete(source);
     setCache({source,items:new Map()});
     setRetry(n=>n+1);
   }

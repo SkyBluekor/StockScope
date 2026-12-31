@@ -46,3 +46,16 @@
   .drawer-body {padding:12px 14px 24px;gap:12px}
   .drawer-facts span {font-size:14px;padding:8px 5px}
 }
+
+/* 4C: stable mode hierarchy, explicit plan controls and concise reason rows. */
+.scanner-mode-title {font-size:1.15rem;font-weight:700;color:var(--text-primary);margin:5px 0 9px}
+.scanner-mode-buttons button,.scanner-mode-switch {min-height:44px!important;font-size:15px!important;padding:10px 16px!important}
+.scanner-mode-buttons button[aria-pressed=true] {border:2px solid var(--accent-primary)}
+.scanner-category-group button,.live-screen .live-tabs button {min-height:40px;padding:8px 12px!important}
+.conditional-plan {display:grid;gap:8px;background:var(--bg-surface);border:1px solid var(--border-subtle);border-radius:12px;padding:14px;margin:10px 0}
+.plan-heading {display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.plan-heading button,.entry-monitor-mini button {border:1px solid var(--border-subtle);border-radius:8px;padding:8px 12px;background:var(--bg-hover);color:var(--text-primary)}
+.plan-heading button[aria-pressed=true] {border-color:var(--accent-primary);color:var(--accent-primary)}
+.plan-row {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);gap:4px 12px;padding:9px 0;border-top:1px solid var(--border-subtle)}
+.plan-row small {grid-column:1/-1;color:var(--text-secondary)}
+.entry-monitor-mini {display:flex;align-items:center;justify-content:center;gap:10px;padding:6px;background:var(--bg-surface);border-bottom:1px solid var(--border-subtle)}

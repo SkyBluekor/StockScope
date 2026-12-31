@@ -2498,14 +2498,14 @@ test("price forecast uses local EOD on demand and handles short coverage",async(
 
 // Both holding windows have enough profitable and losing observations.
 // 20-day coverage is deliberately short and must not block shorter windows.
-async function positiveSeedHistory(page) {
+async function positiveSeedHistory(page,onRead=()=>{}) {
   const bars=Array.from({length:321},(_,i)=>({
     date:new Date(Date.parse(previousDate)-(320-i)*86400000).toISOString().slice(0,10),
     close:"12000",volume:"10000",open:i%30===1?"12100":"11600",
   }));
-  await page.route("**/api/stocks/145720/chart?*",route=>fulfill(route,{
+  await page.route("**/api/stocks/145720/chart?*",route=>{onRead();return fulfill(route,{
     ticker:"145720",market:"KOSPI",range:"3y",source:"MARKET_STORE_CONFIRMED_EOD",bars,session_breaks:[],to_date:previousDate
-  }));
+  });});
 }
 
 test("seed allocation respects reserve and costs at exact entry boundary",async({page})=>{
@@ -3895,5 +3895,84 @@ test("phase 4B carries a conditional daily allocation to fresh live decisions an
   await expect(live).toContainText("12,900원");
   await expect(live).toContainText("현재 매수 검토 가능 후보 없음");
   await expect(live).toContainText("진입 조건 확인 알림 1건");
+  expect([...pageErrors,...violations]).toEqual([]);
+});
+
+test("phase 4C monitors planned entries off scanner, shares alert ledger, stops on holdings change",async({page})=>{
+  await page.clock.install({time:new Date("2026-10-21T09:13:00+09:00")});
+  await page.addInitScript(()=>{
+    const bridge=new EventTarget();
+    bridge.postMessage=value=>window.monitorMessages.push(value);
+    window.monitorMessages=[];
+    window.chrome??={};
+    window.chrome.webview=bridge;
+  });
+  const {pageErrors,violations}=await setup(page,{allocation:"phase4b"});
+  await positiveSeedHistory(page);
+  await page.getByRole("button",{name:"10만",exact:true}).click();
+  const plan=page.getByRole("region",{name:"다음 거래 조건부 계획"});
+  await expect(plan).toContainText("조건부 진입 계획 1개");
+  let price=12900,quotes=0,held=false;
+  await page.route("**/api/holdings/stocks?*",r=>fulfill(r,held?[{market:"KOSPI",ticker:"145720",is_held:true}]:[]));
+  await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"REGULAR",local_date:"2026-10-21",
+    quote_polling_allowed:true,market_active:true,next_transition_at:null}));
+  await page.route("**/api/quotes/stocks/*?*",async r=>{
+    quotes++;
+    const u=new URL(r.request().url()),ticker=u.pathname.split("/").pop(),market=u.searchParams.get("market");
+    return fulfill(r,{ticker,market,resource_key:market+":"+ticker,provider:"KIS",environment:"real",venue:"INTEGRATED",
+      mode:"SNAPSHOT",current_price:String(price),received_at:await page.evaluate(()=>new Date().toISOString()),delivery:{cache_age_ms:0}});
+  });
+  await page.route("**/api/market/live-review?*",r=>fulfill(r,{markets:{KOSPI:{regime:"RANGE",up:5,down:2,flat:1,ratio:.6,change:0,momentum:0}},
+    rows:new URL(r.request().url()).searchParams.getAll("row").map(x=>{const [market,code,strategy,,received]=x.split(",");
+      return {market,code,strategy,received,price,risk:[],missing:[],positive:[],trade_time:true};})}));
+  await plan.getByRole("button",{name:"자동 감시 시작"}).click();
+  await expect(plan).toContainText("자동 확인 완료");
+  expect(quotes).toBe(1);
+  const nav=page.getByRole("navigation",{name:"주요 기능"});
+  await nav.getByRole("button",{name:"내 종목",exact:true}).click();
+  await expect(page.locator(".entry-monitor-mini")).toBeVisible();
+  price=12000;
+  await page.clock.fastForward(26000);
+  await page.evaluate(()=>window.chrome.webview.dispatchEvent(new MessageEvent("message",{data:"entry-monitor-tick"})));
+  await expect.poll(()=>page.evaluate(()=>window.monitorMessages.filter(m=>m==="entry-monitor-alert").length)).toBe(1);
+  expect(quotes).toBe(2);
+  await page.clock.fastForward(26000);
+  await expect.poll(()=>quotes).toBe(3);
+  await expect.poll(()=>page.evaluate(()=>window.monitorMessages.filter(m=>m==="entry-monitor-alert").length)).toBe(1);
+  held=true;
+  await page.clock.fastForward(26000);
+  await expect(page.locator(".entry-monitor-mini")).toHaveCount(0);
+  expect(quotes).toBe(3);
+  await nav.getByRole("button",{name:"종목 찾기",exact:true}).click();
+  await expect(page.getByRole("region",{name:"다음 거래 조건부 계획"})).toContainText("보유 변경 · 계획 재검증 필요");
+  expect([...pageErrors,...violations]).toEqual([]);
+});
+
+test("phase 4C closed plan monitoring does not poll stock quotes and reuses completed daily evidence",async({page})=>{
+  await page.clock.install({time:new Date("2026-10-21T21:00:00+09:00")});
+  const {pageErrors,violations}=await setup(page,{allocation:"phase4b"});
+  let reads=0,quotes=0,sessions=0;
+  await positiveSeedHistory(page,()=>reads++);
+  await page.getByRole("button",{name:"10만",exact:true}).click();
+  const plan=page.getByRole("region",{name:"다음 거래 조건부 계획"});
+  await expect(plan).toContainText("조건부 진입 계획 1개");
+  const initial=reads;
+  await page.route("**/api/holdings/stocks?*",r=>fulfill(r,[]));
+  await page.route("**/api/market-session/domestic?*",r=>{sessions++;return fulfill(r,{phase:"CLOSED",local_date:"2026-10-21",quote_polling_allowed:false,market_active:false,next_transition_at:"2026-10-22T08:00:00+09:00"});});
+  await page.route("**/api/quotes/stocks/*?*",r=>{quotes++;return fulfill(r,{},503);});
+  await plan.getByRole("button",{name:"자동 감시 시작"}).click();
+  await expect(plan).toContainText("거래 시간 대기");
+  const before=sessions;
+  const nav=page.getByRole("navigation",{name:"주요 기능"});
+  await nav.getByRole("button",{name:"내 종목",exact:true}).click();
+  await page.clock.fastForward(65000);
+  await nav.getByRole("button",{name:"종목 찾기",exact:true}).click();
+  await expect(plan).toContainText("조건부 진입 계획 1개");
+  await expect(plan.getByRole("button",{name:"자동 감시 중지"})).toBeVisible();
+  expect(reads).toBe(initial);
+  expect(quotes).toBe(0);
+  // Holdings page may independently ask for session once; there is no per-tick query.
+  expect(sessions-before).toBeLessThanOrEqual(2);
+  await plan.getByRole("button",{name:"자동 감시 중지"}).click();
   expect([...pageErrors,...violations]).toEqual([]);
 });

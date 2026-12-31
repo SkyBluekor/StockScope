@@ -30,7 +30,7 @@ export function nextRoundAt(r:{session:DomesticMarketSessionResponse;started:num
 }
 export type SavedPrice = {quote:StockQuoteResponse;session:string;failed?:boolean};
 export type LiveView = {
-  key:string;live?:boolean;offset:number;rotation?:Leader;tab:string;filter:string;chosen:string;
+  key:string;live?:boolean;planOnly?:boolean;offset:number;rotation?:Leader;tab:string;filter:string;chosen:string;
   prices:Map<string,SavedPrice>;
 };
 // Only the current analysis is retained, in process memory. No persisted credentials or quotes.

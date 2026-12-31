@@ -113,6 +113,7 @@ export async function collectRound(key:string,page:Source[],session:DomesticMark
 
 const cache=new Map<string,ScanRound>();
 const running=new Map<string,Promise<ScanRound>>();
+export const roundInProgress=()=>running.size>0;
 export function cachedRound(key:string,now=Date.now()){
   const r=cache.get(key);
   return r&&sessionDeadline(r.session,r.started)>now?r:undefined;

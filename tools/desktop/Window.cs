@@ -11,13 +11,16 @@ sealed class StockWindow : Form {
     readonly WebView2 browser = new WebView2();
     readonly Action<string> send;
     readonly bool smoke;
-    bool started, closing;
+    readonly NotifyIcon trayIcon;
+    bool started, closing, pulseAck;
+    DateTime lastPulse=DateTime.MinValue, lastEntryAlert=DateTime.MinValue;
     public int Result;
     string FileAt(string name) { return Path.Combine(folder, name); }
 
     public StockWindow(Action<string> command, NotifyIcon icon, bool check) {
         send = command;
         smoke = check;
+        trayIcon = icon;
         Result = check ? 43 : 0;
         Text = "StockScope";
         Icon = icon.Icon;
@@ -44,6 +47,16 @@ sealed class StockWindow : Form {
         Activate();
     }
 
+    public void PulseEntryMonitor() {
+        if (smoke || closing || !started || (Visible && WindowState != FormWindowState.Minimized)) return;
+        if ((DateTime.UtcNow-lastPulse).TotalSeconds < 5) return;
+        lastPulse=DateTime.UtcNow;
+        try { if (browser.CoreWebView2 != null && browser.Source != null &&
+            browser.Source.AbsoluteUri.StartsWith(Origin + "/", StringComparison.Ordinal))
+            browser.CoreWebView2.PostWebMessageAsString("entry-monitor-tick"); }
+        catch (Exception) {}
+    }
+
     public async void Ready() {
         if (started) { browser.Reload(); Reveal(); return; }
         started = true;
@@ -65,7 +78,13 @@ sealed class StockWindow : Form {
                 if (!e.Source.StartsWith(Origin + "/", StringComparison.Ordinal)) return;
                 string msg;
                 try { msg = e.TryGetWebMessageAsString(); } catch (Exception) { return; }
+                if (msg == "entry-monitor-pulse-ack") pulseAck=true;
                 if (msg == "settings") send("settings");
+                if (!smoke && !closing && msg == "entry-monitor-alert" &&
+                    (DateTime.UtcNow-lastEntryAlert).TotalSeconds >= 5) {
+                    lastEntryAlert=DateTime.UtcNow;
+                    trayIcon.ShowBalloonTip(4000, "StockScope", "진입 계획 조건 확인 · 종목 찾기에서 최신 판단을 확인하세요.", ToolTipIcon.Info);
+                }
             };
             view.NavigationCompleted += async (s,e) => {
                 if (e.NavigationId != navigation) return;
@@ -81,6 +100,15 @@ sealed class StockWindow : Form {
                     }
                 } catch (Exception) { result = 44; }
                 if (e.NavigationId != navigation || closing) return;
+                if (smoke && result == 0) {
+                    // Test the actual hidden WebView bridge, not an investment signal.
+                    Hide();
+                    for (int i=0; i<40 && !pulseAck; i++) {
+                        if (i % 5 == 0) view.PostWebMessageAsString("entry-monitor-tick");
+                        await System.Threading.Tasks.Task.Delay(200);
+                    }
+                    if (!pulseAck) result=45;
+                }
                 Result = result;
                 if (smoke) Quit();
                 else if (Result != 0 || !e.IsSuccess) {

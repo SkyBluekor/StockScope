@@ -1,3 +1,4 @@
+import {configureEntryMonitor,holdingIdentity} from "./entryMonitor";
 import ConditionalPlans from "./ConditionalPlans";
 import {makeEntryPlan} from "../services/entryPlan";
 import QuantDecisionJournal from "./QuantDecisionJournal";
@@ -391,13 +392,13 @@ function CandidateCompareRow({
         <span className="scanner-compare-stock">
           <strong>{candidate.name}</strong>
           <small>{rank === null && "추가 후보 · "}{candidate.market}</small>
-          {cap && candidate.current_price ? <small className="seed-quantity">{won(candidate.current_price)} · {position ? "배분 "+formatNumber(position.shares)+"주" : allocationReason ? allocationReason : "최대 "+purchase(cap, candidate.current_price, fee)?.shares.toLocaleString("ko-KR")+"주"}</small> : null}
+          {cap && candidate.current_price ? <small className="seed-quantity">{won(candidate.current_price)}{position ? " · 배분 "+formatNumber(position.shares)+"주" : allocationReason ? "" : " · 최대 "+purchase(cap, candidate.current_price, fee)?.shares.toLocaleString("ko-KR")+"주"}</small> : null}
           {rank !== null && candidate.priority?.tie_size && candidate.priority.tie_size > 1 && candidate.priority.strict_rank === false
             && <small className="scanner-s29-tie-label">표시 {rank}번 · 동률</small>}
         </span>
         <span className="scanner-compare-judgement">
-          <strong>{candidate.conditions.passed}/{candidate.conditions.total} 충족</strong>
-          <span className="scanner-ux2-row-next"><span className="scanner-r03-row-state">{compactCandidateStatus(candidate)}</span></span>
+          <strong>{allocationReason||compactCandidateStatus(candidate)}</strong>
+          <small>{candidate.conditions.passed}/{candidate.conditions.total} 충족 · 전략 참고</small>
           <small className="scanner-s29-metric">{evidenceView.riskLabel}</small>
           {aiStatusLabel && aiStatusLabel !== "AI 검토 미제공"
             && aiStatusLabel !== "AI 검토 미실행"
@@ -840,6 +841,8 @@ function CandidateDetail({
   );
 }
 
+let retainedRiskPct=0;
+const retainedExclusions=new WeakMap<ScannerResponse,Set<string>>();
 export default function ScannerPanel({
   marketScanRequest,
   onMarketScanRequestHandled,
@@ -852,7 +855,8 @@ export default function ScannerPanel({
 }: Props) {
   const full = useFullExplanation();
   const { budget, cap, invalid, controls } = useSeedBudget();
-  const [riskPct,setRiskPct]=useState(0);
+  const [riskPct,updateRiskPct]=useState(retainedRiskPct);
+  const setRiskPct=(value:number)=>{retainedRiskPct=value;updateRiskPct(value);};
   const {state:jevSetup} = useJevSetup();
   const initialSession = useMemo(() => readScannerSession(), []);
   const sharedSession = useScannerSession();
@@ -1785,10 +1789,11 @@ export default function ScannerPanel({
   }, [expansion,reserve,allCandidates,cap,allocationDate,budget.fee]);
   const initialPool=useMemo(()=>[...affordable,...extra],[affordable,extra]);
   const [omitted,setOmitted]=useState<{result:ScannerResponse|null;codes:Set<string>}>({result:null,codes:new Set()});
-  const excluded=useMemo(()=>omitted.result===result?omitted.codes:new Set<string>(),[omitted,result]);
+  const excluded=useMemo(()=>omitted.result===result?omitted.codes:result?retainedExclusions.get(result)??new Set<string>():new Set<string>(),[omitted,result]);
   function toggleExcluded(code:string) {
     const codes=new Set(excluded);
     if(codes.has(code))codes.delete(code);else codes.add(code);
+    if(result)retainedExclusions.set(result,codes);
     setOmitted({result,codes});
   }
   const auto=!!(allocationDate && cap && workspaceTab==="analysis" && !busy);
@@ -1812,6 +1817,7 @@ export default function ScannerPanel({
     [expanded,allocationDate,comparisonPool,findings,budget,heldCodes,limitWon,excluded,entries,initialReview]);
   const allocation=review?.plan??null;
   const entryPlan=useMemo(()=>makeEntryPlan(allocationDate,review,budget,limitWon),[allocationDate,review,budget,limitWon]);
+  useEffect(()=>{configureEntryMonitor(result,entryPlan,liveKey,holdingIdentity(managedStocks));},[result,entryPlan,liveKey,managedStocks]);
   const journalSnapshot=useMemo(()=>result&&review&&!live&&!busy&&!review.pending?
     decisionSnapshot(result,comparisonPool,review,budget,limitWon):null,
     [result,review,live,busy,comparisonPool,budget,limitWon]);
@@ -2293,6 +2299,7 @@ export default function ScannerPanel({
         <>
           <section id="scanner-candidate-list" tabIndex={-1} className="scanner-result-summary scanner-ux2-result-strip" aria-label="종목 찾기 결과 요약">
             <div className="scanner-ux2-result-identity">
+              <strong className="scanner-mode-title">확정 일봉 · 다음 거래 계획</strong>
               {cap === null ? <strong>반환 후보 <b>{allCandidates.length}개</b></strong>
                 : <strong>{additional.length ? "예산 내 기본 후보" : "예산 내 후보"} <b>{affordable.length} / {allCandidates.length}개</b></strong>}
               {preparationItems.length > 0 && <small className="scanner-ux2-result-alert">일부 시장 자료 부족 · 제한된 탐색 결과</small>}
@@ -2303,7 +2310,7 @@ export default function ScannerPanel({
               {!result.candidate_recheck && !busy && liveNote && <small>{liveNote}</small>}
             </div>
             <div className="scanner-ux2-result-actions">
-              {!result.candidate_recheck && <button type="button" className="scanner-freshness-check-button"
+              {!result.candidate_recheck && <button type="button" className="scanner-freshness-check-button scanner-mode-switch"
                 disabled={busy || invalid} onClick={()=>{setLiveNote("");setLive(true);setLiveRequest(n=>n+1);}}>최신 시세로 찾기</button>}
               {needsFreshnessCheck && (
                 <button type="button" className="scanner-freshness-check-button" onClick={() => void runScanner(false)} disabled={busy || invalid}>
@@ -2494,7 +2501,7 @@ export default function ScannerPanel({
           </small>}
           <QuantDecisionJournal snapshot={journalSnapshot}/>
           {comparisonPool.length > 0 && <div className="candidate-filters">
-            <div role="group" aria-label="분석 당시 후보 구분">
+            <div className="scanner-category-group" role="group" aria-label="분석 당시 후보 구분">
               {[...filters].map(([label,group])=>
                 <button type="button" key={label} aria-pressed={activeCategory===label} onClick={()=>setCategory(label)}>
                   {label} <b>{group.length}</b>
@@ -2544,7 +2551,7 @@ export default function ScannerPanel({
                   </p>
                 )}
                 <div className="scanner-compare-labels" aria-hidden="true">
-                  <span>순서</span><span>종목</span><span>당시 조건 · 위험</span><span>내 종목</span>
+                  <span>순서</span><span>종목</span><span>전략 조건 · 참고 근거</span><span>내 종목</span>
                 </div>
                 <div className={"scanner-compare-list" + (revealJobId && job?.job_id === revealJobId ? " scanner-motion-reveal" : "")}>
                   {visibleAdditional.map(candidate => (

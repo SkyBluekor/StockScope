@@ -1,3 +1,4 @@
+import EntryMonitorPump from "./components/EntryMonitorPump";
 import ActionPulse from "./components/ActionPulse";
 import {DesktopSettings} from "./components/DesktopSettings";
 import { PriceAlerts, type AlertFeed, type Entry as PriceEvent, type AlertTarget, type WatchBand } from "./components/PriceAlerts";
@@ -1047,6 +1048,7 @@ const strategyName: Record<string, string> = {
 
   return (
     <div className="app-shell">
+      <EntryMonitorPump showStatus={appPage!=="scanner"}/>
       <header className="topbar">
         <div className="brand-wrap">
           <StockScopeMark theme={theme} />
