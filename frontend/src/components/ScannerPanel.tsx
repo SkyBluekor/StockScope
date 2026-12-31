@@ -2299,12 +2299,11 @@ export default function ScannerPanel({
         <>
           <section id="scanner-candidate-list" tabIndex={-1} className="scanner-result-summary scanner-ux2-result-strip" aria-label="종목 찾기 결과 요약">
             <div className="scanner-ux2-result-identity">
-              <strong className="scanner-mode-title">확정 일봉 · 다음 거래 계획</strong>
               {cap === null ? <strong>반환 후보 <b>{allCandidates.length}개</b></strong>
                 : <strong>{additional.length ? "예산 내 기본 후보" : "예산 내 후보"} <b>{affordable.length} / {allCandidates.length}개</b></strong>}
               {preparationItems.length > 0 && <small className="scanner-ux2-result-alert">일부 시장 자료 부족 · 제한된 탐색 결과</small>}
               {jobBusy && <small className="scanner-ux3-global-ai-state">이전 결과 · 새 분석 중</small>}
-              <span>{analysisDataDate ? formatDate(analysisDataDate) + " 확정 일봉" : "분석 기준일 확인 필요"}</span>
+              <span>{analysisDataDate ? formatDate(analysisDataDate) + " 확정 일봉" : "분석 기준일 확인 필요"} · 다음 거래 계획</span>
               {analysisDateMismatch && <small className="scanner-ux2-result-alert">시장별 기준일이 달라요.</small>}
               {restoredFromSession && <small>이전 결과</small>}
               {!result.candidate_recheck && !busy && liveNote && <small>{liveNote}</small>}

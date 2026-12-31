@@ -2525,7 +2525,7 @@ test("seed allocation respects reserve and costs at exact entry boundary",async(
   await expect(portfolio).toContainText("+2,964원");
   await page.setViewportSize({width:390,height:844});
   await expect(page.getByRole("region",{name:"종목별 가상 배분"})).toBeVisible();
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   expect([...pageErrors,...violations]).toEqual([]);
 });
 
@@ -2713,7 +2713,7 @@ test("seed screening reads each chart once and opens the same horizon",async({pa
   await expect(view.getByText(/확률 계산과 검증/)).toBeVisible();
   await page.setViewportSize({width:390,height:844});
   await view.screenshot({path:info.outputPath("details390.png"),animations:"disabled"});
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   expect([...pageErrors,...violations]).toEqual([]);
 });
 
@@ -2733,7 +2733,7 @@ test("loss limits size only the simulated positions including fees",async({page}
   await expect(page.locator(".scanner-selected-detail .seed-plan")).toContainText("가상 배분 1주");
   await select.getByRole("button",{name:"1%"}).click();
   await expect(plan).toContainText("가상 배분 0 / 1종목");
-  await expect(page.locator(".seed-quantity").first()).toContainText("매수 제외 · 손실 한도 초과");
+  await expect(page.locator(".scanner-compare-judgement").first()).toContainText("매수 제외 · 손실 한도 초과");
   await select.getByRole("button",{name:"기본"}).click();
   await expect(plan).toContainText("8주");
   await expect(page.getByRole("button",{name:/가상 이전 후보 선택/})).toBeVisible();
@@ -2850,7 +2850,7 @@ test("Extra verified rows can fill an empty allocation without changing the orig
   await panel.getByRole("button",{name:"추가 통과 종목 배분 제외"}).click();
   await expect(page.locator(".profit-picks")).toContainText("현금 유지");
   await page.setViewportSize({width:320,height:844});
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   expect(calls.filter(c=>c.method==="POST")).toEqual([]);
   expect([...pageErrors,...violations]).toEqual([]);
 });
@@ -3361,7 +3361,7 @@ test("Budget fallback compares verified reserve once, deduplicates and retries a
   await page.locator(".profit-pick").click();
   await expect(page.locator(".scanner-selected-head")).toContainText("범위 확대 종목");
   await page.setViewportSize({width:390,height:844});
-  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.locator(".profit-picks").screenshot({path:info.outputPath("reserve.png")});
   expect(calls.filter(c=>c.method==="POST")).toEqual([]);
   expect(pageErrors.filter(x=>!x.startsWith("console: "))).toEqual([]);
