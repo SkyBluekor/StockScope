@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {closedVerdict,liveAction,resultState,diagnose, screenPool, usableQuote, compareNow, reviewHint, strongGroups} from "../src/components/liveScreen.ts";
+import {confirmedReading,closedVerdict,liveAction,resultState,diagnose, screenPool, usableQuote, compareNow, reviewHint, strongGroups} from "../src/components/liveScreen.ts";
 import {holdingPlanAction} from "../src/components/holdingPlanAction.ts";
 
 const candidate={code:"000001",market:"KOSPI",current_price:12000,risk:{warning:false},
@@ -139,4 +139,26 @@ test("candidate list only exposes a completed exact receipt, not waiting or miss
   assert.equal(check({...review,rows:[{...signal,received:new Date(now-5000).toISOString()}]}),"pending");
   assert.equal(check(review,true),"stale");
   assert.equal(check({...review,markets:{}}),"unavailable");
+});
+
+test("closed results use dated saved closes, not receipts, and never relax eligibility",()=>{
+  const stock={...candidate,current_price:10000,data_date:"2026-12-30",strategy:"breakout",priority:{tier:"READY"},
+    historical_evidence:{sample_sufficient:true,verified:true,status:"GOOD",expectancy_pct:1},
+    entry_risk_guide:{...candidate.entry_risk_guide,risk:{...candidate.entry_risk_guide.risk,status:"READY",available:true,reference_only:false}}};
+  const src={stock,candidate:stock,sample:0};
+  const reading=confirmedReading(src,"2026-12-31");
+  assert.deepEqual(reading.close,{price:10000,date:"2026-12-30"});
+  assert.equal(reading.quote,null);
+  assert.equal(confirmedReading(src,"2026-12-29"),null);
+  const c=compareNow(reading,null,.3);
+  const verdict=()=>closedVerdict(c);
+  assert.equal(liveAction(c,verdict().hold,true),"다음 거래 우선 검토");
+  assert.equal(resultState(c,{...verdict(),hold:"시장 자료·기준일 확인 필요"},undefined,true,false,false),"unavailable");
+  stock.historical_evidence.expectancy_pct=-1;
+  assert.match(verdict().hold,/기대수익/);
+  stock.historical_evidence.expectancy_pct=1;
+  stock.entry_risk_guide.risk.target1_price=10500;
+  assert.equal(liveAction(c,verdict().hold,true),"매수 제외");
+  const below=compareNow({...reading,close:{price:8950,date:reading.close.date}},null,.3);
+  assert.equal(liveAction(below,closedVerdict(below).hold,true),"진입 가격 미달");
 });

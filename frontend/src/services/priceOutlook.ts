@@ -1,5 +1,25 @@
 import type { StockChartBar, StockChartResponse } from "./api";
 
+export function krxTickSize(price: number): number {
+  const safePrice = Math.max(0, price);
+  if (safePrice < 2_000) return 1;
+  if (safePrice < 5_000) return 5;
+  if (safePrice < 20_000) return 10;
+  if (safePrice < 50_000) return 50;
+  if (safePrice < 200_000) return 100;
+  if (safePrice < 500_000) return 500;
+  return 1_000;
+}
+
+// Display-only mapping: round in the direction preserving the original
+// inequality for marketable KRX stock ticks. Raw model prices remain unchanged.
+export function referenceTick(value:number|null|undefined,direction:"up"|"down"){
+  if(value==null||!Number.isFinite(value)||value<=0)return null;
+  const tick=krxTickSize(value);
+  const rounded=(direction==="up"?Math.ceil(value/tick):Math.floor(value/tick))*tick;
+  return rounded>0?rounded:null;
+}
+
 export type PriceBasis = {
   code: string;
   market: "KOSPI" | "KOSDAQ";

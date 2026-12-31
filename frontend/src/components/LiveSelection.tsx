@@ -7,7 +7,7 @@ export function useHeldLevels(readings:Reading[],managed:Map<string,HoldingStock
   const current=useRef(readings);current.current=readings;
   const keys=readings.map(r=>r.source.stock.market+"-"+r.source.stock.code)
     .filter(k=>managed.get(k)?.is_held).sort().join("|");
-  const receipt=readings.filter(r=>managed.get(r.source.stock.market+"-"+r.source.stock.code)?.is_held).map(r=>r.quote.received_at).join("|");
+  const receipt=readings.filter(r=>managed.get(r.source.stock.market+"-"+r.source.stock.code)?.is_held).map(r=>r.quote?.received_at??r.close?.date).join("|");
   const [levels,setLevels]=useState<{source:Map<string,HoldingStock>;keys:string;plans:Map<string,{stop:number;target:number}>;at:number}>();
   useEffect(()=>{
     if(!keys)return;
@@ -48,8 +48,8 @@ export function useHeldLevels(readings:Reading[],managed:Map<string,HoldingStock
   },[keys,managed,receipt]);
   if(levels?.source!==managed||levels.keys!==keys||Date.now()-levels.at>20000)return null;
   const labels=new Map<string,string>();
-  for(const {source,quote} of current.current){
-    const code=source.stock.code,plan=levels.plans.get(code),price=Number(quote.current_price);
+  for(const {source,quote,close} of current.current){
+    const code=source.stock.code,plan=levels.plans.get(code),price=close?.price??Number(quote?.current_price);
     if(!plan||!Number.isFinite(price))continue;
     const gap=plan.stop-price;
     if(gap>=0)labels.set(code,gap===0?"손절가 일치":"손절가보다 "+Math.round(gap).toLocaleString("ko-KR")+"원 낮음");

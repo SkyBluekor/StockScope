@@ -3301,7 +3301,9 @@ test("Closed holdings keep the last snapshot across a session check and require 
 test("Closed search distinguishes the stored cohort from last prices and preserves filters after detail",async({page},info)=>{
   const {pageErrors,calls}=await setup(page,{seed:true,allocation:true});
   await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"CLOSED",market_active:false,quote_polling_allowed:false}));
+  let quotes=0;
   await page.route("**/api/quotes/stocks/*?*",r=>{
+    quotes++;
     const url=new URL(r.request().url());
     const ticker=url.pathname.split("/").pop(),market=url.searchParams.get("market");
     return fulfill(r,{market,ticker,resource_key:market+":"+ticker,provider:"KIS",environment:"real",venue:"INTEGRATED",
@@ -3311,14 +3313,17 @@ test("Closed search distinguishes the stored cohort from last prices and preserv
   await page.setViewportSize({width:390,height:844});
   await page.getByRole("button",{name:"최신 시세로 찾기"}).click();
   const live=page.getByRole("region",{name:"현재가 탐색"});
-  await expect(live).toContainText("장 마감 · 마지막 조회가 기준");
+  await expect(live).toContainText("거래 종료 · 확정 종가 기준");
   await expect(live.locator(".live-open")).toHaveCount(1);
   await expect(live).toContainText("검토 0");
   await live.getByRole("button",{name:/^대기 /}).click();
   await live.screenshot({path:info.outputPath("mobile-search.png")});
   await live.locator(".live-open").first().click();
   const dialog=page.getByRole("dialog");
-  await expect(dialog).toContainText("예산 내 최대");
+  await expect(dialog).toContainText("12,000원");
+  await expect(dialog).toContainText("KRX 종가");
+  await expect(dialog).not.toContainText("예산상 한도");
+  expect(quotes).toBe(0);
   expect(await dialog.evaluate(n=>n.scrollWidth-n.clientWidth)).toBeLessThanOrEqual(2);
   await dialog.getByRole("button",{name:/닫기/}).click();
   await expect(live.getByRole("button",{name:/^대기 /})).toHaveAttribute("aria-pressed","true");
@@ -3580,17 +3585,17 @@ test("Closed quote cache and explicit daily mode survive leaving and returning t
   await page.getByRole("button",{name:"최신 시세로 찾기"}).click();
   const nav=page.getByRole("navigation",{name:"주요 기능"});
   const live=page.getByRole("region",{name:"현재가 탐색"});
-  await expect(live).toContainText("KIS 통합 3/3개 확인");
+  await expect(live).toContainText("KRX 종가 3/3개 확인");
   await nav.getByRole("button",{name:"내 종목",exact:true}).click();
   await nav.getByRole("button",{name:"종목 찾기",exact:true}).click();
-  await expect(live).toContainText("KIS 통합 3/3개 확인");
-  expect(quotes).toBe(3);
+  await expect(live).toContainText("KRX 종가 3/3개 확인");
+  expect(quotes).toBe(0);
   await live.getByRole("button",{name:"확정 일봉"}).click();
   await nav.getByRole("button",{name:"내 종목",exact:true}).click();
   await nav.getByRole("button",{name:"종목 찾기",exact:true}).click();
   await expect(page.locator(".scanner-selected-detail")).toBeVisible();
   await expect(live).toHaveCount(0);
-  expect(quotes).toBe(3);
+  expect(quotes).toBe(0);
 });
 
 test("Actual trade history separates account totals, manual imports and incomplete days",async({page})=>{
@@ -3674,7 +3679,8 @@ test("Intraday discovery reviews new symbols not present in saved scanner and bi
   await expect(entry).toContainText("9,700원");
   await expect(entry).toContainText("관망");
   expect(reviewCalls).toBe(callsBefore+1);
-  await expect(live.locator(".live-open").first()).toContainText("9,500원");
+  await expect(live.locator(".live-open").first()).toContainText("9,700원");
+  await expect(page.getByRole("dialog").locator(".drawer-price")).toContainText("9,700원");
 
 });
 
@@ -3789,7 +3795,7 @@ test("Watch threshold stays visible after same revision refresh and closed quote
     price:13000,action:"CHECK",title:"가격 조건 충족",reason:"가격 조건 충족 · 장중 전략 재확인 필요"};
   const waiting={...watched,stock_id:"wait-stock",ticker:"000002",name:"가상 매수 대기 종목",
     current_analysis:{...watched.current_analysis,revision_id:"wait-revision",
-      close_assessment:{...daily,revision:"wait-revision",action:"WAIT",title:"매수 대기",reason:"기준가 돌파 대기"}}};
+      close_assessment:{...daily,revision:"wait-revision",action:"WAIT",title:"진입 가격 미달",reason:"기준가 돌파 대기"}}};
 
   await page.route("**/api/holdings/stocks",r=>fulfill(r,[watched,waiting]));
   await page.route("**/api/holdings/stocks/*/workspace-context",r=>fulfill(r,{
@@ -3826,7 +3832,7 @@ test("Watch threshold stays visible after same revision refresh and closed quote
   await expect(card).toContainText("다음 거래 시간에 재평가");
   await expect(card.getByRole("button",{name:"판단 다시 하기"})).toBeVisible();
   await expect(page.getByRole("row").filter({hasText:"가상 돌파 관심 종목"})).toContainText("가격 조건 충족");
-  await expect(page.getByRole("row").filter({hasText:"가상 매수 대기 종목"})).toContainText("매수 대기");
+  await expect(page.getByRole("row").filter({hasText:"가상 매수 대기 종목"})).toContainText("진입 가격 미달");
   expect(quotes).toBe(0);
   expect(prepared).toBe(1);
   expect(suggestions).toBeGreaterThan(1);

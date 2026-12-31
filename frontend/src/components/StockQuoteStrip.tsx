@@ -21,6 +21,7 @@ type Props = {
   marketSessionLoading: boolean;
   onRefresh: () => void;
   refreshLabel?: string;
+  hideRefresh?: boolean;
   savedClose?: {price:string;date:string};
   receipt?: {price:string;received:string;closed?:boolean};
 };
@@ -33,7 +34,7 @@ export default function StockQuoteStrip({
   error,
   marketSession,
   marketSessionLoading,
-  onRefresh, receipt, savedClose, refreshLabel="새로고침",
+  onRefresh, receipt, savedClose, hideRefresh=false, refreshLabel="새로고침",
 }: Props) {
   const useReceipt=receipt && (receipt.received!==quote?.received_at || Number(receipt.price)!==Number(quote?.current_price));
   const hasQuote = quote !== null;
@@ -68,16 +69,17 @@ export default function StockQuoteStrip({
             ? `현재가 갱신 중 · ${statusMessage}`
             : statusMessage}
         </span>
+        {hasQuote && !quote.provider_timestamp && !pausedByMarket && <small>조회 시각 기준 · 체결 시각 미확인</small>}
         {!useReceipt && state === "ERROR" && error && <small>{error}</small>}
       </div>
-      <button
+      {!hideRefresh&&<button
         type="button"
         className="quote-strip-refresh"
         onClick={onRefresh}
         disabled={refreshing || state === "LOADING" || state === "NOT_CONFIGURED"}
       >
         {refreshing || state === "LOADING" ? "확인 중" : refreshLabel}
-      </button>
+      </button>}
     </section>
   );
 }

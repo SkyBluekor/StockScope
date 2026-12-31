@@ -5,7 +5,7 @@ import {sessionDeadline,sourceKey} from "./liveScannerState";
 
 // Explicit recheck for the selected candidate, independent of the page's atomic
 // scan result. No history repairs, recommendation writes or orders.
-export default function CurrentEntryCheck({source,cap,fee,blocked}:{source:Source;cap:number|null;fee:number;blocked:string}){
+export default function CurrentEntryCheck({source,cap,fee,blocked,closedBasis,onReviewed}:{source:Source;cap:number|null;fee:number;blocked:string;closedBasis?:boolean;onReviewed?:(round:ScanRound)=>void}){
   const [round,setRound]=useState<ScanRound>();
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
@@ -23,12 +23,12 @@ export default function CurrentEntryCheck({source,cap,fee,blocked}:{source:Sourc
     setBusy(true);setError("");setRound(undefined);
     try{
       const result=await runSharedRound("entry:"+JSON.stringify([sourceKey(source),source.stock.data_date,source.stock.strategy]),[source],()=>{},true);
-      if(alive.current){setRound(result);setNow(Date.now());}
+      if(alive.current){setRound(result);setNow(Date.now());onReviewed?.(result);}
     }catch{if(alive.current)setError("현재 시세와 전략을 확인하지 못했어요.");}
     finally{if(alive.current)setBusy(false);}
   }
   const reading=round?.rows[0];
-  const closed=round?.session.phase==="CLOSED";
+  const closed=!!round&&["CLOSED","INTERMISSION"].includes(round.session.phase);
   const fresh=!!round&&!!reading&&!closed&&now<Math.min(quoteDeadline(reading.quote),sessionDeadline(round.session,round.started));
   const result=reading&&compareNow(reading,cap,fee);
   const evidence=round?.observations.get(sourceKey(source));
@@ -37,17 +37,17 @@ export default function CurrentEntryCheck({source,cap,fee,blocked}:{source:Sourc
   const reason=blocked||(result?.over?"예산으로 1주 매수 불가":verdict?.hold);
   const action=result&&complete?blocked?"관망":result.over?"매수 제외":liveAction(result,reason??"",!!closed):"자료 확인 필요";
   const next=action==="매수 검토 가능"?"가용 현금과 주문 호가 확인":
-    action==="매수 대기"?(result?.condition.reference??"진입 조건 재확인"):
+    result?.group===3?(result?.condition.reference??"진입 조건 재확인"):
     action==="매수 제외"?"위험 조건이 해소된 뒤 다시 탐색":"다음 시세 또는 전략 자료 확인 후 재평가";
   return <section className="live-note" aria-label="현재 진입 판단">
-    <button type="button" className="holdings-primary" disabled={busy} onClick={()=>void check()}>{busy?"현재가·전략 확인 중…":"지금 진입 판단"}</button>
+    <button type="button" className="holdings-primary" disabled={busy} onClick={()=>void check()}>{busy?"판단 확인 중…":closedBasis?"판단 다시 하기":"지금 진입 판단"}</button>
     {error&&<small role="status">{error}</small>}
     {round&&!reading&&<small role="status">{round.failures[0]?.reason??"현재가 확인 실패"}</small>}
     {result&&verdict&&<div role="status">
-      <b>{fresh?complete?action:"판단 제외":closed?"장 마감 · 다음 거래 때 판단":"이전 판단 · 다시 확인"}</b>
-      <small>{result.price.toLocaleString("ko-KR")}원 · {new Date(reading.quote.received_at).toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul",hour12:false})} 수신</small>
+      <b>{(fresh||closed)?complete?action:"판단 제외":"이전 판단 · 다시 확인"}</b>
+      <small>{result.price.toLocaleString("ko-KR")}원 · {reading.close?reading.close.date+" KRX 종가":new Date(reading.quote!.received_at).toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul",hour12:false})+" 조회"}</small>
       <small>{reason||"가격·기존 전략·손익비 조건 충족"}</small>
-      <small>{fresh?next:"새 시세가 필요해요."}</small>
+      <small>{closed?"거래 시작 후 새로운 가격·전략 조건 재검증":fresh?next:"새 시세가 필요해요."}</small>
       {fresh&&complete&&action==="매수 검토 가능"&&result.fit&&<small>설정 예산 내 최대 {result.fit.shares}주 · 실제 잔고 확인 필요</small>}
     </div>}
   </section>;

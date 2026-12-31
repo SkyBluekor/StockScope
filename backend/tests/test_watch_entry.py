@@ -111,7 +111,7 @@ def test_closed_watch_assessment_distinguishes_saved_prices_without_live_quote(m
         current = dict(market_date="2026-12-30", revision_id="r1",
                        strategy_key="breakout", reference_price=price)
         return entry.describe(rev, current)["close_assessment"]
-    assert assess(99)["title"] == "매수 대기"
+    assert assess(99)["title"] == "진입 가격 미달"
     assert assess(105)["title"] == "가격 조건 충족"
     assert assess(119)["title"] == "목표 여력 부족"
     assert assess(119)["reward_risk"] == 0.04
@@ -120,7 +120,7 @@ def test_closed_watch_assessment_distinguishes_saved_prices_without_live_quote(m
     assert assess(None)["action"] == "DATA_REQUIRED"
     assert assess(105, saved_action="NO_TRADE")["title"] == "매수 제외"
     assert assess(105, risk=dict(risk, reference_only=True))["title"] == "가격 충족 · 관망"
-    assert assess(115, dict(kind="RANGE", range_low=100, range_high=110))["title"] == "매수 대기"
-    assert assess(105, dict(kind="AT_OR_BELOW", trigger_price=104))["title"] == "매수 대기"
+    assert assess(115, dict(kind="RANGE", range_low=100, range_high=110))["title"] == "진입 가격 초과"
+    assert assess(105, dict(kind="AT_OR_BELOW", trigger_price=104))["title"] == "진입 가격 초과"
     assert assess(105, dict(kind="UNAVAILABLE"))["title"] == "관망"
     assert assess(105)["date"] == "2026-12-30"

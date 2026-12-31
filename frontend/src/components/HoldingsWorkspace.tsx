@@ -3,11 +3,11 @@ import { sample, type Sample } from "./targetFlow";
 import { useTargetFlow, TargetDetail, TargetJournal, AddScenario } from "./TargetReview";
 import { holdingPlanAction } from "./holdingPlanAction";
 import { ExitReviews } from "./ExitReviews";
-import { accountLabel, editable, HoldingSnapshot } from "./HoldingSnapshot";
+import { accountLabel, editable, HoldingSnapshot, type WatchDisplayJudgment } from "./HoldingSnapshot";
 import { AlertBell, type Entry as PriceEvent, type WatchBand, type AlertTarget } from "./PriceAlerts";
 import { ReadingSwitch, MoreInfo, useFullExplanation } from "./ReadingMode";
 import TabIcon from "./TabIcon";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchDomesticMarketSession, fetchStockQuote, searchStocks, type StockSearchItem } from "../services/api";
 import { holdingReviewReference, type HoldingReviewReference } from "../services/investmentNavigation";
 import { readHoldingsViewContext, writeHoldingsViewContext } from "../services/uiSession";
@@ -877,7 +877,8 @@ function performanceStatusText(status: string) {
   }
 }
 
-function stockDecisionText(stock: HoldingStock) {
+function stockDecisionText(stock: HoldingStock, observed?:WatchDisplayJudgment) {
+  if(!stock.is_held && observed?.revision===stock.current_analysis?.revision_id && observed)return observed.title;
   if (!stock.current_analysis) return "분석 필요";
   if (!stock.is_held && stock.watch_enabled) return stock.current_analysis.close_assessment?.title??(stock.current_analysis.action_state==="NO_TRADE"?"매수 제외":"종가 판단 확인 필요");
   return stock.decision_context?.entry.label
@@ -1606,6 +1607,22 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
       : null;
 
   const [watchRefreshKey,setWatchRefreshKey]=useState(0);
+  const [watchJudgments,setWatchJudgments]=useState<Record<string,WatchDisplayJudgment>>({});
+  const updateWatchJudgment=useCallback((result:WatchDisplayJudgment)=>{
+    setWatchJudgments(old=>{
+      const saved=old[result.stockId];
+      if(saved && saved.revision===result.revision && saved.received===result.received && saved.title===result.title && saved.reason===result.reason)return old;
+      return {...old,[result.stockId]:result};
+    });
+  },[]);
+  function watchJudgment(stock:HoldingStock){
+    const saved=watchJudgments[stock.stock_id];
+    return selectedMarketSession?.market_active===true && saved?.revision===stock.current_analysis?.revision_id ? saved:undefined;
+  }
+  function watchBasis(stock:HoldingStock){
+    const saved=watchJudgment(stock);
+    return saved?quoteReceivedTime(saved.received)+" 조회 판단":stock.current_analysis?.close_assessment?compactDate(stock.current_analysis.market_date)+" 종가 기준":"";
+  }
   async function refreshSelected() {
     const targetStockId = selectedStockIdRef.current;
     if (!targetStockId) return;
@@ -2589,8 +2606,8 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                               <small>{compactDate(stock.current_analysis?.market_date)} 기준</small>
                             </td>
                             <td className="holdings-decision-cell">
-                              <strong>{historyRecovery?.stockId === stock.stock_id ? "데이터 준비 필요" : stockDecisionText(stock)}</strong>
-                              {!stock.is_held && stock.current_analysis?.close_assessment && <small>{compactDate(stock.current_analysis.market_date)} 종가 기준</small>}
+                              <strong>{historyRecovery?.stockId === stock.stock_id ? "데이터 준비 필요" : stockDecisionText(stock,watchJudgment(stock))}</strong>
+                              {!stock.is_held && watchBasis(stock) && <small>{watchBasis(stock)}</small>}
                               {stock.is_held && stock.decision_context && isPlanEvent(stock.decision_context) && (
                                 <small>{stock.decision_context.previous_plan.label}</small>
                               )}
@@ -2643,8 +2660,8 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                             <td className="holdings-decision-cell">
                               <strong>{historyRecovery?.stockId === stock.stock_id ? "데이터 준비 필요" : stock.is_held
                                 ? (detail?.stock_id===stock.stock_id && nextAction ? nextAction.title : "보유 관리")
-                                : stockDecisionText(stock)}</strong>
-                              {!stock.is_held && stock.current_analysis?.close_assessment && <small>{compactDate(stock.current_analysis.market_date)} 종가 기준</small>}
+                                : stockDecisionText(stock,watchJudgment(stock))}</strong>
+                              {!stock.is_held && watchBasis(stock) && <small>{watchBasis(stock)}</small>}
                               {stock.is_held && stock.decision_context && isPlanEvent(stock.decision_context) && (
                                 <small>{stock.decision_context.previous_plan.label}</small>
                               )}
@@ -2735,9 +2752,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                       종목 분석 보기
                     </button>
                   )}
-                  {!heldView && <button className="holdings-secondary" type="button" onClick={refreshSelected} disabled={blocked || preparingHistory}>
-                    {refreshingAnalysis ? "분석 확인 중" : "확정 일봉 재분석"}
-                  </button>}
+                  {!heldView && page!=="summary" && <button className="holdings-secondary" type="button" onClick={()=>switchView("summary")} disabled={blocked || preparingHistory}>판단 다시 하기 ›</button>}
                   {detailPerspective === "watch" ? (
                     <>
                       {detail.is_held ? (
@@ -2763,7 +2778,8 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
               </div>
 
               <StockQuoteStrip
-                quote={selectedQuote}
+                quote={!heldView&&selectedMarketPaused?null:selectedQuote}
+                hideRefresh={!heldView}
                 state={selectedQuoteState}
                 streamState={selectedQuoteStreamState}
                 refreshing={selectedQuoteRefreshing}
@@ -2771,7 +2787,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                 marketSession={selectedMarketSession}
                 marketSessionLoading={selectedMarketSessionLoading}
                 refreshLabel="시세 재평가"
-                savedClose={!heldView && selectedMarketPaused && !selectedQuote && detail.current_analysis?.reference_price && detail.current_analysis?.market_date ? {price:detail.current_analysis.reference_price,date:detail.current_analysis.market_date}:undefined}
+                savedClose={!heldView && selectedMarketPaused && detail.current_analysis?.reference_price && detail.current_analysis?.market_date ? {price:detail.current_analysis.reference_price,date:detail.current_analysis.market_date}:undefined}
                 receipt={receipt?.received && receipt.price && (!freshQuote || Date.parse(receipt.received)>Date.parse(freshQuote.received_at))
                   ? {price:receipt.price,received:receipt.received,closed:receipt.closed}:undefined}
                 onRefresh={reprice}
@@ -2835,7 +2851,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                 liveTime={receipt?.received ?? (usingLivePerformance?livePerformance?.quote?.received_at:undefined)}
                 proximity={receipt && receipt.received!==freshQuote?.received_at ? null : currentProximity}
                 watchBand={watchBands?.find(r=>r.stock_id===detail.stock_id)} price={currentPrice}
-                watchQuote={!heldView?freshQuote:null} watchClosed={selectedMarketPaused} watchRefreshKey={watchRefreshKey}
+                watchQuote={!heldView&&selectedMarketSession?.market_active===true?freshQuote:null} watchClosed={selectedMarketPaused} watchRefreshKey={watchRefreshKey} onWatchJudgment={updateWatchJudgment}
                 onWatchRefresh={async()=>{const updated=await refreshSelected();if(updated&&selectedStockIdRef.current===detail.stock_id){if(!selectedMarketPaused)reprice();return true;}return false;}}
                 onPlan={()=>switchView("plan")} onBand={onAlerts?()=>onAlerts({stock_id:detail.stock_id,name:detail.name,
                   is_held:detail.is_held,watch_enabled:detail.watch_enabled,mode:detailPerspective,reference:selectedAnalysis?.reference_price}):undefined}/>}
@@ -2941,7 +2957,7 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
                   <div className="holdings-watch-overview-head">
                     <div>
                       <span>저장된 분석 당시 판단</span>
-                      <strong>{selectedAnalysis ? stockDecisionText(detail) : "분석 필요"}</strong>
+                      <strong>{selectedAnalysis ? stockDecisionText(detail,watchJudgment(detail)) : "분석 필요"}</strong>
                       <p>{detail.decision_context?.entry.summary || detail.decision_context?.entry.decision_reason || "최신 분석에서 현재 조건을 확인하세요."}</p>
                     </div>
                     <div className="holdings-watch-date">

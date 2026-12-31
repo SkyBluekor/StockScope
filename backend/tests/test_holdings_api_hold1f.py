@@ -231,7 +231,7 @@ def test_analysis_read_timeline_revision_and_refresh_contract(client, monkeypatc
     listing = client.get("/api/holdings/stocks").json()[0]["current_analysis"]
     suggestion = client.get(f"/api/holdings/stocks/{stock_id}/watch-suggestion").json()
     assert listing["close_assessment"] == suggestion["close_assessment"]
-    assert listing["close_assessment"]["title"] == "매수 대기"
+    assert listing["close_assessment"]["title"] == "진입 가격 미달"
     assert listing["close_assessment"]["price"] == 261000
 
     revisions = client.get(

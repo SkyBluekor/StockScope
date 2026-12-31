@@ -70,7 +70,8 @@ def assess_close(plan, reference_price):
     if plan.get("status") != "READY":
         return dict(result, action="WATCH", title="관망", reason=plan.get("reason") or "유효한 전략 가격 조건 없음")
     action, reason = assess_range(plan, price)
-    title = {"EXCLUDE":"매수 제외", "WAIT":"매수 대기", "WATCH":"가격 충족 · 관망", "CHECK":"가격 조건 충족"}[action]
+    wait_title = "진입 가격 미달" if reason in {"진입 하한가 도달 대기", "기준가 돌파 대기"} else "진입 가격 초과"
+    title = {"EXCLUDE":"매수 제외", "WAIT":wait_title, "WATCH":"가격 충족 · 관망", "CHECK":"가격 조건 충족"}[action]
     if action in {"WATCH", "CHECK"}:
         if action == "CHECK":
             reason = "가격 조건 충족 · 장중 전략 재확인 필요"

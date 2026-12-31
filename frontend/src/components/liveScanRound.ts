@@ -1,5 +1,5 @@
 import {fetchDomesticMarketSession,fetchStockQuote,type DomesticMarketSessionResponse} from "../services/api";
-import {usableQuote,quoteDeadline,type Reading,type Review,type Source} from "./liveScreen";
+import {usableQuote,quoteDeadline,confirmedReading,type LiveReading,type Reading,type Review,type Source} from "./liveScreen";
 import {sessionDeadline,sourceKey} from "./liveScannerState";
 
 export type Failure={source:Source;reason:string};
@@ -20,10 +20,21 @@ export async function collectRound(key:string,page:Source[],session:DomesticMark
   const rows:Reading[]=[],failures:Failure[]=[],observations=new Map<string,Review>();
   const review:Review={rows:[],markets:{},missing:[]};
   const deadline=AbortSignal.any([signal,AbortSignal.timeout(90000)]);
+  // Non-trading periods never poll securities quotes. Compare the actual saved
+  // daily snapshot; only an active session may run intraday strategy checks.
+  if(closed || session.phase==="INTERMISSION"){
+    for(const source of page){
+      signal.throwIfAborted();
+      const row=confirmedReading(source,session.local_date);
+      if(row)rows.push(row);else failures.push({source,reason:"저장 종가·거래일 확인 필요"});
+    }
+    progress(page.length,0);
+    return {key,session,started,finished:Date.now(),until:end,rows,review,failures,observations};
+  }
   let count=0;
   const received=new Set<string>();
   async function quoteBatch(batch:Source[]){
-    const local:Reading[]=[];
+    const local:LiveReading[]=[];
     let cursor=0;
     await Promise.all(Array.from({length:Math.min(3,batch.length)},async()=>{
       while(cursor<batch.length&&!deadline.aborted&&Date.now()<end){
@@ -39,7 +50,7 @@ export async function collectRound(key:string,page:Source[],session:DomesticMark
     signal.throwIfAborted();
     return local;
   }
-  async function assess(local:Reading[]){
+  async function assess(local:LiveReading[]){
     if(!local.length||closed)return [];
     const params=new URLSearchParams();
     for(const r of local){
@@ -111,11 +122,11 @@ export function runSharedRound(key:string,page:Source[],progress:(done:number,qu
   const flight=running.get(key);
   if(flight)return flight;
   const old=cachedRound(key);
-  if(!manual&&old&&(old.session.phase==="CLOSED"||!old.review.rows.length||Date.now()-old.finished<REFRESH_ROUND_MS))return Promise.resolve(old);
+  if(!manual&&old&&(old.session.phase==="CLOSED"||old.session.phase==="INTERMISSION"||!old.review.rows.length||Date.now()-old.finished<REFRESH_ROUND_MS))return Promise.resolve(old);
   const ctrl=new AbortController();
   const p=(async()=>{
     const session=await fetchDomesticMarketSession({signal:AbortSignal.timeout(5000)});
-    if(session.phase!=="CLOSED"&&(!["PRE_MARKET","REGULAR","AFTER_MARKET"].includes(session.phase)||!session.quote_polling_allowed||session.market_active===false))
+    if(session.phase!=="CLOSED"&&session.phase!=="INTERMISSION"&&(!["PRE_MARKET","REGULAR","AFTER_MARKET"].includes(session.phase)||!session.quote_polling_allowed||session.market_active===false))
       throw Error("session-unavailable");
     const round=await collectRound(key,page,session,ctrl.signal,progress);
     cache.delete(key);cache.set(key,round);

@@ -38,7 +38,7 @@ export function Evidence({check,verdict}:{check:Check;verdict:ReturnType<typeof 
   const {signal:s,ratio}=verdict;
   const {stock,candidate}=check.source;
   const evidence=candidate?.historical_evidence;
-  return <details className="live-note"><summary>근거 · {stock.strategy_easy_name} · 분봉 보기</summary>
+  return <details className="live-note"><summary>근거 · {stock.strategy_easy_name}{check.close?"":" · 분봉 보기"}</summary>
     {s && <>
       <small>진행 중인 일봉 · {s.trade_time?"체결 시각 확인":"수신 시각 기준, 체결 지연 여부 미확인"} · 기존 조건 {check.label}</small>
       <small>20일선 {display(s.ma20,"원")} · RSI(14) {display(s.rsi)} · 평균 변동폭 {display(s.atr,"%")} · 직전 20일 고점 {display(s.high,"원")} · 거래대금 중앙값 {display(s.liquidity==null?null:s.liquidity/1e8,"억 원")}</small>
@@ -50,7 +50,7 @@ export function Evidence({check,verdict}:{check:Check;verdict:ReturnType<typeof 
     {s.alternative && <div><b>새 전략 관찰 · 검증 전</b><small>{({breakout:"돌파",pullback:"눌림",trend_following:"추세 추종",momentum_continuation:"추세 지속",support_bounce:"지지 반등",oversold_bounce:"과매도 반등",range_trading:"박스권",volatility_squeeze:"변동성 축소",ma20_rebound:"20일선 회복",trend_recovery:"추세 회복"} as Record<string,string>)[s.alternative.strategy]??"전략 재검토"} · 참고 손절 {display(s.alternative.stop,"원")} · 목표 {display(s.alternative.target,"원")}</small></div>}
     </>}
     <small>왕복 비용 반영 1차 손익비 {display(ratio,"배")} · {evidence?.sample_sufficient && evidence.verified?
-      "기존 전략 "+evidence.sample_count+"건 · 평균 순수익 "+display(evidence.average_net_return_pct,"%"):"과거 검증 자료 부족"} · 장중 조건 성과 별도 검증 필요</small>
-    <Minutes code={stock.code}/>
+      "기존 전략 "+evidence.sample_count+"건 · 평균 순수익 "+display(evidence.average_net_return_pct,"%"):"과거 검증 자료 부족"} · {check.close?"확정 일봉 전략 근거":"장중 조건 성과 별도 검증 필요"}</small>
+    {!check.close&&<Minutes code={stock.code}/>}
   </details>;
 }
