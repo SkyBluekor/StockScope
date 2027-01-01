@@ -4,7 +4,7 @@ import ConditionalPlans from "./ConditionalPlans";
 import {useEffect,useMemo,useState,useRef,useSyncExternalStore,type ReactNode} from "react";
 import {type ScannerResponse,type ExplorationRow} from "../services/api";
 import {getJevStockChoicePreview} from "../services/jevApi";
-import {liveAction,resultState,closedVerdict,mostFrequent,diagnose,strongGroups,type Membership,compareNow,PAGE_SIZE,reviewHint,screenPool,type Reading,type Source,quoteDeadline} from "./liveScreen";
+import {liveAction,resultState,latestVerdict,quoteBasis,mostFrequent,strongGroups,type Membership,compareNow,PAGE_SIZE,reviewHint,screenPool,type Reading,type Source,quoteDeadline} from "./liveScreen";
 import {referenceTick} from "../services/priceOutlook";
 import {useJevSetup} from "./JevSetup";
 import TabIcon from "./TabIcon";
@@ -161,7 +161,7 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
         const closeGap=next.session.phase==="CLOSED"&&next.session.trading_day===true&&!next.session.next_transition_at&&
           !!next.session.local_date&&scan.requested_as_of<next.session.local_date;
         const marketGap=next.review.missing?.some(m=>["연속 일봉 부족","분석 기준일 갱신 필요","과거 일봉 저장 자료 없음"].includes(m.reason));
-        if(force&&(closeGap||marketGap)&&!next.review.rows.length&&!historyRepairAttempts.has(repairKey)){
+        if(force&&!["CLOSED","INTERMISSION"].includes(next.session.phase)&&(closeGap||marketGap)&&!next.review.rows.length&&!historyRepairAttempts.has(repairKey)){
           if(historyRepairAttempts.size>=12)historyRepairAttempts.clear();
           historyRepairAttempts.add(repairKey);repair.current();
         }
@@ -199,7 +199,7 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
   const session=snapshot?(closed?(snapshot.session.trading_day===false?"휴장":"거래 대기"):phases[snapshot.session.phase]):"";
   const closeGap=!!snapshot&&snapshot.session.phase==="CLOSED"&&snapshot.session.trading_day===true&&!snapshot.session.next_transition_at&&
     !!snapshot.session.local_date&&scan.requested_as_of<snapshot.session.local_date;
-  const historical=!!snapshot&&(now>=snapshot.until||busy||closeGap);
+  const historical=!!snapshot&&(now>=snapshot.until||busy);
   const actionable=(quote:Reading["quote"])=>!!quote&&!!snapshot&&!busy&&!closed&&Math.max(now,Date.now())<sessionDeadline(snapshot.session,snapshot.started)&&Math.max(now,Date.now())<quoteDeadline(quote);
   const update=selectedUpdate?.base===snapshot && selectedUpdate?.round.session.phase===snapshot?.session.phase
     && selectedUpdate?.round.session.local_date===snapshot?.session.local_date ? selectedUpdate?.round:undefined;
@@ -221,14 +221,13 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
     const check=compareNow(r,cap,fee);
     const held=!!owner(r.source.stock)?.is_held;
     const evidence=observations?.get(sourceKey(r.source));
-    const verdict=closed?closedVerdict(check):diagnose(check,evidence,false,fee);
+    const verdict=latestVerdict(check,evidence,closed,fee);
     if((closed||!verdict.hold||verdict.signal)&&(scan.partial_data || (closed||r.source.stock.strategy!=="auto") && r.source.stock.data_date!==scan.requested_as_of))
       verdict.hold="시장 자료·기준일 확인 필요";
-    if(closeGap) verdict.hold="시장 자료·기준일 확인 필요";
     if(!holdingsReady) verdict.hold="보유 여부 확인 필요";
     const planCheck=planGate(check,entryPlan);
-    const savedReason=closed&&!verdict.hold?.includes("시장 자료")&&holdingsReady&&!closeGap&&!scan.partial_data?savedPlanReason(check,entryPlan):undefined;
-    if(savedReason&&savedReason!=="배분")verdict.hold=savedReason;
+    const savedReason=closed&&!verdict.hold?.includes("시장 자료")&&holdingsReady&&!scan.partial_data?savedPlanReason(check,entryPlan):undefined;
+    if(!verdict.hold&&savedReason&&savedReason!=="배분")verdict.hold=savedReason;
     if(!verdict.hold)verdict.hold=planCheck.reason;
     if(held) verdict.hold=expired?"시세 만료":heldLevels?.get(r.source.stock.code)??"보유 중 · 관리 계획 확인";
     return {...check,held,verdict,expired,planCheck,savedReason,state:resultState(check,verdict,evidence,!!closed,expired,held,savedReason)};
@@ -272,8 +271,8 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
       <button type="button" disabled={invalid || busy} aria-pressed={live} onClick={()=>run(offset,true)}>
         <TabIcon name="scanner"/>{"최신 시세로 찾기"}</button>
       <button type="button" aria-pressed={!live} onClick={()=>{setLive(false);setNote("");}}>확정 일봉</button>
-      <small role="status">{note || (busy ? "탐색 중 · 시세 "+progress.quoted+"/"+page.length+"개 · 분석 "+progress.done+"/"+page.length+"개" : session ? session+(closed?" · KRX 종가 ":" · KIS 통합 ")+freshRows.length+"/"+page.length+"개 확인" : "장 상태 확인 중")}</small>
-      <small>{discoveryMode?"장중 순위 발굴":"일봉 기준 후보"} · {scan.requested_as_of} · {pool.length}개 중 {offset+Number(!!page.length)}~{offset+page.length}번째</small>
+      <small role="status">{note || (busy ? "탐색 중 · 시세 "+progress.quoted+"/"+page.length+"개 · 분석 "+progress.done+"/"+page.length+"개" : session ? session+(closed?" · KIS 통합 최신 조회 ":" · KIS 통합 ")+freshRows.length+"/"+page.length+"개 확인" : "장 상태 확인 중")}</small>
+      <small>{discoveryMode?"장중 순위 발굴":"확정 일봉으로 구성한 후보"} · {scan.requested_as_of} · {pool.length}개 중 {offset+Number(!!page.length)}~{offset+page.length}번째</small>
     </div>
     {(discovery.length>0||discoveryMode) && <div className="live-bar">
       <button disabled={busy} aria-pressed={discoveryMode} onClick={()=>{setPlanOnly(false);setDiscoveryMode(!discoveryMode);setRotation(undefined);setFilter("");run(0);}}>
@@ -310,8 +309,8 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
       </div>
       <strong role="status">{invalid?"시드머니를 확인하세요":
         !page.length?"분석할 후보가 없습니다":waiting?"후보 분석 중 · 완료 후 표시":!snapshot?"탐색 실패 · 다시 조회하세요":ready.length?
-        (closed?"다음 거래 우선 검토 ":"매수 검토 가능 ")+ready.length+"개":historical?"직전 탐색 결과 · 현재 판단은 새로 조회":!rows.length?(closed?"저장 종가 확인 필요":"시세 미확인 · KIS 연결 확인"):!affordable.length?"이번 목록은 모두 예산 초과":
-        !completed?"판단 가능한 결과 없음":closed?"거래 종료 · 확정 종가 기준 · 우선 검토 후보 없음":"현재 매수 검토 가능 후보 없음"}</strong>
+        (closed?"다음 거래 우선 검토 ":"매수 검토 가능 ")+ready.length+"개":historical?"직전 탐색 결과 · 현재 판단은 새로 조회":!rows.length?"시세 미확인 · KIS 연결 확인":!affordable.length?"이번 목록은 모두 예산 초과":
+        !completed?"판단 가능한 결과 없음":closed?"거래 종료 · 최신 조회가 기준 · 우선 검토 후보 없음":"현재 매수 검토 가능 후보 없음"}</strong>
       {snapshot && <small role="status">{clock.format(snapshot.started)}~{clock.format(snapshot.finished)} 탐색 기준 · 분석 완료 {completed}개{excluded.length+notQuoted.length>0?" · 판단 제외 "+(excluded.length+notQuoted.length)+"개":""}{historical?" · 이전 결과(매매 전 최신 시세 재확인)":""}</small>}
       {batch.done===page.length && !invalid && batch.rows.length>0 && <>
         {!ready.length && frequent && (closed || current) && <small>{frequent[0]} · {frequent[1]}개</small>}
@@ -327,15 +326,18 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
         </details>
       </>}
       {scan.partial_data && <small>일부 시장 자료 누락</small>}
+      {rows.some(r=>r.over&&!r.held)&&<details className="live-note"><summary>예산 초과 {rows.filter(r=>r.over&&!r.held).length}개 · 조회가 보기</summary>
+        {rows.filter(r=>r.over&&!r.held).map(r=><div key={sourceKey(r.source)} className="live-missing"><b>{r.source.stock.name} · {won(r.price)}</b><small>{r.quote?quoteBasis(r.quote):"저장 종가 참고"}</small></div>)}
+      </details>}
       {!invalid && (excluded.length>0||notQuoted.length>0) && <details className="live-note" aria-label="판단 제외 상세">
         <summary>판단 제외 {excluded.length+notQuoted.length}개 · 이유 보기</summary>
-        {excluded.map(r=><div key={r.source.stock.code} className="live-missing"><b>{r.source.stock.name}</b><small>{r.verdict.hold}</small></div>)}
+        {excluded.map(r=><div key={r.source.stock.code} className="live-missing"><b>{r.source.stock.name} · {won(r.price)}</b><small>{r.quote?quoteBasis(r.quote):"저장 종가 참고"} · {r.verdict.hold}</small></div>)}
         {notQuoted.map(({source:{stock},reason})=><div key={stock.code} className="live-missing"><b>{stock.name}</b><small>{reason}</small></div>)}
         {needsHistory && <button type="button" disabled={busy} onClick={repairHistory}>일봉 자료 보완 후 다시 분석</button>}
         <button type="button" disabled={busy} onClick={()=>run(offset,true)}>다시 확인</button>
       </details>}
       {!!hiddenComplete.length&&<details className="live-note"><summary>검토 목록에서 제외 {hiddenComplete.length}개 · 이유 보기</summary>
-        {hiddenComplete.map(r=><div key={r.source.stock.market+r.source.stock.code} className="live-missing"><b>{r.source.stock.name}</b><small>{r.verdict.hold}</small></div>)}
+        {hiddenComplete.map(r=><div key={r.source.stock.market+r.source.stock.code} className="live-missing"><b>{r.source.stock.name} · {won(r.price)}</b><small>{r.verdict.hold}</small></div>)}
         <button type="button" onClick={()=>{setShowDiagnostic(!showDiagnostic);setTab("전체");}}>{showDiagnostic?"검토 목록으로 돌아가기":"제외 후보 상세 목록 보기"}</button>
       </details>}
       {notice && <small role="status">{notice}</small>}
@@ -345,7 +347,7 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
         return <article key={stock.code} className="live-item">
           <button type="button" className="live-open" onClick={()=>setChosen(stock.code)} aria-label={stock.name+" 상세 보기"}>
             <span><b>{stock.name}</b><small>{held?"보유 중":rotation?.codes[0]===stock.code?"테마 5일 상승률 1위":strength(stock.code)?.key || quote?.industry || stock.market}</small></span>
-            <span><b>{won(price)}</b><small>{check.close?check.close.date+" 종가":clock.format(Date.parse(quote!.received_at))+" "+(expired?"이전 조회":"조회")}</small></span>
+            <span><b>{won(price)}</b><small>{check.close?check.close.date+" 종가":quoteBasis(quote!)}</small></span>
             <span><b className={verdict.hold||!(closed&&!historical||actionable(quote))?"":"reviewable"}>{held?"계획 확인":!closed&&!actionable(quote)&&!verdict.hold?"당시 매수 검토":liveAction(check,verdict.hold,!!closed,check.savedReason)}</b>
               <small>{!held && check.group===3 && verdict.hold===check.label && !expired ? check.condition.reference : verdict.hold || (closed?"일봉 계획·가격·위험 확인 · 장중 재검증":verdict.signal?.crossing?"20일선 회복":"가격·전략·손익비·계획 배분 충족")}</small>{verdict.signal?.alternative && !held && !expired && <small>장중 다른 전략 포착 · 검증 전</small>}</span>
           </button>
@@ -363,9 +365,9 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
       const {stock,candidate}=source;
       const risk=candidate?.entry_risk_guide?.risk;
       const watching=owner(stock)?.watch_enabled;
-      const previous=busy||!closed&&!actionable(quote);
+      const previous=historical||!closed&&!actionable(quote);
       const label=liveAction(selected,verdict.hold,!!closed,selected.savedReason);
-      const priceBasis=selected.close?selected.close.date+" KRX 종가":clock.format(Date.parse(quote!.received_at))+" 조회"+(quote!.provider_timestamp?"":" · 체결 시각 미확인");
+      const priceBasis=selected.close?selected.close.date+" KRX 종가":quoteBasis(quote!);
       return <Selection stock={stock} close={()=>setChosen("")}>
         <div className="drawer-price"><strong>{won(price)}</strong> <small>{priceBasis} · {session}</small></div>
         <b>{previous?"직전 탐색 기준 · 매매 전 재조회":label+(verdict.hold && verdict.hold!==label?" · "+verdict.hold:!verdict.hold&&closed?" · 다음 거래 때 조건 재검증":!verdict.hold?" · 체결 가능 여부 확인":"")}</b>
@@ -375,10 +377,10 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
             <span><small>손절 참고</small>{won(referenceTick(risk?.invalidation_price??stock.price_check?.stop,"down"))}</span>
             <span><small>1차 목표</small>{won(referenceTick(risk?.target1_price??stock.price_check?.target,"up"))}</span>
           </div>
-          <small>{stock.data_date} 전략 · {selected.condition.reference}</small>
+          <small>{stock.data_date} 기존 전략 · {selected.condition.reference}</small>
           <CurrentEntryCheck key={sourceKey(source)} source={source} cap={cap} fee={fee} entryPlan={entryPlan} closedBasis={closed}
             onReviewed={r=>{if(snapshot && r.session.phase===snapshot.session.phase && r.session.local_date===snapshot.session.local_date && r.rows.length)setSelectedUpdate({base:snapshot,round:r});}}
-            blocked={!holdingsReady?"보유 여부 확인 필요":closeGap||scan.partial_data||
+            blocked={!holdingsReady?"보유 여부 확인 필요":scan.partial_data||
               ((closed||stock.strategy!=="auto")&&stock.data_date!==scan.requested_as_of)?"시장 자료·기준일 확인 필요":""}/>
         </>}
         <div className="live-bar">
@@ -387,7 +389,7 @@ export function LiveScanner({scan,viewKey,request,cap,fee,invalid,analyze,review
           <button type="button" onClick={()=>analyze(stock)}>종목 분석 ›</button>
         </div>
         {notice && <small role="status">{notice}</small>}
-        <Evidence check={selected} verdict={verdict}/>
+        <Evidence check={selected} verdict={verdict} closed={closed}/>
         <JevCheck check={selected} capture={capture} review={review} preload={finished && !previous && primary.indexOf(selected)>=0 && primary.indexOf(selected)<3}/>
       </Selection>;
     })()}

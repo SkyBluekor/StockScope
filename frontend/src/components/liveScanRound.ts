@@ -1,5 +1,5 @@
 import {fetchDomesticMarketSession,fetchStockQuote,type DomesticMarketSessionResponse} from "../services/api";
-import {usableQuote,quoteDeadline,confirmedReading,type LiveReading,type Reading,type Review,type Source} from "./liveScreen";
+import {usableQuote,quoteDeadline,type LiveReading,type Reading,type Review,type Source} from "./liveScreen";
 import {sessionDeadline,sourceKey,nextRoundAt} from "./liveScannerState";
 
 export type Failure={source:Source;reason:string};
@@ -14,20 +14,14 @@ const strategyOf=(s:Source)=>!s.stock.strategy||s.stock.strategy.toLowerCase()==
 
 
 export async function collectRound(key:string,page:Source[],session:DomesticMarketSessionResponse,signal:AbortSignal,
-  progress:(count:number,quoted:number)=>void, quote=fetchStockQuote, request=fetch):Promise<ScanRound> {
-  const started=Date.now(), end=sessionDeadline(session,started), closed=session.phase==="CLOSED";
+  progress:(count:number,quoted:number)=>void, quote=fetchStockQuote, request=fetch, allowClosedSnapshot=true):Promise<ScanRound> {
+  const started=Date.now(), end=sessionDeadline(session,started), closed=["CLOSED","INTERMISSION"].includes(session.phase);
   const rows:Reading[]=[],failures:Failure[]=[],observations=new Map<string,Review>();
   const review:Review={rows:[],markets:{},missing:[]};
   const deadline=AbortSignal.any([signal,AbortSignal.timeout(90000)]);
-  // Non-trading periods never poll securities quotes. Compare the actual saved
-  // daily snapshot; only an active session may run intraday strategy checks.
-  if(closed || session.phase==="INTERMISSION"){
-    for(const source of page){
-      signal.throwIfAborted();
-      const row=confirmedReading(source,session.local_date);
-      if(row)rows.push(row);else failures.push({source,reason:"저장 종가·거래일 확인 필요"});
-    }
-    progress(page.length,0);
+  // A user scan queries the latest broker snapshot even outside trading hours.
+  // Background plan monitoring must never poll during a closed session.
+  if(closed&&!allowClosedSnapshot){
     return {key,session,started,finished:Date.now(),until:end,rows,review,failures,observations};
   }
   let count=0;
@@ -50,7 +44,7 @@ export async function collectRound(key:string,page:Source[],session:DomesticMark
     return local;
   }
   async function assess(local:LiveReading[]){
-    if(!local.length||closed)return [];
+    if(!local.length)return [];
     const params=new URLSearchParams();
     for(const r of local){
       const s=r.source;
@@ -118,8 +112,9 @@ export function cachedRound(key:string,now=Date.now()){
   const r=cache.get(key);
   return r&&sessionDeadline(r.session,r.started)>now?r:undefined;
 }
-export function runSharedRound(key:string,page:Source[],progress:(done:number,quoted:number)=>void,manual:boolean,planOnly=false){
-  const flight=running.get(key);
+export function runSharedRound(key:string,page:Source[],progress:(done:number,quoted:number)=>void,manual:boolean,planOnly=false,allowClosedSnapshot=true){
+  const flightKey=allowClosedSnapshot?key:key+":monitor";
+  const flight=running.get(flightKey);
   if(flight)return flight;
   const old=cachedRound(key);
   if(!manual&&old&&Date.now()<nextRoundAt(old,planOnly))return Promise.resolve(old);
@@ -128,11 +123,13 @@ export function runSharedRound(key:string,page:Source[],progress:(done:number,qu
     const session=await fetchDomesticMarketSession({signal:AbortSignal.timeout(5000)});
     if(session.phase!=="CLOSED"&&session.phase!=="INTERMISSION"&&(!["PRE_MARKET","REGULAR","AFTER_MARKET"].includes(session.phase)||!session.quote_polling_allowed||session.market_active===false))
       throw Error("session-unavailable");
-    const round=await collectRound(key,page,session,ctrl.signal,progress);
+    const round=await collectRound(key,page,session,ctrl.signal,progress,fetchStockQuote,fetch,allowClosedSnapshot);
+    // A closed monitoring result is intentionally empty and must not poison UI cache.
+    if(!allowClosedSnapshot&&["CLOSED","INTERMISSION"].includes(session.phase))return round;
     cache.delete(key);cache.set(key,round);
     while(cache.size>4)cache.delete(cache.keys().next().value!);
     return round;
-  })().catch(error=>{cache.delete(key);throw error;}).finally(()=>running.delete(key));
-  running.set(key,p);
+  })().catch(error=>{cache.delete(key);throw error;}).finally(()=>running.delete(flightKey));
+  running.set(flightKey,p);
   return p;
 }

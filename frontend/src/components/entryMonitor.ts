@@ -81,7 +81,7 @@ export async function tickEntryMonitor(){
     if(!current())return;
     if(holdingIdentity(holdings)!==c.held){stopEntryMonitor("보유 변경 · 계획 재검증 필요");return;}
     if(roundInProgress())return;
-    const round=await runSharedRound(c.key,c.page,()=>{},false,true);
+    const round=await runSharedRound(c.key,c.page,()=>{},false,true,false);
     if(!current())return;
     due=nextRoundAt(round,true);
     const candidates=eligibleEntries(round,c.plan,Date.now());

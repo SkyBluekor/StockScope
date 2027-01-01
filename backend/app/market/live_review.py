@@ -14,6 +14,7 @@ from .gainers import _read
 from .kst import now_kst
 from .screen_study import adjusted_basis, bar_ok, gap, prices, series_days
 from .technical import TechnicalAnalyzer
+from .session_calendar_s21 import closure_evidence
 
 START = {"REGULAR": 540, "PRE_MARKET": 480, "AFTER_MARKET": 940}
 TREND = {"breakout", "momentum_continuation", "trend_following", "volatility_squeeze"}
@@ -207,14 +208,40 @@ def fresh(q, now):
         return False
 
 
+def observation_day(session, now):
+    """Latest session that could have traded; never infer a holiday from absent EOD."""
+    if session.phase in START or session.phase == "INTERMISSION":
+        return now.date()
+    if session.phase != "CLOSED":
+        return None
+    if session.trading_day is True and not session.next_transition_at:
+        return now.date()
+    # Before open, on weekends and holidays the last session is earlier.
+    # Known exchange closures require no provider call; unresolved weekdays
+    # are resolved by the existing cached holiday provider, bounded per request.
+    day = now.date()
+    for _ in range(14):
+        day -= timedelta(days=1)
+        if closure_evidence(day):
+            continue
+        try:
+            if market_session_service._is_open_day(day):
+                return day
+        except Exception:
+            return None
+    return None
+
+
 def review(path, requests):
     if not path.is_file():
         return {"rows": [], "markets": {}, "missing": [dict(market=r[0],code=r[1],reason="과거 일봉 저장 자료 없음") for r in requests]}
     session = market_session_service.get_session()
-    if not session.market_active or session.phase not in START:
-        return {"rows": [], "markets": {}, "missing": [dict(market=r[0],code=r[1],reason="장 상태 다시 확인 필요") for r in requests]}
     now = now_kst()
-    day = now.strftime("%Y%m%d")
+    closed = session.phase in ("CLOSED", "INTERMISSION")
+    target_day = observation_day(session, now) if closed or session.market_active else None
+    if target_day is None:
+        return {"rows": [], "markets": {}, "missing": [dict(market=r[0],code=r[1],reason="최근 거래일 확인 필요") for r in requests]}
+    day = target_day.strftime("%Y%m%d")
     result, markets = [], {}
     missing = []
     for market in sorted({r[0] for r in requests}):
@@ -241,12 +268,12 @@ def review(path, requests):
             except Exception:
                 pass  # A missing index must not turn into a neutral market.
         with closing(_read(path)) as db:
-            days = series_days(db, market, (now-timedelta(days=1)).strftime("%Y%m%d"), 119)
+            days = series_days(db, market, (target_day-timedelta(days=1)).strftime("%Y%m%d"), 119)
             if len(days) < 60 or gap(days + [day]):
                 missing.extend(dict(code=q.ticker, market=market, reason="연속 일봉 부족") for q,_,_ in cached)
                 continue
             try:
-                if session.phase == "AFTER_MARKET":
+                if session.phase == "AFTER_MARKET" or closed:
                     breadth = confirmed_close_breadth(db, market, day)
                 state = market_state(db, market, days, breadth)
             except (KeyError, ValueError, TypeError, ArithmeticError):
@@ -254,10 +281,15 @@ def review(path, requests):
             markets[market] = state
             group = []
             for q, strategy, asof in cached:
-                if asof != days[-1] and not (session.phase == "AFTER_MARKET" and asof == day):
+                if asof != days[-1] and not ((session.phase == "AFTER_MARKET" or closed) and asof == day):
                     missing.append(dict(code=q.ticker, market=market, reason="분석 기준일 갱신 필요"))
                     continue
                 try:
+                    # WebSocket gives a trade time; REST may supply only the receipt.
+                    # The receipt is never relabelled as a confirmed trade date.
+                    if q.provider_timestamp and datetime.fromisoformat(q.provider_timestamp).astimezone(now.tzinfo).date() != target_day:
+                        missing.append(dict(code=q.ticker, market=market, reason="최근 거래일과 체결일 불일치"))
+                        continue
                     history = prices(db, market, q.ticker, days)
                     if not history:
                         missing.append(dict(code=q.ticker, market=market, reason="종목 과거 일봉 부족"))
@@ -273,7 +305,11 @@ def review(path, requests):
                 peers = [other["momentum"] for peer, _, other in group
                          if q.industry and peer.industry == q.industry and peer.ticker != q.ticker]
                 try:
-                    result.append((q, evaluate(q, f, strategy, state, peers)))
+                    signal = evaluate(q, f, strategy, state, peers)
+                    signal.update(reference_session_date=target_day.isoformat(),
+                                  price_basis="KIS_INTEGRATED_SNAPSHOT",
+                                  historical_through=datetime.strptime(days[-1], "%Y%m%d").date().isoformat())
+                    result.append((q, signal))
                 except (KeyError, ValueError, TypeError, AttributeError, ArithmeticError):
                     # A single malformed or suspended symbol must not discard the
                     # other successfully computed observations in the same batch.

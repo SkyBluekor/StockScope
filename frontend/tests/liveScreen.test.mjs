@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {confirmedReading,closedVerdict,liveAction,resultState,diagnose, screenPool, usableQuote, compareNow, reviewHint, strongGroups} from "../src/components/liveScreen.ts";
+import {confirmedReading,closedVerdict,latestVerdict,quoteBasis,liveAction,resultState,diagnose, screenPool, usableQuote, compareNow, reviewHint, strongGroups} from "../src/components/liveScreen.ts";
 import {holdingPlanAction} from "../src/components/holdingPlanAction.ts";
 
 const candidate={code:"000001",market:"KOSPI",current_price:12000,risk:{warning:false},
@@ -161,4 +161,24 @@ test("closed results use dated saved closes, not receipts, and never relax eligi
   assert.equal(liveAction(c,verdict().hold,true),"매수 제외");
   const below=compareNow({...reading,close:{price:8950,date:reading.close.date}},null,.3);
   assert.equal(liveAction(below,closedVerdict(below).hold,true),"진입 가격 미달");
+});
+
+test("5B-1: Biatron after-close quote disqualifies the old entry plan even without updated daily bars",()=>{
+  const stock={...candidate,code:"141000",market:"KOSDAQ",current_price:14700,data_date:"2026-12-29",
+    strategy:"breakout",priority:{tier:"READY"},historical_evidence:{sample_sufficient:true,verified:true,status:"GOOD",expectancy_pct:1},
+    entry_risk_guide:{price_rule:{kind:"RANGE",range_low:14110,range_high:14960},
+      risk:{invalidation_price:13270,target1_price:16740,status:"READY",available:true,reference_only:false}}};
+  const latest={...quote,ticker:stock.code,market:stock.market,resource_key:stock.market+":"+stock.code,current_price:"16430"};
+  const read={source:{stock,candidate:stock},quote:latest};
+  const before=compareNow(confirmedReading(read.source),15000,0);
+  const after=compareNow(read,15000,0);
+  assert.equal(before.over,false);
+  assert.equal(after.over,true);
+  assert.equal(after.price,16430);
+  assert.equal(latestVerdict(after,undefined,true,0).hold,"진입 가격 초과");
+  assert.ok(latestVerdict(after,undefined,true,0).ratio<0.11);
+  assert.equal(stock.current_price,14700);
+  assert.match(quoteBasis(latest),/체결 시각 미확인/);
+  const inside=compareNow({...read,quote:{...latest,current_price:"14700"}},null,0);
+  assert.ok(latestVerdict(inside,undefined,true,0).hold);
 });

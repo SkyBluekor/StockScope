@@ -142,6 +142,7 @@ export function strongGroups(readings: Reading[], members: Membership) {
 
 type Signal = {
   code:string; market?:string; price:number; received:string; trade_time:boolean; strategy:string;
+  reference_session_date?:string; historical_through?:string; price_basis?:string;
   alternative?:{strategy:string;stop:number|null;target:number|null;reasons:string[];reference_only:true}|null;
   high:number; volume:number; liquidity:number|null; excess:number|null; sector:number|null; peers:number;
   ma20:number; rsi:number; atr:number; risk:string[]; missing:string[]; positive:string[]; crossing:boolean;
@@ -185,13 +186,29 @@ export function closedVerdict(check:Check) {
     check.group>1?String(check.label):saved.hold;
   return {signal:undefined,ratio:saved.ratio,hold};
 }
+// Closed-market quotes still need an exact-receipt strategy review. An
+// unverified price can exclude an unsafe entry, but cannot promote it.
+export function latestVerdict(check:Check,review:Review|undefined,closed:boolean,fee:number){
+  if(!closed)return diagnose(check,review,false,fee);
+  const evaluated=diagnose(check,review,false,fee);
+  if(check.group===4||check.group===3)return {...evaluated,hold:check.label};
+  if(!evaluated.signal)return {...evaluated,hold:evaluated.hold||"최신 가격 전략 확인 필요"};
+  return evaluated;
+}
+
+export function quoteBasis(quote:StockQuoteResponse) {
+  const f=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Seoul",year:"numeric",month:"2-digit",day:"2-digit",hour:"2-digit",minute:"2-digit",second:"2-digit",hourCycle:"h23"});
+  return quote.provider_timestamp
+    ?"KIS 통합 · "+f.format(new Date(quote.provider_timestamp))+" 체결"
+    :"KIS 통합 · "+f.format(new Date(quote.received_at))+" 조회 · 체결 시각 미확인";
+}
 export function liveAction(check:Check,hold:string,closed:boolean,savedReason?:string) {
   if(closed&&savedReason&&savedReason!=="배분"&&savedReason===hold)return reviewAction(savedReason);
   if (!hold) return closed?"다음 거래 우선 검토":"매수 검토 가능";
   if (check.group===4 || hold==="전략 근거 약함" || hold==="목표까지 남은 이익이 손실폭보다 작음") return "매수 제외";
   if (hold==="새 전략 관찰 · 검증 전") return "관망";
   if (check.group===3) return check.label;
-  if (closed) return /시장 자료|기준일|가격 조건 확인 필요|저장 종가/.test(hold)?"분석 미완료":"관망";
+  if (closed) return /시장 자료|기준일|가격 조건 확인 필요|저장 종가|미확인|확인 필요|재검증 중|조회 실패|일봉 부족/.test(hold)?"분석 미완료":"관망";
   if (check.group===2 || /미확인|근거 부족|재계산|재검증 중|확인 필요|조회 실패|일봉 부족/.test(hold)) return "분석 미완료";
   return "관망";
 }

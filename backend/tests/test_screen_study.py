@@ -215,3 +215,46 @@ def test_kis_pages_and_index_cache_are_bounded(monkeypatch):
     assert len(calls)==2
     bars=screen.minutes("000001","20261228",719,540)
     assert len(bars)==120 and bars[-1][0]==600 and len(calls)==6
+
+
+@pytest.mark.parametrize("stamp,phase,trading_day,transition",[
+    ("2026-12-30T21:00:00+09:00","CLOSED",True,None),
+    ("2026-12-30T15:35:00+09:00","INTERMISSION",True,"2026-12-30T15:40:00+09:00"),
+    ("2027-01-01T11:00:00+09:00","CLOSED",False,None),
+    ("2027-01-02T11:00:00+09:00","CLOSED",False,None),
+    ("2027-01-04T07:00:00+09:00","CLOSED",True,"2027-01-04T08:00:00+09:00"),
+])
+def test_latest_quote_recheck_even_without_last_session_eod(tmp_path, monkeypatch, stamp, phase, trading_day, transition):
+    now = datetime.fromisoformat(stamp)
+    last = date(2026,12,30)
+    path = tmp_path/"market.db"
+    store = HistoricalMarketStore(path)
+    for n in range(1,110):
+        d=last-timedelta(days=n)
+        if live.gap([d.isoformat()]):
+            continue
+        day=d.strftime("%Y%m%d")
+        store.put_index_day("KOSDAQ",day,dict(change_rate=0),stable=True)
+        store.put_stock_day("KOSDAQ",day,[dict(code="141000",close=14700,low=14000,high=15000,open=14500,volume=500)],stable=True)
+    q=SimpleNamespace(market="KOSDAQ",ticker="141000",industry=None,current_price=16430,base_price=14700,
+        high_price=16610,open_price=14900,low_price=14700,accumulated_volume=550,
+        received_at=now,provider_timestamp=None,environment="real",venue="INTEGRATED")
+    monkeypatch.setattr(live,"now_kst",lambda:now)
+    monkeypatch.setattr(live.market_session_service,"get_session",lambda:SimpleNamespace(
+        market_active=False,phase=phase,trading_day=trading_day,next_transition_at=transition))
+    monkeypatch.setattr(live.market_session_service,"_is_open_day",lambda day:day==last)
+    monkeypatch.setattr(live.quote_service,"resolve_key",lambda **kw:SimpleNamespace(credential_fingerprint="test"))
+    monkeypatch.setattr(live.quote_service.store,"delivered",lambda key,receipt:q if receipt==now else None)
+    monkeypatch.setattr(live.screen,"breadth",lambda *a:pytest.fail("no intraday breadth request when closed"))
+    before=path.read_bytes()
+    rows=live.review(path,[("KOSDAQ","141000","breakout","20261229",now)])
+    obs=rows["rows"][0]
+    assert obs["price"]==16430
+    assert obs["reference_session_date"]=="2026-12-30"
+    assert obs["historical_through"]=="2026-12-29"
+    assert not obs["trade_time"]
+    assert rows["markets"]["KOSDAQ"]["regime"]=="UNKNOWN"  # No invented positive market evidence.
+    assert path.read_bytes()==before
+    assert not live.review(path,[("KOSDAQ","141000","breakout","20261228",now)])["rows"]
+    q.base_price=13000
+    assert not live.review(path,[("KOSDAQ","141000","breakout","20261229",now)])["rows"]

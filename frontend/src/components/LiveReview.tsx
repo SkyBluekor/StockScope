@@ -34,13 +34,13 @@ function Minutes({code}:{code:string}){
   </div>;
 }
 
-export function Evidence({check,verdict}:{check:Check;verdict:ReturnType<typeof diagnose>}){
+export function Evidence({check,verdict,closed=false}:{check:Check;verdict:ReturnType<typeof diagnose>;closed?:boolean}){
   const {signal:s,ratio}=verdict;
   const {stock,candidate}=check.source;
   const evidence=candidate?.historical_evidence;
-  return <details className="live-note"><summary>근거 · {stock.strategy_easy_name}{check.close?"":" · 분봉 보기"}</summary>
+  return <details className="live-note"><summary>근거 · {stock.strategy_easy_name}{check.close||closed?"":" · 분봉 보기"}</summary>
     {s && <>
-      <small>진행 중인 일봉 · {s.trade_time?"체결 시각 확인":"수신 시각 기준, 체결 지연 여부 미확인"} · 기존 조건 {check.label}</small>
+      <small>{closed?"거래 종료 후 통합 시세 기반 임시 지표":"진행 중인 일봉"} · {s.reference_session_date?"참고 거래일 "+s.reference_session_date+" · ":""}{s.trade_time?"체결 시각 확인":"수신 시각 기준, 체결 지연 여부 미확인"} · 기존 조건 {check.label}</small>
       <small>20일선 {display(s.ma20,"원")} · RSI(14) {display(s.rsi)} · 평균 변동폭 {display(s.atr,"%")} · 직전 20일 고점 {display(s.high,"원")} · 거래대금 중앙값 {display(s.liquidity==null?null:s.liquidity/1e8,"억 원")}</small>
       <small>20일 시장 대비 {display(s.excess,"%p")} · 조회한 같은 업종 {s.peers}개 대비 {display(s.sector,"%p")}
         {" "}· 통합 누적량 / 이전 20일 KRX 평균 {display(s.volume,"배")} (채점 제외)</small>
@@ -52,6 +52,6 @@ export function Evidence({check,verdict}:{check:Check;verdict:ReturnType<typeof 
     <small>현재가 심사 · 5·10일 일봉 배분 필터와 자금 배분은 별도 검증</small>
     <small>왕복 비용 반영 1차 손익비 {display(ratio,"배")} · {evidence?.sample_sufficient && evidence.verified?
       "기존 전략 "+evidence.sample_count+"건 · 평균 순수익 "+display(evidence.average_net_return_pct,"%"):"과거 검증 자료 부족"} · {check.close?"확정 일봉 전략 근거":"장중 조건 성과 별도 검증 필요"}</small>
-    {!check.close&&<Minutes code={stock.code}/>}
+    {!check.close&&!closed&&<Minutes code={stock.code}/>}
   </details>;
 }
