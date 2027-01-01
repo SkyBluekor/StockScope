@@ -3252,7 +3252,8 @@ test("Live search uses after-market prices and keeps stale, mismatched and unaff
   expect(calls.some(c=>c.path.includes("/stock-choice/preview"))).toBe(true);
   expect(calls.some(c=>c.method==="POST"&&c.path.includes("/jev/"))).toBe(false);
   await page.getByLabel("시드머니 (원)").fill("10000");
-  await expect(live).not.toContainText("11,500원");
+  await expect(live.locator(".live-open").filter({hasText:"11,500원"})).toHaveCount(0);
+  await expect(live.locator("details.live-note").filter({has:page.locator("summary",{hasText:"예산 초과"})})).toContainText("11,500원");
   await page.getByLabel("시드머니 (원)").fill("");
   stale=true;
   await live.getByRole("button",{name:"최신 시세로 찾기"}).click();
