@@ -2,6 +2,8 @@
 from contextlib import closing
 from datetime import datetime, timedelta
 import json
+import os
+from pathlib import Path
 from math import isfinite, prod
 from statistics import fmean, median
 
@@ -10,6 +12,7 @@ from app.market_session.service import market_session_service
 from app.quotes import quote_service
 from app.strategy.engine import StrategyEngine
 from app.strategy.models import MarketRegime, StrategyInput, StrategyName
+from app.strategy.production_selection_policy import ProductionStrategySelectionRegistry
 from .gainers import _read
 from .kst import now_kst
 from .screen_study import adjusted_basis, bar_ok, gap, prices, series_days
@@ -137,7 +140,7 @@ def facts(q, bars, day):
                 and price > t["ma20"])
 
 
-def evaluate(q, f, strategy, state, peers):
+def evaluate(q, f, strategy, state, peers, allowed=None, policy_hash=None):
     t, price = f["t"], f["price"]
     excess = f["momentum"]-state["momentum"] if "momentum" in state else None
     sector = f["momentum"]-median(peers) if len(peers) >= 2 else None
@@ -151,13 +154,13 @@ def evaluate(q, f, strategy, state, peers):
                          **{k:t[k] for k in ("ma20","ma60","ma120","ma20_slope_pct","rsi14","atr_pct",
                                             "support_distance_pct","resistance_distance_pct",
                                             "higher_high","higher_low")})
-    all_results = LiveEngine().evaluate_all(data)
-    eligible = [r for r in all_results if r.strategy != StrategyName.NO_TRADE and r.eligible]
+    all_results = LiveEngine().evaluate_all(data, allowed)
+    eligible = [r for r in all_results if r.strategy != StrategyName.NO_TRADE and r.eligible and (r.score or 0) >= 55]
     chosen = eligible[0] if eligible and all_results[0].strategy != StrategyName.NO_TRADE else None
     original = strategy
     if strategy == "auto":
         strategy = chosen.strategy.value if chosen else "no_trade"
-    results = LiveEngine().evaluate_all(data, {StrategyName(strategy)})
+    results = LiveEngine().evaluate_all(data, {StrategyName(strategy)} if allowed is None else {StrategyName(strategy)} & allowed)
     match = next((r for r in results if r.strategy == strategy), results[0])
     reasons = []
     from app.backtest.engine import BacktestEngine
@@ -180,30 +183,38 @@ def evaluate(q, f, strategy, state, peers):
             reasons.append("단기 강도 과열 · 진정 여부 확인")
     if results[0].strategy == StrategyName.NO_TRADE or not match.eligible:
         reasons.append("기존 전략 기준 미달")
-    alternative = None
-    if chosen and (chosen.strategy.value != original or original == "auto"):
+    alternatives = []
+    for option in [r for r in eligible if r.strategy.value != original][:3]:
         from app.risk.engine import RiskEngine
         try:
-            plan = RiskEngine().build_plan(data=data, strategy=chosen.strategy, technical=t,
-                        risk_gate_active=bool(reasons), risk_gate_reasons=reasons, basis="장중 관찰 · 검증 전")
-            alternative = dict(strategy=chosen.strategy.value, stop=plan.invalidation_price, target=plan.target1_price,
-                               reasons=chosen.reasons[:2], reference_only=True)
+            plan = RiskEngine().build_plan(data=data, strategy=option.strategy, technical=t,
+                        risk_gate_active=False, risk_gate_reasons=[], basis="장중 관찰 · 검증 전")
+            alternatives.append(dict(strategy=option.strategy.value, stop=plan.invalidation_price, target=plan.target1_price,
+                               reasons=option.reasons[:2], reference_only=True))
         except (KeyError, ValueError, TypeError, ArithmeticError):
-            alternative = dict(strategy=chosen.strategy.value, stop=None, target=None,
-                               reasons=["참고 위험 자료 부족"], reference_only=True)
+            alternatives.append(dict(strategy=option.strategy.value, stop=None, target=None,
+                               reasons=["참고 위험 자료 부족"], reference_only=True))
     return dict(code=q.ticker, market=q.market, price=price, received=q.received_at.isoformat(),
-                trade_time=bool(q.provider_timestamp), strategy=original, risk=reasons, alternative=alternative,
+                trade_time=bool(q.provider_timestamp), strategy=original, risk=reasons, alternative=alternatives[0] if alternatives else None,
+                alternatives=alternatives, policy_hash=policy_hash,
                 positive=match.reasons, missing=match.unmet, crossing=f["crossing"],
                 high=f["high"], volume=f["volume"], liquidity=f["liquidity"], excess=excess, sector=sector,
                 peers=len(peers), rsi=t["rsi14"], ma20=t["ma20"], atr=t["atr_pct"])
 
 
-def fresh(q, now):
+def fresh(q, now, *, closed=False):
     try:
-        times = [q.received_at]
-        if q.provider_timestamp is not None:
-            times.append(datetime.fromisoformat(q.provider_timestamp))
-        return all(t.tzinfo and -2 <= (now-t).total_seconds() < 15 for t in times)
+        if not q.received_at.tzinfo or not -2 <= (now-q.received_at).total_seconds() < 15:
+            return False
+        if q.provider_timestamp is None:
+            return True
+        stamp = datetime.fromisoformat(q.provider_timestamp)
+        if not stamp.tzinfo:
+            return False
+        age = (now-stamp).total_seconds()
+        # Closed market: receipt must be fresh, trade date is checked against
+        # observation_day below; the last actual trade need not be 15s old.
+        return age >= -2 and (closed or age < 15)
     except (TypeError, ValueError, AttributeError, ArithmeticError):
         return False
 
@@ -244,6 +255,9 @@ def review(path, requests):
     day = target_day.strftime("%Y%m%d")
     result, markets = [], {}
     missing = []
+    runtime = os.getenv("STOCKSCOPE_STRATEGY_SELECTION_RUNTIME_DIR")
+    pin = ProductionStrategySelectionRegistry(runtime_dir=Path(runtime) if runtime else None).pin_active_selection_policy()
+    allowed = {StrategyName(key) for key in pin.operating_strategy_keys}
     for market in sorted({r[0] for r in requests}):
         codes = [r[1:] for r in requests if r[0] == market]
         cached = []
@@ -255,7 +269,7 @@ def review(path, requests):
                 if q and q.received_at != receipt[0]:
                     q = None
             if (q and q.environment == "real" and q.venue == "INTEGRATED"
-                    and (q.market, q.ticker) == (market, code) and fresh(q, now)):
+                    and (q.market, q.ticker) == (market, code) and fresh(q, now, closed=closed)):
                 cached.append((q, strategy, asof))
             else:
                 missing.append(dict(code=code, market=market, reason="시세 다시 확인 필요"))
@@ -305,7 +319,7 @@ def review(path, requests):
                 peers = [other["momentum"] for peer, _, other in group
                          if q.industry and peer.industry == q.industry and peer.ticker != q.ticker]
                 try:
-                    signal = evaluate(q, f, strategy, state, peers)
+                    signal = evaluate(q, f, strategy, state, peers, allowed, pin.policy_hash)
                     signal.update(reference_session_date=target_day.isoformat(),
                                   price_basis="KIS_INTEGRATED_SNAPSHOT",
                                   historical_through=datetime.strptime(days[-1], "%Y%m%d").date().isoformat())
@@ -317,8 +331,8 @@ def review(path, requests):
     end = now_kst()
     if session.next_transition_at and end >= datetime.fromisoformat(session.next_transition_at):
         return {"rows": [], "markets": {}}
-    missing.extend(dict(code=q.ticker, market=q.market, reason="분석 중 시세 만료") for q,r in result if not fresh(q,end))
-    return {"rows": [r for q,r in result if fresh(q,end)], "markets": markets, "missing": missing}
+    missing.extend(dict(code=q.ticker, market=q.market, reason="분석 중 시세 만료") for q,r in result if not fresh(q,end,closed=closed))
+    return {"rows": [r for q,r in result if fresh(q,end,closed=closed)], "markets": markets, "missing": missing}
 
 
 def discover(path, scope, asof):

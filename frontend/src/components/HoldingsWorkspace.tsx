@@ -881,8 +881,9 @@ function performanceStatusText(status: string) {
 }
 
 function stockDecisionText(stock: HoldingStock, observed?:WatchDisplayJudgment, decision?:EntryDecision) {
+  if(!stock.is_held && observed?.revision===stock.current_analysis?.revision_id && observed)return observed.title.startsWith("매수 제외")?"신규 매수 제외 · "+observed.reason:"신규 진입 미검증 · 가격 관찰: "+observed.title;
+  if(!stock.is_held && stock.current_analysis?.close_assessment?.action==="EXCLUDE" && !decision)return "신규 매수 제외 · "+stock.current_analysis.close_assessment.title;
   if(!stock.is_held && decision)return entryDecisionTitle(decision);
-  if(!stock.is_held && observed?.revision===stock.current_analysis?.revision_id && observed)return "신규 진입 미검증 · 가격 관찰: "+observed.title;
   if (!stock.current_analysis) return "분석 필요";
   if (!stock.is_held && stock.watch_enabled) return stock.current_analysis.action_state==="NO_TRADE"?"저장 전략 제외":("신규 진입 미검증"+(stock.current_analysis.close_assessment?" · 가격 관찰: "+stock.current_analysis.close_assessment.title:""));
   return stock.decision_context?.entry.label
@@ -1623,12 +1624,15 @@ export default function HoldingsWorkspace({ priceEvents, watchBands, target, onA
   },[]);
   function watchJudgment(stock:HoldingStock){
     const saved=watchJudgments[stock.stock_id];
-    return selectedMarketSession?.market_active===true && saved?.revision===stock.current_analysis?.revision_id ? saved:undefined;
+    return saved?.revision===stock.current_analysis?.revision_id&&(
+      selectedMarketSession?.market_active===true&&!saved.closed||
+      selectedMarketSession?.market_active===false&&saved.closed&&Date.parse(saved.received)>Date.now()-86400000
+    )?saved:undefined;
   }
   function watchBasis(stock:HoldingStock){
-    const common=decisionFor(stock);
-    if(common)return compactDate(common.date)+" 탐색 판정";
     const saved=watchJudgment(stock);
+    const common=decisionFor(stock);
+    if(common&&!saved)return compactDate(common.date)+" 탐색 판정";
     return saved?quoteReceivedTime(saved.received)+" 조회 판단":stock.current_analysis?.close_assessment?compactDate(stock.current_analysis.market_date)+" 종가 기준":"";
   }
   async function refreshSelected() {

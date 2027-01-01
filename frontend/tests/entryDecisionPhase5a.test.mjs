@@ -25,11 +25,11 @@ test("same scanner decision appears on watched stock, without promoting price ob
  assert.equal(watchEntryDecision(stock,snap,budget,[stock],"2026-12-31"),undefined);
  assert.equal(buildEntrySnapshot({...scan,partial_data:true},[row],result,budget,undefined,[],new Set(),date),null);
 });
-test("no valid band cannot yield an allocation, and a noncurrent band is a price wait",()=>{
+test("no valid band cannot yield an allocation, and insufficient reward is excluded",()=>{
  const row={...base,entry_risk_guide:{...base.entry_risk_guide,price_rule:{kind:"ABOVE",trigger_price:10000},risk:{...base.entry_risk_guide.risk,target1_price:10100}}};
  const r=run(row);assert.equal(r.plan.positions.length,0);assert.equal(r.actions.get(row),"매수 제외");assert.equal(makeEntryPlan(date,r,budget).entries.size,0);
  const wait={...base,entry_risk_guide:{...base.entry_risk_guide,risk:{...base.entry_risk_guide.risk,target1_price:10500}}};
- const w=run(wait);assert.equal(w.actions.get(wait),"가격 대기");assert.equal(w.plan.positions.length,0);
+ const w=run(wait);assert.equal(w.actions.get(wait),"매수 제외");assert.equal(w.reasons.get(wait),"비용 후 손익비 부족");assert.equal(w.plan.positions.length,0);
 });
 test("closed saved quote uses identical final reason; copy identity accepted, changed risk rejected",()=>{
  const r=run(base,{5:{...v,estimate:{...v.estimate,expected:-1}},10:v}),p=makeEntryPlan(date,r,budget);

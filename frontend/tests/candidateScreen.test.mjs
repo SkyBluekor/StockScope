@@ -79,7 +79,7 @@ test("budget labels distinguish a blocked trade, missing data and the price to w
   const held=screenAllocation([absent,wait],new Map([[absent,finding],[wait,finding]]),budget,new Set(),
     date,undefined,new Set(),new Set([absent]));
   assert.equal(held.actions.get(absent),"분석 미완료");
-  assert.equal(held.actions.get(wait),"가격 대기");
-  assert.match(held.reasons.get(wait),/4,000원 ~ 4,150원/);
+  assert.equal(held.actions.get(wait),"매수 제외");
+  assert.equal(held.reasons.get(wait),"진입 조건 미충족");
   assert.equal(held.plan.positions.length,0);
 });

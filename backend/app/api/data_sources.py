@@ -548,6 +548,21 @@ def live_discovery(market: str, asof: str):
         return {"status":"UNAVAILABLE","rows":[]}
 
 
+@router.get("/market/live-candidate")
+async def live_candidate(market: Literal["KOSPI", "KOSDAQ"], code: str, asof: date,
+                         strategy: str, policy_hash: str):
+    import re
+    from app.market.live_candidate import validate_candidate
+    from app.strategy.models import StrategyName
+    if (not re.fullmatch(r"[0-9]{6}", code) or not re.fullmatch(r"[0-9a-f]{64}", policy_hash)
+            or strategy not in {s.value for s in StrategyName if s != StrategyName.NO_TRADE}):
+        raise HTTPException(status_code=422, detail="독립 검증 후보 형식 오류")
+    try:
+        return await validate_candidate(_screen_store(), market, code, asof, strategy, policy_hash)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="독립 전략 검증 자료 미확인") from exc
+
+
 @router.get("/market/live-review")
 def live_review(row: list[str] = Query(min_length=1, max_length=18)):
     import re

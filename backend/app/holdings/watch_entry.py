@@ -3,7 +3,8 @@ from math import isfinite
 from app.decision.contract import PRICE_OBSERVATION
 
 from app.market.kst import now_kst
-from app.market.live_review import fresh, review
+from app.market.live_review import fresh, review, observation_day
+from datetime import datetime
 from app.market_session.service import market_session_service
 from app.quotes import quote_service
 
@@ -78,14 +79,16 @@ def assess_close(plan, reference_price):
             reason = "가격 조건 충족 · 장중 전략 재확인 필요"
         else:
             reason = "가격 조건 충족 · " + reason
-        stop, target = plan.get("stop"), plan.get("target")
-        if stop and target and stop < price < target:
-            # A factual distance comparison, not an entry/exit policy change.
-            upside, downside = target-price, price-stop
-            result.update(reward_risk=round(upside/downside, 2))
-            if upside < downside:
-                title = "목표 여력 부족"
-                reason = f"목표까지 {upside:,.0f}원 · 손절까지 {downside:,.0f}원"
+    stop, target = plan.get("stop"), plan.get("target")
+    if stop and target and stop < price < target:
+        # A known inadequate reward excludes this *new entry* even outside
+        # the old price rule. It never creates a sell or a buy approval.
+        upside, downside = target-price, price-stop
+        result.update(reward_risk=round(upside/downside, 2))
+        if upside < downside:
+            action = "EXCLUDE"
+            title = "목표 여력 부족"
+            reason = f"목표까지 {upside:,.0f}원 · 손절까지 {downside:,.0f}원"
     return dict(result, action=action, title=title, reason=reason)
 
 
@@ -132,29 +135,42 @@ def observe(stock, plan, receipt, path):
     if plan.get("status") != "READY":
         return {"status":"DATA_REQUIRED","reason":"유효한 전략 가격대 없음"}
     session = market_session_service.get_session()
-    if not session.market_active:
-        return {"status":"CLOSED","reason":"다음 거래 시간에 다시 판단"}
+    closed = session.phase in {"CLOSED", "INTERMISSION"}
+    if not session.market_active and not closed:
+        return {"status":"CLOSED","reason":"거래 시간 확인 필요"}
+    if closed:
+        # Explicit receipt only. Ordinary closed watch rendering does not call observe.
+        if receipt is None:
+            return {"status":"CLOSED","reason":"최신 조회가 필요"}
+        day = observation_day(session, now_kst())
+        if day is None:
+            return {"status":"DATA_REQUIRED","reason":"최근 거래일 확인 필요"}
     key = quote_service.resolve_key(market=stock.market,ticker=stock.ticker)
     q = quote_service.store.delivered(key,receipt)
     if not q:
         q = quote_service.store.peek(key)
     if not q or q.received_at != receipt or q.environment!="real" or q.venue!="INTEGRATED" or (
-            q.market,q.ticker)!=(stock.market,stock.ticker) or not fresh(q,now_kst()):
+            q.market,q.ticker)!=(stock.market,stock.ticker) or not fresh(q,now_kst(),closed=closed):
         return {"status":"STALE","reason":"최신 시세 확인 필요"}
-    if q.transport=="WEBSOCKET":
+    if closed and q.provider_timestamp and datetime.fromisoformat(q.provider_timestamp).astimezone(now_kst().tzinfo).date()!=day:
+        return {"status":"STALE","reason":"최근 거래일과 체결일 불일치"}
+    if q.transport=="WEBSOCKET" and not closed:
         from app.quotes.websocket_manager import quote_websocket_manager
         if not quote_websocket_manager.is_subscription_ready(key):
             return {"status":"STALE","reason":"실시간 연결 확인 필요"}
     value = float(q.current_price)
     if not isfinite(value) or value<=0:
         return {"status":"STALE","reason":"유효한 현재가 확인 필요"}
-    action, reason = assess_range(plan,value)
+    assessment = assess_close(plan,value)
+    action, reason = assessment["action"], assessment["reason"]
     data = dict(status="READY", **PRICE_OBSERVATION, action=action, reason=reason, price=value,
                 received=q.received_at.isoformat(),revision=plan["revision"],phase=session.phase)
     # Price exclusions need no new indicator computation. Only in-band
     # observations use the existing live engine, retaining its data checks.
     if action!="CHECK":
         return data
+    if closed:
+        return dict(data,action="WATCH",reason="최신 조회가 가격 조건 충족 · 신규 진입 검증 전")
     signal = review(path, [(stock.market,stock.ticker,plan["strategy"],plan["date"].replace("-",""),receipt)])
     row = next((r for r in signal["rows"] if r["market"]==stock.market and r["code"]==stock.ticker
                 and r["price"]==value and r["strategy"]==plan["strategy"]

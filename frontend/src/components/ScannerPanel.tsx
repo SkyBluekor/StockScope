@@ -2292,7 +2292,7 @@ export default function ScannerPanel({
       )}
 
       {result && !result.candidate_recheck && !busy && workspaceTab==="analysis" &&
-        <LiveScanner key={liveKey} viewKey={liveKey} request={liveRequest} setNote={setLiveNote} note={liveNote} scan={result} cap={cap} fee={budget.fee} invalid={invalid} entryPlan={entryPlan}
+        <LiveScanner key={liveKey} viewKey={liveKey} request={liveRequest} setNote={setLiveNote} note={liveNote} scan={result} cap={cap} fee={budget.fee} invalid={invalid} entryPlan={entryPlan} excluded={excluded}
           repairHistory={()=>void runScanner(false,false,null,null,true)} live={live} setLive={setLive} managed={managedStockMap} holdingsReady={holdingsReady}
           adding={!!holdingActionBusyKey} addWatch={addCandidateToWatch}
           notice={holdingError ?? holdingNotice?.message} openHolding={stock=>{

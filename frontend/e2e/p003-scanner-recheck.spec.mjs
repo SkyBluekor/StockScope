@@ -75,7 +75,7 @@ async function liveDiagnostics(live){
   if(!(await summary.evaluate(el=>el.parentElement.open)))await summary.click();
   await live.getByRole("button",{name:"제외 후보 상세 목록 보기"}).click();
 }
-async function setup(page,{matched=false,additional=false,verifiedHistory=false,richList=false,seed=false,allocation=false,expandedPool=false,legacyPolicy=false,featureResponse=null}={}) {
+async function setup(page,{matched=false,additional=false,verifiedHistory=false,richList=false,seed=false,allocation=false,expandedPool=false,legacyPolicy=false,featureResponse=null,searchPool=false}={}) {
   const calls=[],violations=[],pageErrors=[],journalCalls=[];
   page.on("pageerror",error=>pageErrors.push(String(error)));
   page.on("console",msg=>{if(msg.type()==="error")pageErrors.push("console: "+msg.text());});
@@ -138,6 +138,12 @@ async function setup(page,{matched=false,additional=false,verifiedHistory=false,
     oldResult.summary.shown_count=15;
     oldResult.candidates[0].risk={status:"REVIEW",warning:true,warnings:["합성 중요 위험 경고"]};
     oldResult.candidates[0].priority.strengths=["합성 긍정 근거 1","합성 긍정 근거 2","합성 상세 근거 3"];
+  }
+  if(searchPool){
+    oldResult.strategy_selection_policy.policy_hash="a".repeat(64);
+    oldResult.candidates[0].strategy="breakout";
+    oldResult.more_candidates=[];
+    oldResult.exploration_rows=Array.from({length:520},(_,i)=>({...candidate("KOSPI",String(300000+i),previousDate,"자동 탐색 종목 "+i),strategy:"breakout"}));
   }
   if(legacyPolicy)oldResult.strategy_selection_policy.policy_source="LEGACY_CURRENT_10_FALLBACK";
   const newResult=scanner(nextDate,matched?[candidate("KOSPI","145720",nextDate,"가상 이전 후보"),otherStock]:[otherStock],recheck(matched));
@@ -3713,19 +3719,21 @@ test("Intraday discovery reviews new symbols not present in saved scanner and bi
   await page.getByRole("button",{name:"최신 시세로 찾기"}).click();
   const live=page.getByRole("region",{name:"현재가 탐색"});
   await live.getByRole("button",{name:"장중 발굴 · 1개"}).click();
+  const diagnostic=live.getByLabel("판단 제외 상세");
+  await expect(diagnostic).toBeVisible();
+  await diagnostic.locator("summary").click();
+  await diagnostic.getByRole("button",{name:"미완료 후보 상세 보기"}).click();
   await expect(live).toContainText("장중 신규 가상 종목");
-  await expect(live).toContainText("새 전략 관찰 · 검증 전");
   await expect(live).not.toContainText("매수 검토 가능 1개");
   expect(receipt).toBe(time);
   const callsBefore=reviewCalls;
-  await liveDiagnostics(live);
   const row=live.getByRole("button",{name:"장중 신규 가상 종목 상세 보기"});
   await row.click();
   price=9700;
   const entry=page.getByRole("region",{name:"현재 진입 판단"});
   await entry.getByRole("button",{name:"지금 진입 판단"}).click();
   await expect(entry).toContainText("9,700원");
-  await expect(entry).toContainText("관망");
+  await expect(entry).toContainText("자료 확인 필요");
   expect(reviewCalls).toBe(callsBefore+1);
   await expect(live.locator(".live-open").first()).toContainText("9,700원");
   await expect(page.getByRole("dialog").locator(".drawer-price")).toContainText("9,700원");
@@ -4068,4 +4076,46 @@ test("phase 5B diagnostics require deliberate reveal and permanent failure is no
   await expect(page.locator(".scanner-compare-row")).toHaveCount(1);
   expect(transient).toBe(2);
   expect(permanent).toBe(1);
+});
+
+
+test("Phase5C automatically advances after 18 exclusions and independently verifies a new candidate",async({page})=>{
+  await setup(page,{seed:true,allocation:true,searchPool:true});
+  await positiveSeedHistory(page);
+  await page.getByLabel("시드머니 (원)").fill("5000000");
+  const code="300017",policyHash="a".repeat(64), quoted=[];
+  let verifies=0;
+  await page.route("**/api/market-session/domestic?*",r=>fulfill(r,{phase:"CLOSED",market_active:false,quote_polling_allowed:false}));
+  await page.route("**/api/quotes/stocks/*?*",r=>{
+    const u=new URL(r.request().url()),ticker=u.pathname.split("/").pop(),market=u.searchParams.get("market");
+    quoted.push(ticker);
+    return fulfill(r,{ticker,market,resource_key:market+":"+ticker,provider:"KIS",venue:"INTEGRATED",environment:"real",mode:"SNAPSHOT",
+      current_price:"12000",received_at:new Date().toISOString(),delivery:{cache_age_ms:0}});
+  });
+  await page.route("**/api/market/live-review?*",r=>fulfill(r,{markets:{KOSPI:{regime:"RANGE"}},
+    rows:new URL(r.request().url()).searchParams.getAll("row").map(x=>{
+      const [market,codeA,strategy,,received]=x.split(",");
+      return {market,code:codeA,strategy,received,price:12000,policy_hash:policyHash,risk:codeA===code?[]:["돌파 실패"],positive:[],missing:[]};
+    })}));
+  await page.route("**/api/market/live-candidate?*",r=>{
+    verifies++;
+    const u=new URL(r.request().url());
+    expect(u.searchParams.get("code")).toBe(code);
+    expect(u.searchParams.get("policy_hash")).toBe(policyHash);
+    const c={...candidate("KOSPI",code,previousDate,"자동 탐색 종목 17"),strategy:"breakout",candidate_state:"READY",
+      action:"ENTRY_CANDIDATE",priority:{tier:"READY"},conditions:{passed:9,total:9,missing:0,top_missing:[]},
+      historical_evidence:{verified:true,sample_sufficient:true,status:"GOOD",sample_count:20,expectancy_pct:1.2},
+      entry_risk_guide:{action:{status:"ENTRY_CANDIDATE"},price_rule:{kind:"ABOVE",trigger_price:11000},
+        risk:{status:"READY",available:true,reference_only:false,invalidation_price:11000,target1_price:14000,target2_price:15000}}};
+    return fulfill(r,{status:"READY",basis:"CONFIRMED_EOD_INDEPENDENT",requires_live_recheck:true,policy_hash:policyHash,candidate:c});
+  });
+  const bars=Array.from({length:321},(_,i)=>({date:new Date(Date.parse(previousDate)-(320-i)*86400000).toISOString().slice(0,10),close:"12000",volume:"10000",open:i%30===1?"12100":"11600"}));
+  await page.route("**/api/stocks/"+code+"/chart?*",r=>fulfill(r,{ticker:code,market:"KOSPI",range:"3y",source:"MARKET_STORE_CONFIRMED_EOD",bars,session_breaks:[],to_date:previousDate}));
+  await page.getByRole("button",{name:"최신 시세로 찾기"}).click();
+  const live=page.getByRole("region",{name:"현재가 탐색"});
+  await expect(live).toContainText("검토 후보 발견",{timeout:25000});
+  await expect(live).toContainText("자동 탐색 36/521개");
+  await expect(live.locator(".live-open").filter({hasText:"자동 탐색 종목 17"})).toBeVisible();
+  expect(quoted.filter(x=>x===code)).toHaveLength(2);
+  expect(verifies).toBe(1);
 });

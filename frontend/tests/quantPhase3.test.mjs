@@ -4,7 +4,7 @@ import {screenAllocation,reviewProfit} from "../src/services/candidateScreen.ts"
 import {priceRisk,profitGates} from "../src/services/decisionEvidence.ts";
 import {decisionSnapshot} from "../src/services/decisionJournal.ts";
 const date="2026-12-30";
-const row={market:"KOSPI",code:"000001",strategy:"pullback",current_price:10000,data_date:date,action:"ENTRY_CANDIDATE",candidate_state:"READY",priority:{tier:"READY"},risk:{warning:false},conditions:{passed:6,total:6},historical_evidence:{verified:true,status:"GOOD",expectancy_pct:1,sample_sufficient:true,quant_shadow:{version:"test",status:"OBSERVED",sample_count:11,cost_cases:[{cost_pct:.3,mean_net_pct:1}]}},entry_risk_guide:{action:{status:"ENTRY_CANDIDATE"},risk:{available:true,status:"READY",reference_only:false,invalidation_price:9500,target1_price:11000,display_invalidation_price:9600}}};
+const row={market:"KOSPI",code:"000001",strategy:"pullback",current_price:10000,data_date:date,action:"ENTRY_CANDIDATE",candidate_state:"READY",priority:{tier:"READY"},risk:{warning:false},conditions:{passed:6,total:6},historical_evidence:{verified:true,status:"GOOD",expectancy_pct:1,sample_sufficient:true,quant_shadow:{version:"test",status:"OBSERVED",sample_count:11,cost_cases:[{cost_pct:.3,mean_net_pct:1}]}},entry_risk_guide:{action:{status:"ENTRY_CANDIDATE"},price_rule:{kind:"RANGE",range_low:9800,range_high:10100},risk:{available:true,status:"READY",reference_only:false,invalidation_price:9500,target1_price:11000,display_invalidation_price:9600}}};
 const budget={amount:"5000000",slots:1,reserve:0,fee:.3};
 const v=x=>({estimate:{expected:x,probability:.5},withoutBest:.1,count:20});
 test("compatibility gate retains old allocation; shadow never becomes live",()=>{

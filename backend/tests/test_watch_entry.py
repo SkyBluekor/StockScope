@@ -33,7 +33,7 @@ def test_observation_is_bound_to_price_revision_and_current_strategy(monkeypatch
     assert entry.observe(STOCK,PLAN,STAMP,tmp_path)["status"]=="DATA_REQUIRED"
     assert entry.observe(STOCK,PLAN,STAMP-timedelta(seconds=1),tmp_path)["status"]=="STALE"
     count=len(calls)
-    for price,decision in [(89,"EXCLUDE"),(99,"WAIT"),(111,"WAIT"),(120,"EXCLUDE")]:
+    for price,decision in [(89,"EXCLUDE"),(99,"WAIT"),(111,"EXCLUDE"),(120,"EXCLUDE")]:
         quote.current_price=Decimal(price)
         assert entry.observe(STOCK,PLAN,STAMP,tmp_path)["action"]==decision
     assert len(calls)==count
@@ -44,7 +44,7 @@ def test_observation_is_bound_to_price_revision_and_current_strategy(monkeypatch
 
 def test_market_close_does_not_call_quote_service(monkeypatch,tmp_path):
     monkeypatch.setattr(entry.market_session_service,"get_session",lambda:SimpleNamespace(market_active=False,phase="CLOSED"))
-    assert entry.observe(STOCK,PLAN,STAMP,tmp_path)["status"]=="CLOSED"
+    assert entry.observe(STOCK,PLAN,None,tmp_path)["status"]=="CLOSED"
 
 
 def test_background_matches_foreground_target_vectors():
@@ -114,13 +114,30 @@ def test_closed_watch_assessment_distinguishes_saved_prices_without_live_quote(m
     assert assess(99)["title"] == "진입 가격 미달"
     assert assess(105)["title"] == "가격 조건 충족"
     assert assess(119)["title"] == "목표 여력 부족"
+    assert assess(119)["action"] == "EXCLUDE"
     assert assess(119)["reward_risk"] == 0.04
     assert assess(120)["action"] == "EXCLUDE"
     assert assess(94)["action"] == "EXCLUDE"
     assert assess(None)["action"] == "DATA_REQUIRED"
     assert assess(105, saved_action="NO_TRADE")["title"] == "매수 제외"
     assert assess(105, risk=dict(risk, reference_only=True))["title"] == "가격 충족 · 관망"
-    assert assess(115, dict(kind="RANGE", range_low=100, range_high=110))["title"] == "진입 가격 초과"
+    assert assess(115, dict(kind="RANGE", range_low=100, range_high=110))["action"] == "EXCLUDE"
     assert assess(105, dict(kind="AT_OR_BELOW", trigger_price=104))["title"] == "진입 가격 초과"
     assert assess(105, dict(kind="UNAVAILABLE"))["title"] == "관망"
     assert assess(105)["date"] == "2026-12-30"
+
+
+def test_closed_explicit_receipt_uses_latest_trade_price(monkeypatch,tmp_path):
+    day=STAMP.date()
+    quote=SimpleNamespace(market="KOSPI",ticker="000001",received_at=STAMP,
+          provider_timestamp=(STAMP-timedelta(hours=1)).isoformat(),venue="INTEGRATED",
+          environment="real",transport="REST",current_price=Decimal(119))
+    monkeypatch.setattr(entry,"now_kst",lambda:STAMP+timedelta(seconds=1))
+    monkeypatch.setattr(entry,"observation_day",lambda *args:day)
+    monkeypatch.setattr(entry.market_session_service,"get_session",lambda:SimpleNamespace(market_active=False,phase="CLOSED"))
+    monkeypatch.setattr(entry.quote_service,"resolve_key",lambda **kw:"key")
+    monkeypatch.setattr(entry.quote_service.store,"delivered",lambda k,receipt:quote)
+    result=entry.observe(STOCK,PLAN,STAMP,tmp_path)
+    assert result["action"]=="EXCLUDE" and result["price"]==119 and result["phase"]=="CLOSED"
+    quote.provider_timestamp=(STAMP-timedelta(days=1)).isoformat()
+    assert entry.observe(STOCK,PLAN,STAMP,tmp_path)["status"]=="STALE"

@@ -1,6 +1,7 @@
 import {entryDecisionTitle,type EntryDecision} from "../services/entryDecision";
 import {useEffect,useRef,useState} from "react";
-import type {StockQuoteResponse} from "../services/api";
+import {fetchStockQuote,type StockQuoteResponse} from "../services/api";
+import {usableQuote,quoteBasis} from "./liveScreen";
 import {watchSuggestion,type WatchSuggestion,type WatchObservation} from "../services/holdingsApi";
 import type { HoldingStock, HoldingPosition, HoldingManagementResponse, HoldingPerformanceResponse,
   LiveHoldingManagementProximityResponse } from "../services/holdingsApi";
@@ -8,7 +9,7 @@ import type { WatchBand } from "./PriceAlerts";
 import {referenceTick} from "../services/priceOutlook";
 import { quoteReceivedTime } from "../services/quote";
 
-export type WatchDisplayJudgment = {stockId:string;revision:string;received:string;title:string;reason:string};
+export type WatchDisplayJudgment = {stockId:string;revision:string;received:string;title:string;reason:string;closed?:boolean};
 
 type Managed = HoldingManagementResponse["positions"][number];
 const won = (s?:string|null) => s && Number.isFinite(Number(s)) ? Number(s).toLocaleString("ko-KR")+"원" : "—";
@@ -97,6 +98,9 @@ function WatchSnapshot({stock,watchBand,quote,onBand,onRefresh,closed,refreshKey
   const [refresh,force]=useState(0);
   const [busy,setBusy]=useState(false);
   const [checking,setChecking]=useState(false);
+  const [closedReading,setClosedReading]=useState<{key:string;quote:StockQuoteResponse;observation:WatchObservation}>();
+  const [closedError,setClosedError]=useState("");
+  const closedResult=closed&&closedReading?.key===key?closedReading:undefined;
   const [minute,setMinute]=useState(0);
   const [awaiting,setAwaiting]=useState<{stamp:string;at:number}>();
   useEffect(()=>{
@@ -109,9 +113,10 @@ function WatchSnapshot({stock,watchBand,quote,onBand,onRefresh,closed,refreshKey
     },Math.max(0,awaiting.at+12000-Date.now()));
     return ()=>clearTimeout(timer);
   },[awaiting,quote?.received_at,key]);
-  const current=quote?.environment==="real"&&quote.ticker===stock.ticker&&quote.market===stock.market?Number(quote.current_price):NaN;
+  const current=closedResult?Number(closedResult.quote.current_price):
+    quote?.environment==="real"&&quote.ticker===stock.ticker&&quote.market===stock.market?Number(quote.current_price):NaN;
   const plan=suggested?.key===key?suggested.value:undefined;
-  const daily=closed && plan?.close_assessment && plan.close_assessment.revision===revision && plan.close_assessment.date===stock.current_analysis?.market_date
+  const daily=closed && !closedResult && plan?.close_assessment && plan.close_assessment.revision===revision && plan.close_assessment.date===stock.current_analysis?.market_date
     ?plan.close_assessment:undefined;
   const zone=watchZone(plan,current);
   const latest=useRef(quote);latest.current=quote;
@@ -150,18 +155,17 @@ function WatchSnapshot({stock,watchBand,quote,onBand,onRefresh,closed,refreshKey
   },[zone,key,revision,plan?.revision,plan?.eligible,closed,refresh,refreshKey,minute,stock.stock_id]);
   const valid=observation?.key===key?observation.value:undefined;
   const exact=valid?.status==="READY"&&valid.revision===revision&&valid.price===current&&Date.parse(valid.received??"")===Date.parse(quote?.received_at??"");
-  const reward=zone==="INSIDE"&&plan?.stop&&plan?.target&&current>plan.stop&&current<plan.target?{gain:plan.target-current,loss:current-plan.stop}:undefined;
-  const reason=checking?"최신 분석 확인 중":daily?daily.reason:zone==="LOADING"?"저장 분석 확인 중":
+  const reward=plan?.stop&&plan?.target&&current>plan.stop&&current<plan.target?{gain:plan.target-current,loss:current-plan.stop}:undefined;
+  const reason=checking?"최신 분석 확인 중":closedResult?.observation.reason??(daily?daily.reason:zone==="LOADING"?"저장 분석 확인 중":
     zone==="DATA"?"일봉 자료 또는 저장 분석 확인 필요":zone==="EXCLUDE"?(plan?.saved_action==="NO_TRADE"?"저장 전략은 매수 제외":current<=Number(plan?.stop)?"손절 기준 이하":"목표가 이상 · 추격 금지"):
-    zone==="BELOW"?(plan?.kind==="ABOVE"?"기준가 돌파 대기":"전략 하한가 도달 대기"):
+    reward&&reward.gain<reward.loss?"목표까지 "+won(String(Math.round(reward.gain)))+" · 손절까지 "+won(String(Math.round(reward.loss))):zone==="BELOW"?(plan?.kind==="ABOVE"?"기준가 돌파 대기":"전략 하한가 도달 대기"):
     zone==="ABOVE"?(plan?.kind==="AT_OR_BELOW"?"기준가 이하 대기":"전략 상한가 초과 · 추격 금지"):
     zone==="UNAVAILABLE"?plan?.reason??"저장 전략 가격 조건 없음":
     zone==="STALE"?(closed?"저장 종가 기준 판단을 확인하세요.":valid?.status==="STALE"?valid.reason:"최신 시세 확인 후 판단"):
-    reward&&reward.gain<reward.loss?"목표까지 "+won(String(Math.round(reward.gain)))+" · 손절까지 "+won(String(Math.round(reward.loss))):
-    plan?.eligible===false?plan.reason:exact?valid?.reason:busy?"현재 전략 확인 중":valid?.reason?"이전 판단 · "+valid.reason:"가격 조건 충족 · 전략 재확인 필요";
-  const title=daily?daily.title:zone==="LOADING"?"분석 확인 중":zone==="DATA"?"분석 자료 필요":zone==="EXCLUDE"?"매수 제외":
-    zone==="BELOW"?"진입 가격 미달":zone==="ABOVE"?"진입 가격 초과":zone==="STALE"?(closed?"종가 판단 확인 필요":"현재가 확인 필요"):
-    reward&&reward.gain<reward.loss?"목표 여력 부족":zone==="INSIDE"?(exact&&valid?.conditions_met?"전략 조건 충족 · 관망":"가격 충족 · 관망"):"관망";
+    plan?.eligible===false?plan.reason:exact?valid?.reason:busy?"현재 전략 확인 중":valid?.reason?"이전 판단 · "+valid.reason:"가격 조건 충족 · 전략 재확인 필요");
+  const title=closedResult?.observation.action==="EXCLUDE"?"매수 제외":daily?daily.action==="EXCLUDE"&&daily.title!=="매수 제외"?"매수 제외 · "+daily.title:daily.title:zone==="LOADING"?"분석 확인 중":zone==="DATA"?"분석 자료 필요":zone==="EXCLUDE"?"매수 제외":
+    reward&&reward.gain<reward.loss?"매수 제외 · 목표 여력 부족":zone==="BELOW"?"진입 가격 미달":zone==="ABOVE"?"진입 가격 초과":zone==="STALE"?(closed?"종가 판단 확인 필요":"현재가 확인 필요"):
+    zone==="INSIDE"?(exact&&valid?.conditions_met?"전략 조건 충족 · 관망":"가격 충족 · 관망"):"관망";
   useEffect(()=>{
     if(closed||checking||busy||!quote?.received_at||!revision||!reason||!onJudgment||
       ["LOADING","DATA","STALE","UNAVAILABLE"].includes(zone)||plan?.revision!==revision)return;
@@ -173,23 +177,39 @@ function WatchSnapshot({stock,watchBand,quote,onBand,onRefresh,closed,refreshKey
     setChecking(true);
     observations.delete(key+":INSIDE");suggestions.delete(key);
     try{
+      if(closed&&revision&&plan?.status==="READY"){
+        setClosedError("");setClosedReading(undefined);
+        if(stock.market!=="KOSPI"&&stock.market!=="KOSDAQ")throw Error("market");
+        const q=await fetchStockQuote(stock.ticker,stock.market,{signal:AbortSignal.timeout(8000)});
+        if(!usableQuote({code:stock.ticker,market:stock.market} as Parameters<typeof usableQuote>[0],q,Date.now(),true))throw Error("quote");
+        const result=await watchSuggestion(stock.stock_id,AbortSignal.timeout(12000),{received:q.received_at,revision});
+        const observation=result.observation;
+        if(observation?.status!=="READY"||observation.revision!==revision||Number(observation.price)!==Number(q.current_price)||Date.parse(observation.received??"")!==Date.parse(q.received_at))throw Error("receipt");
+        setSuggested({key,value:result});
+        setClosedReading({key,quote:q,observation});
+        onJudgment?.({stockId:stock.stock_id,revision,received:q.received_at,closed:true,title:observation.action==="EXCLUDE"?"매수 제외":"신규 진입 미검증",reason:observation.reason});
+        return;
+      }
       const ok=onRefresh?await onRefresh():true;
       if(ok && !closed && latest.current?.received_at===stamp)setAwaiting({stamp,at:Date.now()});
       if(!ok)setObservation({key,value:{status:"DATA_REQUIRED",reason:"분석 자료 확인 필요"}});
       // A successful analysis may reuse the same revision. Force a new GET anyway.
       force(x=>x+1);
-    }finally{setChecking(false);}
+    }catch{setClosedError("최신 조회가 확인 실패 · 저장 분석은 참고만 표시");}
+    finally{setChecking(false);}
   }
   return <section className="portfolio-snapshot" aria-label="관심 가격 비교">
     <div className="holding-next" role="status">
-      <div className="portfolio-line"><strong>{entryDecision?entryDecisionTitle(entryDecision):"신규 진입 미검증"}</strong>
+      <div className="portfolio-line"><strong>{title.startsWith("매수 제외")?"신규 매수 제외":!closedResult&&entryDecision?entryDecisionTitle(entryDecision):"신규 진입 미검증"}</strong>
         <button className="holdings-secondary" disabled={checking||busy||!!awaiting} onClick={()=>void check()}>
           {checking?"분석 확인 중…":awaiting?"최신 시세 확인 중…":zone==="DATA"?"데이터 준비 후 분석":"판단 다시 하기"}</button></div>
-      {entryDecision&&<><span>{entryDecision.reason==="배분"?"확정 일봉 진입 계획 · 다음 거래 조건 확인":entryDecision.reason}</span>
+      {entryDecision&&!closedResult&&<><span>{entryDecision.reason==="배분"?"확정 일봉 진입 계획 · 다음 거래 조건 확인":entryDecision.reason}</span>
         <small>{entryDecision.date} 탐색 판정 · {entryDecision.price?.toLocaleString("ko-KR")}원 · {entryDecision.strategy}</small>
         {entryDecision.band&&entryDecision.state==="COMPLETE"&&entryDecision.shares>0&&<small>유효 진입 {entryDecision.band.low.toLocaleString("ko-KR")}~{entryDecision.band.high.toLocaleString("ko-KR")}원</small>}</>}
       <span>가격 관찰 · {title} · {reason}</span>
-      {closed&&<small>{daily?daily.date+" 종가 "+won(String(daily.price??""))+" · ":""}다음 거래 시간에 재평가</small>}
+      {closedError&&<small role="status">{closedError}</small>}
+      {closedResult&&<small>{won(closedResult.quote.current_price)} · {quoteBasis(closedResult.quote)} · 다음 거래 재평가</small>}
+      {closed&&!closedResult&&<small>{daily?daily.date+" 종가 "+won(String(daily.price??""))+" · ":""}다음 거래 시간에 재평가</small>}
       {!closed&&zone==="INSIDE"&&valid?.received&&<small>{quoteReceivedTime(valid.received)} · {won(String(valid.price))} 기준{exact?"":" · 이전 판단"}</small>}
     </div>
     {(plan?.low!=null&&plan.high!=null||plan?.trigger||plan?.stop||plan?.target)&&<div className="portfolio-tiles levels">

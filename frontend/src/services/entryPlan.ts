@@ -10,7 +10,7 @@ import type {Check} from "../components/liveScreen";
 export type ConditionalEntry={position:Position; low:number; high:number};
 export type EntryPlan={
   date:string; budget:Budget; limit?:number; pending:boolean;
-  entries:Map<string,ConditionalEntry>; reasons:Map<string,string>; candidateKeys:Map<string,string>;
+  entries:Map<string,ConditionalEntry>; qualified?:Map<string,ConditionalEntry>; reasons:Map<string,string>; candidateKeys:Map<string,string>;
 };
 export const entryKey=(r:{market:string;code:string})=>r.market+":"+r.code;
 
@@ -23,17 +23,26 @@ export function makeEntryPlan(date:string|null,review:ReturnType<typeof screenAl
     if(band)entries.set(entryKey(position.row),{position,...band});
     else reasons.set(entryKey(position.row),"비용 후 유효 진입 가격대 없음");
   }
-  return {date,budget,limit,pending:review.pending,entries,reasons,candidateKeys};
+  // Additional qualified candidates have a standalone sizing scenario, not
+  // an allocated slot or a background entry alert.
+  const qualified=new Map(entries);
+  if(!review.pending)for(const [row,reason] of review.reasons){
+    if(reason!=="추가 후보")continue;
+    const band=conditionalBand(row,budget.fee);
+    const position=allocate([row],budget,new Set(),date,limit)?.positions[0];
+    if(band&&position)qualified.set(entryKey(row),{position,...band});
+  }
+  return {date,budget,limit,pending:review.pending,entries,qualified,reasons,candidateKeys};
 }
 
 // Apply the same plan to list, single-stock recheck and notification. Use the
 // latest price for sizing but retain the frozen risk plan, budget and slot cap.
-export function planGate(check:Check,plan:EntryPlan|null){
+export function planGate(check:Check,plan:EntryPlan|null,reviewOnly=false){
   const row=check.source.candidate,key=entryKey(check.source.stock);
   const fail=(reason:string)=>({reason,position:null});
   if(!plan||!row||plan.date!==row.data_date||entryKey(row)!==key||check.source.stock.data_date!==row.data_date)return fail("확정 일봉 매수 계획 확인 필요");
   if(plan.pending)return fail("일봉 수익성·배분 검증 중");
-  const entry=plan.entries.get(key);
+  const entry=(reviewOnly?plan.qualified??plan.entries:plan.entries).get(key);
   if(!entry)return fail(plan.reasons.get(key)==="추가 후보"?"추가 후보 · 배분 대기":plan.reasons.get(key)??"일봉 매수 계획 없음");
   if(candidateIdentity(entry.position.row)!==candidateIdentity(row))return fail("기존 계획과 전략 식별 불일치");
   if(check.price<entry.low)return fail("계획 진입 하한가 대기");

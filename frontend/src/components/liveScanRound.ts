@@ -34,7 +34,7 @@ export async function collectRound(key:string,page:Source[],session:DomesticMark
         const source=batch[cursor++];
         try{
           const q=await quote(source.stock.code,source.stock.market,{signal:AbortSignal.any([deadline,AbortSignal.timeout(8000)])});
-          if(!usableQuote(source.stock,q,Date.now())||Date.now()>=end)throw Error();
+          if(!usableQuote(source.stock,q,Date.now(),closed)||Date.now()>=end)throw Error();
           local.push({source,quote:q});received.add(sourceKey(source));
         }catch{/* Record missing after all flights settle. */}
         progress(count,received.size);
@@ -63,7 +63,7 @@ export async function collectRound(key:string,page:Source[],session:DomesticMark
       const s=r.source,market=s.stock.market,code=s.stock.code;
       const match=data.rows.find(v=>v.code===code&&(!v.market||v.market===market)&&v.strategy===strategyOf(s)&&
         v.price===Number(r.quote.current_price)&&Date.parse(v.received)===Date.parse(r.quote.received_at));
-      const fresh=usableQuote(s.stock,r.quote,Date.now())&&Date.now()<end;
+      const fresh=usableQuote(s.stock,r.quote,Date.now(),closed)&&Date.now()<end;
       const valid=match&&fresh;
       const missing=data.missing?.find(v=>v.code===code&&v.market===market);
       const reason=missing?.reason??(!fresh?"분석 중 시세 만료":"최신 시세·전략 연결 확인 실패");
@@ -106,7 +106,8 @@ export async function collectRound(key:string,page:Source[],session:DomesticMark
 }
 
 const cache=new Map<string,ScanRound>();
-const running=new Map<string,Promise<ScanRound>>();
+type Flight={promise:Promise<ScanRound>;listeners:Set<(done:number,quoted:number)=>void>;progress:[number,number]};
+const running=new Map<string,Flight>();
 export const roundInProgress=()=>running.size>0;
 export function cachedRound(key:string,now=Date.now()){
   const r=cache.get(key);
@@ -115,21 +116,24 @@ export function cachedRound(key:string,now=Date.now()){
 export function runSharedRound(key:string,page:Source[],progress:(done:number,quoted:number)=>void,manual:boolean,planOnly=false,allowClosedSnapshot=true){
   const flightKey=allowClosedSnapshot?key:key+":monitor";
   const flight=running.get(flightKey);
-  if(flight)return flight;
+  if(flight){flight.listeners.add(progress);progress(...flight.progress);return flight.promise;}
   const old=cachedRound(key);
   if(!manual&&old&&Date.now()<nextRoundAt(old,planOnly))return Promise.resolve(old);
   const ctrl=new AbortController();
+  const listeners=new Set([progress]);
+  const state:Flight={promise:null as unknown as Promise<ScanRound>,listeners,progress:[0,0]};
+  function notify(done:number,quoted:number){state.progress=[done,quoted];for(const listener of listeners)listener(done,quoted);}
   const p=(async()=>{
     const session=await fetchDomesticMarketSession({signal:AbortSignal.timeout(5000)});
     if(session.phase!=="CLOSED"&&session.phase!=="INTERMISSION"&&(!["PRE_MARKET","REGULAR","AFTER_MARKET"].includes(session.phase)||!session.quote_polling_allowed||session.market_active===false))
       throw Error("session-unavailable");
-    const round=await collectRound(key,page,session,ctrl.signal,progress,fetchStockQuote,fetch,allowClosedSnapshot);
+    const round=await collectRound(key,page,session,ctrl.signal,notify,fetchStockQuote,fetch,allowClosedSnapshot);
     // A closed monitoring result is intentionally empty and must not poison UI cache.
     if(!allowClosedSnapshot&&["CLOSED","INTERMISSION"].includes(session.phase))return round;
     cache.delete(key);cache.set(key,round);
     while(cache.size>4)cache.delete(cache.keys().next().value!);
     return round;
   })().catch(error=>{cache.delete(key);throw error;}).finally(()=>running.delete(flightKey));
-  running.set(flightKey,p);
+  state.promise=p;running.set(flightKey,state);
   return p;
 }

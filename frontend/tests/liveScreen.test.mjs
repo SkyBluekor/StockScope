@@ -175,10 +175,22 @@ test("5B-1: Biatron after-close quote disqualifies the old entry plan even witho
   assert.equal(before.over,false);
   assert.equal(after.over,true);
   assert.equal(after.price,16430);
-  assert.equal(latestVerdict(after,undefined,true,0).hold,"진입 가격 초과");
+  assert.equal(latestVerdict(after,undefined,true,0).hold,"목표까지 남은 이익이 손실폭보다 작음");
   assert.ok(latestVerdict(after,undefined,true,0).ratio<0.11);
   assert.equal(stock.current_price,14700);
   assert.match(quoteBasis(latest),/체결 시각 미확인/);
   const inside=compareNow({...read,quote:{...latest,current_price:"14700"}},null,0);
   assert.ok(latestVerdict(inside,undefined,true,0).hold);
+});
+
+test("invalid live strategy is not relabelled as price wait outside its range",()=>{
+  const stock={...candidate,strategy:"breakout"};
+  const tick={...quote,current_price:"8950"};
+  const c=compareNow({source:{stock,candidate:stock},quote:tick},null,.3);
+  assert.equal(c.group,3);
+  const signal={code:stock.code,market:stock.market,price:c.price,received:tick.received_at,strategy:"breakout",risk:["돌파 실패"]};
+  const review={rows:[signal],markets:{KOSPI:{regime:"RANGE"}}};
+  const verdict=diagnose(c,review,false,.3);
+  assert.equal(verdict.hold,"돌파 실패");
+  assert.notEqual(liveAction(c,verdict.hold,false),c.label);
 });

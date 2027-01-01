@@ -51,3 +51,16 @@ test("transient round failures retry, structural gaps wait, closed sessions do n
   assert.equal(nextRoundAt({...r,review:{rows:[{}]}},true),finished+20000);
   assert.equal(nextRoundAt({...r,session:{...session,phase:"CLOSED"}},true),sessionDeadline(session,started));
 });
+
+test("qualified reserve remains reviewable without becoming an allocated alert",()=>{
+  const other={...row,code:"000002"};
+  const p=makeEntryPlan(day,{pending:false,plan:allocate([row],budget,new Set(),day),
+    reasons:new Map([[row,"배분"],[other,"추가 후보"]])},budget);
+  const check={source:{candidate:other,stock:other},price:10000};
+  assert.equal(p.entries.size,1);
+  assert.equal(p.qualified.size,2);
+  assert.match(planGate(check,p).reason,/배분 대기/);
+  assert.equal(planGate(check,p,true).reason,"");
+  assert.ok(planGate(check,p,true).position.shares>0);
+  assert.match(planGate({...check,price:11400},p,true).reason,/상한/);
+});

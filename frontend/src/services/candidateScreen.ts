@@ -47,17 +47,13 @@ export function screenAllocation(rows: ScannerCandidate[], findings: Map<Scanner
     else if (held.has(row.code)) reason = "이미 보유";
     else if (row.risk?.warning || row.action==="NO_TRADE" || row.priority?.tier==="RISK_HOLD" ||
       row.entry_risk_guide?.action?.status==="RISK_BLOCKED") reason = "위험 경고";
-    else if (!entries.has(row)) {
-      const price=assessPriceRule(row.entry_risk_guide?.price_rule,row.current_price);
-      reason=price.state==="OUT_OF_RANGE" ? "가격 대기 · "+price.reference :
-        price.state==="UNKNOWN" ? "가격 기준 미확인" : "진입 조건 미충족";
-    }
     else if (row.historical_evidence?.verified && row.historical_evidence.status === "WEAK")
       reason = "전략 근거 약함";
     else if (!row.historical_evidence?.verified ||
       !row.historical_evidence.sample_sufficient || !["GOOD","FAIR"].includes(row.historical_evidence.status))
       reason = "전략 표본 부족";
     else if (!Number.isFinite(row.historical_evidence.expectancy_pct) || Number(row.historical_evidence.expectancy_pct)<=0) reason = "과거 기대수익 미확인 또는 0 이하";
+    else if (!entries.has(row)) reason = assessPriceRule(row.entry_risk_guide?.price_rule,row.current_price).state==="UNKNOWN" ? "가격 기준 미확인" : "진입 조건 미충족";
     else if ((row.priority?.tier??row.review_tier)!=="READY") reason = "기존 우선 검토 조건 미충족";
     else if (!allocate([row],budget,held,date)?.positions.length) reason = "진입·위험 조건 미충족";
     else if (limit !== undefined && !allocate([row],budget,held,date,limit)?.positions.length)
@@ -67,9 +63,9 @@ export function screenAllocation(rows: ScannerCandidate[], findings: Map<Scanner
     const band=conditionalBand(row,budget.fee);
     if(!reason&&!test.reason){
       if(!band)reason="비용 후 유효 진입 가격대 없음";
+      else if((priceRisk(row,Number(row.current_price),budget.fee).ratio??0)<1)reason="비용 후 손익비 부족";
       else if(Number(row.current_price)<band.low||Number(row.current_price)>band.high)
         reason="가격 대기 · "+band.low.toLocaleString("ko-KR")+"~"+band.high.toLocaleString("ko-KR")+"원";
-      else if((priceRisk(row,Number(row.current_price),budget.fee).ratio??0)<1)reason="비용 후 손익비 부족";
     }
     return {row, ...test, reason: reason || test.reason};
   });
@@ -107,7 +103,9 @@ export function screenAllocation(rows: ScannerCandidate[], findings: Map<Scanner
     const g=audits.get(r.row)!;
     return g.shadow?.status==="OBSERVED" && (g.shadow.mean_net_pct??0)>0
       && (counts.get(r.row.market+":"+r.row.code)??0)===1
-      && g.gates.slice(0,7).every(x=>x.state==="PASS"||x.state==="NOT_RUN");
+      && g.gates.filter(x=>!/^H(?:5|10)_(?:EXPECTED|WITHOUT_BEST)$/.test(x.code))
+        .every(x=>x.state==="PASS"||x.code==="LOSS"&&x.state==="NOT_RUN")
+      && (()=>{const band=conditionalBand(r.row,budget.fee);return !!band&&Number(r.row.current_price)>=band.low&&Number(r.row.current_price)<=band.high;})();
   }).sort((a,b)=>(audits.get(b.row)!.shadow!.mean_net_pct??0)-(audits.get(a.row)!.shadow!.mean_net_pct??0)||a.row.code.localeCompare(b.row.code));
   const shadowPlan=allocate(pending?[]:shadowRows.map(r=>r.row),budget,held,date,limit);
   return { pending, ordered, reasons, plan, actions, audits, shadowPlan };
@@ -118,7 +116,7 @@ export function reviewAction(reason:string) {
   if(reason==="비교 중") return "분석 중";
   if(reason==="직접 제외" || reason==="이미 보유") return reason;
   if(reason.startsWith("가격 대기")) return "가격 대기";
-  if(reason==="진입 조건 미충족" || reason==="추가 후보") return "관심";
+  if(reason==="추가 후보") return "추가 검토";
   if(["조회 실패","시세 확인 필요","가격 기준 미확인","전략 표본 부족","중복 분석 · 확인 필요"].includes(reason)
       || reason.endsWith("일 근거 부족")) return "분석 미완료";
   return "매수 제외";

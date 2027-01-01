@@ -1,4 +1,4 @@
-import {reviewAction} from "../services/candidateScreen.ts";
+import {reviewAction,type Finding} from "../services/candidateScreen.ts";
 import {priceRisk} from "../services/decisionEvidence.ts";
 import type { ExplorationRow, ScannerCandidate, ScannerResponse, StockQuoteResponse } from "../services/api";
 import type { JevStockChoicePreview } from "../services/jevApi";
@@ -7,7 +7,7 @@ import { assessPriceRule } from "./scannerDecisionPresentation.ts";
 
 export const PAGE_SIZE = 18;
 export const TTL = 15000;
-export type Source = {stock: ExplorationRow; candidate?: ScannerCandidate; sample?: number};
+export type Source = {stock: ExplorationRow; candidate?: ScannerCandidate; sample?: number; independent?:{finding:Finding;policyHash:string}};
 export type LiveReading = {source: Source; quote: StockQuoteResponse; close?:undefined; failed?: boolean};
 export type CloseReading = {source: Source; quote: null; close:{price:number;date:string};failed?:boolean};
 export type Reading = LiveReading | CloseReading;
@@ -51,13 +51,13 @@ export function quoteDeadline(q:StockQuoteResponse|null) {
   return Math.min(Date.parse(q.received_at),Date.parse(q.provider_timestamp??q.received_at))+TTL;
 }
 
-export function usableQuote(s: ExplorationRow, q: StockQuoteResponse, now: number) {
+export function usableQuote(s: ExplorationRow, q: StockQuoteResponse, now: number, closed=false) {
   const age = now - Date.parse(q.received_at);
   const tradeAge = q.provider_timestamp == null ? age : now - Date.parse(q.provider_timestamp);
   return q.ticker===s.code && q.market===s.market && q.resource_key===s.market+":"+s.code &&
     q.provider==="KIS" && q.mode==="SNAPSHOT" && q.venue==="INTEGRATED" && q.environment==="real" &&
     Number.isSafeInteger(Number(q.current_price)) && Number(q.current_price)>0 &&
-    age>=-2000 && age<TTL && tradeAge>=-2000 && tradeAge<TTL &&
+    age>=-2000 && age<TTL && tradeAge>=-2000 && (closed||tradeAge<TTL) &&
     q.delivery?.cache_age_ms>=0 && q.delivery.cache_age_ms<TTL;
 }
 
@@ -140,10 +140,11 @@ export function strongGroups(readings: Reading[], members: Membership) {
     .sort((a,b)=>b.median-a.median || b.n-a.n);
 }
 
+type Alternative={strategy:string;stop:number|null;target:number|null;reasons:string[];reference_only:true};
 type Signal = {
   code:string; market?:string; price:number; received:string; trade_time:boolean; strategy:string;
   reference_session_date?:string; historical_through?:string; price_basis?:string;
-  alternative?:{strategy:string;stop:number|null;target:number|null;reasons:string[];reference_only:true}|null;
+  alternative?:Alternative|null; alternatives?:Alternative[]; policy_hash?:string;
   high:number; volume:number; liquidity:number|null; excess:number|null; sector:number|null; peers:number;
   ma20:number; rsi:number; atr:number; risk:string[]; missing:string[]; positive:string[]; crossing:boolean;
 };
@@ -167,23 +168,36 @@ function storedEvidence(c:Check,fee:number) {
     !Number.isFinite(ev.expectancy_pct) || ev.expectancy_pct==null || ev.expectancy_pct<=0?"과거 기대수익 미확인 또는 0 이하":"";
   return {ratio,hold};
 }
+
+// A price band is not sufficient evidence of investment eligibility. A known
+// economic failure can exclude the existing thesis even without fresh signals.
+export function hardEntryHold(check:Check,fee:number){
+  const row=check.source.candidate, ev=row?.historical_evidence;
+  const {ratio}=priceRisk(row,check.price,fee,check.source.stock.price_check);
+  if(check.group===4)return check.label;
+  if(ratio!==null&&ratio<1)return "목표까지 남은 이익이 손실폭보다 작음";
+  if(ev?.verified&&ev.status==="WEAK")return "전략 근거 약함";
+  return "";
+}
+
 export function diagnose(c:Check,review:Review|undefined,expired:boolean,fee:number){
   const {stock}=c.source;
   const signal=review?.rows.find(r=>c.quote && r.code===stock.code && r.price===c.price &&
     Date.parse(r.received)===Date.parse(c.quote.received_at) && r.strategy===(!stock.strategy||stock.strategy.toLowerCase()==="no_trade"?"auto":stock.strategy.toLowerCase()) && (!r.market || r.market===stock.market));
   const market=review?.markets[stock.market];
   const saved=storedEvidence(c,fee);
-  const hold=expired?"시세 만료 · 새로고침":c.group===4?c.label:!review?"전략 재계산 중":
+  const missing=review?.missing?.find(r=>r.code===stock.code&&r.market===stock.market);
+  if(missing&&/최근 거래일과 체결일 불일치|최근 거래일 확인 필요|시세 다시 확인 필요|분석 중 시세 만료/.test(missing.reason))return {signal:undefined,ratio:saved.ratio,hold:missing.reason};
+  const hold=expired?"시세 만료 · 새로고침":hardEntryHold(c,fee)||(!review?"전략 재계산 중":
     !signal?(review.missing?.find(r=>r.code===stock.code&&r.market===stock.market&&(Date.parse(r.received??"")===Date.parse(c.quote?.received_at??"")||(r.retryAfter??0)>Date.now()))?.reason??"최신 가격 재검증 중"):
-    c.group>1?signal.alternative?"새 전략 관찰 · 검증 전":c.label:signal.risk[0] ||
-    (!market || !["RANGE","TREND_UP","TREND_DOWN"].includes(market.regime)?"시장 방향 미확인":saved.hold);
+    c.group>1?signal.alternative?"새 전략 관찰 · 검증 전":signal.risk[0]||c.label:signal.risk[0] ||
+    (!market || !["RANGE","TREND_UP","TREND_DOWN"].includes(market.regime)?"시장 방향 미확인":saved.hold));
   return {signal,ratio:saved.ratio,hold};
 }
 
 export function closedVerdict(check:Check) {
-  const saved=storedEvidence(check,check.fee),ev=check.source.candidate?.historical_evidence;
-  const hold=check.group===4?String(check.label):ev?.verified && ev.status==="WEAK"?"전략 근거 약함":
-    check.group>1?String(check.label):saved.hold;
+  const saved=storedEvidence(check,check.fee);
+  const hold=hardEntryHold(check,check.fee)||(check.group>1?String(check.label):saved.hold);
   return {signal:undefined,ratio:saved.ratio,hold};
 }
 // Closed-market quotes still need an exact-receipt strategy review. An
@@ -191,7 +205,7 @@ export function closedVerdict(check:Check) {
 export function latestVerdict(check:Check,review:Review|undefined,closed:boolean,fee:number){
   if(!closed)return diagnose(check,review,false,fee);
   const evaluated=diagnose(check,review,false,fee);
-  if(check.group===4||check.group===3)return {...evaluated,hold:check.label};
+  if(hardEntryHold(check,fee)&&evaluated.hold===hardEntryHold(check,fee))return evaluated;
   if(!evaluated.signal)return {...evaluated,hold:evaluated.hold||"최신 가격 전략 확인 필요"};
   return evaluated;
 }
@@ -205,9 +219,9 @@ export function quoteBasis(quote:StockQuoteResponse) {
 export function liveAction(check:Check,hold:string,closed:boolean,savedReason?:string) {
   if(closed&&savedReason&&savedReason!=="배분"&&savedReason===hold)return reviewAction(savedReason);
   if (!hold) return closed?"다음 거래 우선 검토":"매수 검토 가능";
-  if (check.group===4 || hold==="전략 근거 약함" || hold==="목표까지 남은 이익이 손실폭보다 작음") return "매수 제외";
-  if (hold==="새 전략 관찰 · 검증 전") return "관망";
-  if (check.group===3) return check.label;
+  if (check.group===4 || hold==="전략 근거 약함" || hold==="목표까지 남은 이익이 손실폭보다 작음" || hold==="비용 후 손익비 부족") return "매수 제외";
+  if (hold==="새 전략 관찰 · 검증 전" || /일봉 매수 계획 없음|과거 근거 부족|일봉 수익성·배분 검증 중|독립 검증 기준 확인 필요|최신 가격 전략 확인 필요/.test(hold)) return "분석 미완료";
+  if (check.group===3 && hold===check.label) return check.label;
   if (closed) return /시장 자료|기준일|가격 조건 확인 필요|저장 종가|미확인|확인 필요|재검증 중|조회 실패|일봉 부족/.test(hold)?"분석 미완료":"관망";
   if (check.group===2 || /미확인|근거 부족|재계산|재검증 중|확인 필요|조회 실패|일봉 부족/.test(hold)) return "분석 미완료";
   return "관망";
@@ -219,12 +233,12 @@ export function resultState(check:Check,verdict:ReturnType<typeof diagnose>,revi
   if(expired)return "stale";
   if(held)return "complete";
   if(/시장 자료·기준일 확인 필요|보유 여부 확인 필요/.test(verdict.hold))return "unavailable";
-  if(!closed&&!verdict.signal){
+  if(!verdict.signal){
     // An existing verified hard exclusion needs no new signal to block entry.
-    if(check.group===4&&verdict.hold===check.label)return "complete";
+    if(hardEntryHold(check,check.fee)===verdict.hold&&verdict.hold)return "complete";
     const {stock}=check.source;
     const failure=review?.missing?.find(r=>r.code===stock.code&&r.market===stock.market&&(Date.parse(r.received??"")===Date.parse(check.quote?.received_at??"")||(r.retryAfter??0)>Date.now()));
-    return failure?"unavailable":"pending";
+    return failure||closed?"unavailable":"pending";
   }
   const action=liveAction(check,verdict.hold,closed,savedReason);
   if(action==="분석 중")return "pending";
