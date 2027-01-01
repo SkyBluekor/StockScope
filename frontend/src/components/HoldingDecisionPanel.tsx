@@ -1,21 +1,31 @@
-import { useMemo, useState } from "react";
+import {readBudget} from "../services/seedPlan";
+import { useEffect, useMemo, useState } from "react";
+import TabIcon from "./TabIcon";
 import {
   applyHoldingDecisionPlan,
-  evaluateHoldingDecision,
+  evaluateHoldingDecision, planReviews, type PlanReviewResult,
   resolveHoldingDecision,
   type HoldingDecisionAction,
   type HoldingDecisionRecord,
   type HoldingDecisionSupportResponse,
   type HoldingPosition,
+  type HoldingManagementResponse,
   type HoldingWorkspaceSourceStatus,
+  type HoldingWorkspaceContext,
 } from "../services/holdingsApi";
+import { holdingPlanReview, type HoldingPlanReview } from "./holdingPlanReview";
 
 type Props = {
   positions: HoldingPosition[];
   data: HoldingDecisionSupportResponse | null;
+  management: HoldingManagementResponse | null;
   status?: HoldingWorkspaceSourceStatus;
   loading?: boolean;
-  onContextChanged?: () => Promise<void> | void;
+  compact?: boolean;
+  guidance?: {priority:number;title:string;reason:string} | null;
+  price?: string;
+  onPrepare?: (position:HoldingPosition)=>Promise<boolean>;
+  onContextChanged?: () => Promise<HoldingWorkspaceContext | void> | void;
   onPlanChanged?: () => Promise<void> | void;
 };
 
@@ -95,6 +105,9 @@ function statusTitle(decision: HoldingDecisionRecord) {
 
 function statusSummary(decision: HoldingDecisionRecord) {
   if (decision.stale) {
+    if (decision.stale_reasons?.length === 1 && decision.stale_reasons[0] === "ACTIVE_PLAN_CHANGED") {
+      return "이 판단이 참조한 활성 관리 계획이 현재 계획과 다릅니다. 기존 계획을 확인하고 판단만 다시 생성하세요.";
+    }
     return "수량·평단·분석·적용 계획·확정 EOD 중 하나가 판단 생성 이후 바뀌었습니다.";
   }
   const need = decisionNeedText(decision);
@@ -109,7 +122,7 @@ function statusSummary(decision: HoldingDecisionRecord) {
     return "현재 확정 EOD가 이미 적용 중인 손절 가격 이하입니다. StockScope는 주문을 실행하지 않습니다.";
   }
   if (decision.primary_action === "TAKE_PROFIT") {
-    return "현재 적용 계획의 목표 가격에 도달했습니다. 일부/전량 실현 여부는 사용자가 결정합니다.";
+    return "적용 중인 목표가에 도달했습니다. 남은 수량을 확인하세요.";
   }
   if (decision.primary_action === "HOLD") {
     return "현재 확정 EOD는 적용 중인 손절·목표 범위 안에 있습니다.";
@@ -133,15 +146,46 @@ function optionStateText(state: string) {
   return state;
 }
 
+type Exit = {pnl:string;reason:string};
+type Comparison = {n:number;old:Exit;new:Exit;hold:Exit;next_open:Exit};
+function PlanComparison({id,review}:{id:string;review:string}){
+  const [rows,setRows]=useState<Comparison[]>();
+  const [failed,setFailed]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [slip,setSlip]=useState("5");
+  async function load(){
+    setBusy(true); setFailed(false);
+    try{
+      const response=await fetch("/api/holdings/positions/"+encodeURIComponent(id)+"/reviews/"+
+        encodeURIComponent(review)+"/comparison?slip_bps="+Number(slip),{cache:"no-store"});
+      if(!response.ok)throw Error();
+      const data=await response.json();
+      if(!Array.isArray(data.rows))throw Error();
+      setRows(data.rows);
+    }catch{setFailed(true);}finally{setBusy(false);}
+  }
+  return <details><summary>변경 전후 모의 비교</summary>
+    <small>다음 거래일부터 종가로 손절·1차 목표 확인 후 다음 시가 전량 매도 가정. 미도달 시 기간 마지막 시가 기준.</small>
+    <label>매도 슬리피지(0.01% 단위) <input type="number" min="0" max="1000" value={slip}
+      disabled={busy} onChange={e=>{setSlip(e.target.value);setRows(undefined);}}/></label>
+    <button disabled={busy||!/^\d+$/.test(slip)||Number(slip)>1000} onClick={()=>void load()}>성과 확인</button>
+    {failed?"저장 시세 확인 필요":rows?.length===0?"이후 확정 일봉 부족":rows?.map(r=>
+      <p key={r.n}>{r.n}일 · 이전 {money(r.old.pnl)} ({r.old.reason}) → 적용 {money(r.new.pnl)} ({r.new.reason})
+        <small> · 계속 보유 {money(r.hold.pnl)} · 다음 시가 매도 {money(r.next_open.pnl)}</small></p>)}
+  </details>;
+}
+
 export default function HoldingDecisionPanel({
   positions,
   data,
+  management,
   status,
   loading = false,
-  onContextChanged,
+  compact, guidance, price, onPrepare, onContextChanged,
   onPlanChanged,
 }: Props) {
   const [busyPositionId, setBusyPositionId] = useState<string | null>(null);
+  const [pendingPlanReview, setPendingPlanReview] = useState<{ positionId: string; key: string } | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const migrationRequired = status?.status === "MIGRATION_REQUIRED";
@@ -152,18 +196,59 @@ export default function HoldingDecisionPanel({
     return map;
   }, [data]);
 
-  async function evaluate(positionId: string) {
+  const [log,setLog]=useState<PlanReviewResult[]>([]);
+  const id=positions[0]?.position_id;
+  useEffect(()=>{
+    if (!id || !onPrepare || compact) return;
+    const ctrl=new AbortController();
+    planReviews(id,ctrl.signal).then(({reviews})=>{
+      if (!ctrl.signal.aborted && Array.isArray(reviews)) setLog(old=>old.length?old:reviews);
+    }).catch(()=>{});
+    return ()=>ctrl.abort();
+  },[id,compact]);
+  async function evaluate(position: HoldingPosition, change?:{restore?:string|null; approval?:string|null}) {
+    const positionId=position.position_id;
+    if (busyPositionId !== null) return;
+    setPendingPlanReview(null);
     setBusyPositionId(positionId);
     setMessage(null);
     setError(null);
     try {
-      const result = await evaluateHoldingDecision(positionId);
-      setMessage(
-        result.decision.reused
-          ? "달라진 정보가 없어 현재 판단을 유지했습니다."
-          : "현재 확정 EOD·최신 분석·적용 계획을 기준으로 판단을 업데이트했습니다.",
-      );
-      await onContextChanged?.();
+      if (onPrepare && !change && !await onPrepare(position)) {
+        setError("분석 또는 보유 정보 갱신 실패 · 기존 계획 유지");
+        return;
+      }
+      const {decision,review:result} = await evaluateHoldingDecision(positionId,onPrepare ? {fee:readBudget().fee,...change} : undefined);
+      if(result) setLog(rows=>[result,...rows].slice(0,20));
+      const context=await onContextChanged?.();
+      if (!onPrepare) {
+        setMessage(decision.reused ? "판단 기준 동일 · 계획 유지" : "종가 판단 갱신 완료");
+        return;
+      }
+      const row=context?.positions.find(p=>p.position.position_id===positionId);
+      if (result) {
+        if (!row || (row.management?.active_plan?.plan_id??null)!==result.plan_id)
+          setError("계획 저장 결과 확인 필요 · 다시 조회해 주세요.");
+        return;
+      }
+      if (!row?.decision || row.decision.decision_id!==decision.decision_id || row.decision.stale) {
+        setError("최신 판단과 저장 기록이 달라요. 다시 확인해 주세요.");
+        return;
+      }
+      const review=holdingPlanReview(row.decision,row.management);
+      if (review) {
+        setPendingPlanReview({positionId,key:review.key});
+        setMessage("새 계획 준비 완료 · 아래 가격 확인 후 적용");
+      } else {
+        const evidence=row.decision.evidence;
+        const reason=evidence.proposal_conflict==="STOP_LOOSENING_BLOCKED" ? "새 손절가가 더 낮아 변경 차단"
+          : evidence.proposal_conflict ? "기존 계획과 충돌"
+          : !evidence.proposal_ready ? "새 계획에 쓸 분석 또는 종가 부족"
+          : !evidence.new_plan_horizon_activatable ? "현재 투자 기간은 계획 적용 미지원"
+          : row.management?.proposal?.state==="SAME_AS_ACTIVE" ? "적용 중인 계획과 동일"
+          : row.management?.proposal?.reason || "적용 가능한 변경 없음";
+        setMessage((row.management?.active_plan ? "기존 계획 유지" : "계획 미적용")+" · "+reason);
+      }
     } catch (evaluateError) {
       setError(evaluateError instanceof Error ? evaluateError.message : "현재 판단을 만들지 못했습니다.");
     } finally {
@@ -172,6 +257,8 @@ export default function HoldingDecisionPanel({
   }
 
   async function acknowledge(decision: HoldingDecisionRecord) {
+    if (busyPositionId !== null) return;
+    setPendingPlanReview(null);
     setBusyPositionId(decision.position_id);
     setMessage(null);
     setError(null);
@@ -195,20 +282,46 @@ export default function HoldingDecisionPanel({
     }
   }
 
-  async function applyPlan(decision: HoldingDecisionRecord) {
+  async function applyPlan(decision: HoldingDecisionRecord, review: HoldingPlanReview) {
+    if (busyPositionId !== null) return;
+    // Confirmation is scoped to the displayed decision and exact price proposal.
+    if (pendingPlanReview?.positionId !== decision.position_id || pendingPlanReview.key !== review.key) return;
+    setPendingPlanReview(null);
     setBusyPositionId(decision.position_id);
     setMessage(null);
     setError(null);
     try {
       await applyHoldingDecisionPlan(decision.decision_id, {
         selected_action: decision.primary_action,
-        note: "보유 판단 화면에서 새 분석 계획을 명시 적용",
+        note: "보유 판단 화면에서 변경 가격을 확인한 뒤 새 분석 계획 명시 적용",
       });
-      setMessage("새 분석의 관리 계획을 적용했습니다. 실제 매수·매도 거래는 발생하지 않았습니다.");
-      await onPlanChanged?.();
-      await onContextChanged?.();
     } catch (applyError) {
       setError(applyError instanceof Error ? applyError.message : "새 관리 계획을 적용하지 못했습니다.");
+      setBusyPositionId(null);
+      return;
+    }
+    setMessage("새 분석의 관리 계획을 적용했습니다. 실제 매수·매도 거래는 발생하지 않았습니다.");
+    try {
+      let evaluated=true;
+      try { await onPlanChanged?.(); } catch { evaluated=false; }
+      const context=await onContextChanged?.();
+      if (onPrepare) {
+        const row=context?.positions.find(p=>p.position.position_id===decision.position_id);
+        const active=row?.management?.active_plan;
+        if (!active || active.plan_id===decision.source_active_plan_id ||
+            Number(active.stop_price)!==Number(review.nextStop) ||
+            Number(active.target1_price)!==Number(review.nextTarget1) ||
+            Number(active.target2_price)!==Number(review.nextTarget2)) {
+          setMessage(null);
+          setError("적용 요청 완료 · 저장된 가격 재확인 필요");
+        } else {
+          setMessage("계획 v"+active.version+" 적용 · 손절 "+money(active.stop_price)+" · 목표 "+money(active.target1_price));
+          if (!evaluated || !row?.decision || row.decision.stale || row.decision.source_active_plan_id!==active.plan_id)
+            setError("새 계획의 종가 판단을 다시 확인해 주세요.");
+        }
+      }
+    } catch {
+      setError("계획 적용은 완료됐지만 화면을 새로고침하지 못했습니다. 최신 보유 정보를 다시 확인하세요.");
     } finally {
       setBusyPositionId(null);
     }
@@ -218,7 +331,7 @@ export default function HoldingDecisionPanel({
 
   if (migrationRequired) {
     return (
-      <section className="holding-decision-panel migration-required" aria-label="보유 판단">
+      <section id="holdings-decision-panel" className="holding-decision-panel migration-required" aria-label="보유 판단">
         <div className="holding-decision-heading">
           <div>
             <span>보유 판단</span>
@@ -234,25 +347,58 @@ export default function HoldingDecisionPanel({
     );
   }
 
+  const refresh = (position:HoldingPosition) => <button type="button" className="holdings-primary"
+    disabled={loading || busyPositionId!==null} onClick={()=>void evaluate(position)}>
+    <TabIcon name="improvement"/> {busyPositionId ? "확인 중…" : "판단 다시 하기"}
+  </button>;
+  if (compact) return <div className="portfolio-line holding-refresh">
+    <small>현재가와 관리 계획 비교</small>{refresh(positions[0])}
+  </div>;
+  const position=positions[0];
+  const active=management?.positions.find(item=>item.position_id===position.position_id)?.active_plan;
+  const last=log[0];
+  const matches=last && (active?.plan_id??null)===last.plan_id;
   return (
-    <section className="holding-decision-panel" aria-label="보유 판단">
-      <div className="holding-decision-heading">
-        <div>
-          <span>보유 판단</span>
-          <h3>현재 계획을 기준으로 지금 확인할 선택지를 정리합니다.</h3>
-          <p>확정 EOD·최신 분석·현재 적용 계획만 사용합니다. 이 화면은 실제 주문을 실행하지 않습니다.</p>
-        </div>
-      </div>
+    <section id="holdings-decision-panel" className="holding-decision-panel" aria-label="보유 판단">
+      {guidance ? <div className="holding-next" role="status" data-urgency={guidance.priority}>
+        <div className="portfolio-line"><strong>{guidance.title}</strong>{refresh(position)}</div>
+        <span>{guidance.reason}</span>
+        <small>{Number(price)<Number(position.average_price)?"물타기":"추가 매수"} 보류 · 추가 진입 근거 미확인</small>
+        {active && <div className="portfolio-tiles levels">
+          <div><small>손절 · v{active.version}</small><strong>{money(active.stop_price)}</strong></div>
+          <div><small>1차 목표</small><strong>{money(active.target1_price)}</strong></div>
+          <div><small>2차 목표</small><strong>{money(active.target2_price)}</strong></div>
+        </div>}
+      </div> : <h3>관리 계획 선택</h3>}
 
       {loading && <div className="holding-decision-loading">저장된 판단을 확인하는 중입니다.</div>}
+      {matches && <div className="holding-decision-message" role="status">
+        <strong>{last.applied ? `계획 v${last.version} 적용` : active?"기존 계획 유지":"계획 미적용"}</strong> · {last.reason}
+        <small> · {new Date(last.time).toLocaleString("ko-KR")}</small>
+        {last.applied && last.before && last.candidate && <div>손절 {money(last.before.levels[0])} → {money(last.candidate.levels[0])}</div>}
+        {last.approval && last.candidate && <div>손절 {money(last.before?.levels[0])} → {money(last.candidate.levels[0])}
+          {" · "}손절 시 손익 {money(last.candidate.at_stop)} (왕복 {last.fee}%){" "}
+          <button disabled={loading || !!busyPositionId} onClick={()=>void evaluate(position,{approval:last.approval,restore:last.restore})}>손절가 하향 승인</button></div>}
+        {last.undo && !last.approval && <button disabled={loading || !!busyPositionId} onClick={()=>void evaluate(position,{restore:last.undo})}>이전 계획 복원</button>}
+      </div>}
+      {log.length>0 && <details><summary>판단 이력 · 예상 손익 비교</summary>
+        {log.map((item,i)=><div key={item.id??i}>{new Date(item.time).toLocaleString("ko-KR")} · {item.reason} · 왕복 {item.fee}%
+          {item.flow?.signal && <small> · 장중 미완성 일봉 · RSI {item.flow.signal.rsi?.toFixed(1)} · 20일선 {money(String(item.flow.signal.ma20))} · {item.flow.signal.risk[0]??"추가 위험 미감지"}</small>}
+          {[item.before,item.candidate].map((v,j)=>v && <span key={j} style={{display:"block"}}>
+            {j?"제안":"기존"} · 손절 시 {money(v.at_stop)} · 1차 도달 시 {money(v.at_target)} · 손익비 {v.reward_risk??"—"}
+          </span>)}
+          {item.applied && item.before && item.id && <PlanComparison id={id} review={item.id}/>}
+        </div>)}
+      </details>}
       {message && <div className="holding-decision-message">{message}</div>}
       {error && <div className="holding-decision-error">{error}</div>}
 
       {!loading && positions.map((position) => {
         const decision = byPosition.get(position.position_id) ?? null;
-        const busy = busyPositionId === position.position_id;
+        const busy = busyPositionId !== null;
+
         const visibleOptions = decision?.alternatives.filter(
-          (item) => item.state !== "NOT_TRIGGERED",
+          (item) => item.state !== "NOT_TRIGGERED" && !(Number(position.quantity)===1 && item.action==="REDUCE"),
         ) ?? [];
         const hasApplicableAnalysis = Boolean(
           decision?.source_analysis_revision_id
@@ -261,12 +407,14 @@ export default function HoldingDecisionPanel({
             || decision.evidence.latest_analysis_differs_from_active_plan
           ),
         );
-        const canApplyPlan = Boolean(
-          decision
-          && !decision.stale
-          && hasApplicableAnalysis
-          && decision.evidence.new_plan_horizon_activatable
-          && !decision.evidence.proposal_conflict,
+        const positionManagement = management?.positions.find(
+          (item) => item.position_id === position.position_id,
+        ) ?? null;
+        const review = holdingPlanReview(decision, positionManagement);
+        const isReviewConfirmed = Boolean(
+          review
+          && pendingPlanReview?.positionId === position.position_id
+          && pendingPlanReview.key === review.key,
         );
 
         return (
@@ -276,37 +424,91 @@ export default function HoldingDecisionPanel({
                 <span>{position.account_name || (position.provider === "KIS" ? "한국투자증권" : "보유 기록")}</span>
                 {decision ? (
                   <>
-                    <strong>{statusTitle(decision)}</strong>
-                    <p>{statusSummary(decision)}</p>
+                    {guidance ? <details><summary>저장된 종가 판단 보기</summary>
+                      <strong>{statusTitle(decision)}</strong><p>{statusSummary(decision)}</p></details>
+                      : <><strong>{statusTitle(decision)}</strong><p>{statusSummary(decision)}</p></>}
                   </>
                 ) : (
                   <>
-                    <strong>아직 저장된 보유 판단이 없습니다.</strong>
-                    <p>버튼을 눌렀을 때만 현재 저장 데이터로 판단을 생성합니다.</p>
+                    <strong>새 계획은 ‘판단 다시 하기’에서 확인하세요.</strong>
                   </>
                 )}
               </div>
-              <button
-                type="button"
-                className="holdings-secondary-button"
-                disabled={busy}
-                onClick={() => void evaluate(position.position_id)}
-              >
-                {busy ? "확인 중…" : decision?.stale ? "최신 판단 다시 만들기" : "현재 판단 업데이트"}
-              </button>
+              {!guidance && refresh(position)}
             </div>
 
             {decision && (
               <>
                 <div className="holding-decision-basis">
-                  <span>판단 기준</span>
-                  <strong>{dateText(decision.valuation_market_date)} 확정 EOD · {money(decision.valuation_price)}</strong>
+                  <span>분석 기준</span>
+                  <strong>{dateText(decision.valuation_market_date)} 종가 · {money(decision.valuation_price)}</strong>
                   {decision.source_active_plan_version != null
                     ? <small>적용 계획 v{decision.source_active_plan_version}</small>
                     : <small>현재 적용 계획 없음</small>}
                 </div>
 
+                <div className="holding-decision-actions">
+                  {!isReviewConfirmed && !decision.stale && decision.status !== "INSUFFICIENT_DATA" && (
+                    <button
+                      type="button"
+                      className="holdings-secondary-button"
+                      disabled={busy}
+                      onClick={() => void acknowledge(decision)}
+                    >
+                      {decision.primary_action === "HOLD" ? "현재 계획 유지 기록" : "이 판단 확인"}
+                    </button>
+                  )}
+                  {review && !isReviewConfirmed && (
+                    <button
+                      type="button"
+                      className="holdings-primary-button"
+                      disabled={busy}
+                      onClick={() => {
+                        setPendingPlanReview({ positionId: position.position_id, key: review.key });
+                        setMessage(null);
+                        setError(null);
+                      }}
+                    >
+                      새 분석 계획 비교
+                    </button>
+                  )}
+                  {!message && hasApplicableAnalysis && !review && !decision.stale && (
+                    <small>{positionManagement?.proposal?.reason ?? "분석과 관리 계획 정보가 일치하지 않아 적용할 수 없습니다. 최신 보유 정보를 확인하세요."}</small>
+                  )}
+
+                </div>
+
+                {review && isReviewConfirmed && (
+                  <div className="holding-decision-plan-review" role="group" aria-label="새 관리 계획 적용 확인">
+                    <strong>적용할 손절·목표 가격을 확인하세요.</strong>
+                    <p>분석 기준일 {dateText(review.proposalDate)} · {review.previousVersion == null
+                      ? "첫 관리 계획 적용"
+                      : `기존 계획 v${review.previousVersion} → 새 계획`}</p>
+                    <div className="holding-decision-detail-grid">
+                      <div><span>손절 기준</span><strong>{money(review.previousStop)} → {money(review.nextStop)}</strong></div>
+                      <div><span>1차 목표</span><strong>{money(review.previousTarget1)} → {money(review.nextTarget1)}</strong></div>
+                      <div><span>2차 목표</span><strong>{money(review.previousTarget2)} → {money(review.nextTarget2)}</strong></div>
+                    </div>
+                    <p>확정해도 실제 주문은 발생하지 않습니다. 기존 계획의 기준 가격이 교체됩니다.</p>
+                    <div className="holding-decision-actions">
+                      <button
+                        type="button"
+                        className="holdings-secondary-button"
+                        disabled={busy}
+                        onClick={() => setPendingPlanReview(null)}
+                      >취소</button>
+                      <button
+                        type="button"
+                        className="holdings-primary-button"
+                        disabled={busy}
+                        onClick={() => void applyPlan(decision, review)}
+                      >이 가격으로 관리 계획 적용</button>
+                    </div>
+                  </div>
+                )}
+
                 {visibleOptions.length > 0 && (
+                  <details className="holding-decision-technical"><summary>대응 선택지 {visibleOptions.length}개</summary>
                   <div className="holding-decision-options" aria-label="검토 가능한 선택지">
                     {visibleOptions.map((option) => (
                       <div
@@ -320,34 +522,8 @@ export default function HoldingDecisionPanel({
                         <p>{option.reason}</p>
                       </div>
                     ))}
-                  </div>
+                  </div></details>
                 )}
-
-                <div className="holding-decision-actions">
-                  {!decision.stale && decision.status !== "INSUFFICIENT_DATA" && (
-                    <button
-                      type="button"
-                      className="holdings-secondary-button"
-                      disabled={busy}
-                      onClick={() => void acknowledge(decision)}
-                    >
-                      {decision.primary_action === "HOLD" ? "현재 계획 유지 기록" : "이 판단 확인"}
-                    </button>
-                  )}
-                  {canApplyPlan && (
-                    <button
-                      type="button"
-                      className="holdings-primary-button"
-                      disabled={busy}
-                      onClick={() => void applyPlan(decision)}
-                    >
-                      새 분석 계획 적용
-                    </button>
-                  )}
-                  {canApplyPlan && (
-                    <small>계획 version만 바뀌며 매수·매도 원장은 변경하지 않습니다.</small>
-                  )}
-                </div>
 
                 <details className="holding-decision-technical">
                   <summary>판단 근거 · 제한사항</summary>

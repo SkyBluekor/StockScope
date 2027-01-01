@@ -386,8 +386,7 @@ def test_empty_store_returns_normal_no_evidence_state(tmp_path: Path):
         "status":"NOT_EVALUATED",
         "product_scope":"RESEARCH_ONLY",
     }
-    assert result["recent_news"]["mode"] == "DISPLAY_ONLY"
-    assert result["recent_news"]["decision_input"] is False
+    assert "recent_news" not in result
     assert result["prediction"] == {
         "status":"NOT_VALIDATED",
         "direction":None,

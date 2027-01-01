@@ -12,6 +12,10 @@ class QuoteStore:
     def __init__(self, *, max_entries: int = 512) -> None:
         self._max_entries = max(16, int(max_entries))
         self._entries: dict[QuoteCacheKey, QuoteSnapshot] = {}
+        # An unordered REST fallback cannot overwrite the stream. Keep the
+        # delivered receipt for holdings until the next accepted observation.
+        self._rest_receipts: dict[QuoteCacheKey, QuoteSnapshot] = {}
+        self._delivered: dict[tuple[QuoteCacheKey, datetime], QuoteSnapshot] = {}
         self._lock = Lock()
 
     @staticmethod
@@ -56,7 +60,12 @@ class QuoteStore:
         with self._lock:
             current = self._entries.get(key)
             if current is not None and not self._should_replace(current, snapshot):
+                if (current.transport == "WEBSOCKET" and snapshot.transport == "REST"
+                        and snapshot.provider_timestamp is None
+                        and snapshot.received_at > self._rest_receipts.get(key, current).received_at):
+                    self._rest_receipts[key] = snapshot
                 return False
+            self._rest_receipts.pop(key, None)
             self._entries[key] = snapshot
             if len(self._entries) > self._max_entries:
                 oldest_key = min(
@@ -64,11 +73,28 @@ class QuoteStore:
                     key=lambda candidate: self._entries[candidate].received_at,
                 )
                 self._entries.pop(oldest_key, None)
+                self._rest_receipts.pop(oldest_key, None)
             return True
 
     def peek(self, key: QuoteCacheKey) -> QuoteSnapshot | None:
         with self._lock:
             return self._entries.get(key)
+
+    def peek_holding_receipt(self, key: QuoteCacheKey) -> QuoteSnapshot | None:
+        with self._lock:
+            return self._rest_receipts.get(key) or self._entries.get(key)
+
+    def remember_delivery(self, key, snapshot):
+        with self._lock:
+            identity = (key, snapshot.received_at)
+            self._delivered.pop(identity, None)
+            self._delivered[identity] = snapshot
+            while len(self._delivered) > 256:
+                self._delivered.pop(next(iter(self._delivered)))
+
+    def delivered(self, key, received):
+        with self._lock:
+            return self._delivered.get((key, received))
 
     def age_ms(self, snapshot: QuoteSnapshot) -> int:
         now = datetime.now(timezone.utc)
@@ -77,6 +103,8 @@ class QuoteStore:
     def clear(self) -> None:
         with self._lock:
             self._entries.clear()
+            self._rest_receipts.clear()
+            self._delivered.clear()
 
 
 quote_store = QuoteStore()

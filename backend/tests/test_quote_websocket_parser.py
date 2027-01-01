@@ -70,3 +70,31 @@ def test_invalid_field_count_is_rejected() -> None:
     frame = _frame().rsplit("^", 1)[0]
     with pytest.raises(WebSocketQuoteParseError, match="field count"):
         parse_quote_frame(frame)
+
+
+@pytest.mark.parametrize("tr_id,venue", [
+    ("H0UNCNT0","INTEGRATED"), ("H0STCNT0","KRX"), ("H0NXCNT0","NXT"),
+])
+@pytest.mark.parametrize("count", [1, 2, 3, 5, 7])
+def test_current_47_field_rows_do_not_shift_in_multi_tick_frames(tr_id, venue, count):
+    # The new field occurs in EACH execution row, not once at frame end.
+    payloads = [
+        _frame(MKSC_SHRN_ISCD=f"{i+1:06d}", STCK_PRPR=str(84200+i),
+               STCK_CNTG_HOUR=f"0930{i:02d}").split("|",3)[3] + "^1"
+        for i in range(count)
+    ]
+    ticks = parse_quote_frame(f"0|{tr_id}|{count:03d}|"+"^".join(payloads))
+    assert len(ticks) == count
+    for i,tick in enumerate(ticks):
+        assert tick.ticker == f"{i+1:06d}"
+        assert tick.venue == venue
+        assert tick.current_price == Decimal(84200+i)
+        assert tick.provider_timestamp == f"2026-09-28T09:30:{i:02d}+09:00"
+
+
+def test_mixed_width_or_unknown_extension_still_rejected():
+    old = _frame().split("|",3)[3]
+    with pytest.raises(WebSocketQuoteParseError, match="field count"):
+        parse_quote_frame(f"0|H0UNCNT0|2|{old}^{old}^1")
+    with pytest.raises(WebSocketQuoteParseError, match="field count"):
+        parse_quote_frame(f"0|H0UNCNT0|1|{old}^1^2")

@@ -1,5 +1,6 @@
 import type { StrategyAnalysis } from "../services/api";
 import { TermHelp } from "./BeginnerHelp";
+import { FinancialSourceReference } from "./CompanySourceReference";
 
 function money(value: number | null | undefined) {
   if (value == null || !Number.isFinite(value)) return "-";
@@ -87,6 +88,8 @@ export function FundamentalPanel({ analysis }: { analysis: StrategyAnalysis }) {
           <p>{data.freshness.message}</p>
         </div>
       )}
+
+      <FinancialSourceReference evidence={data.reference_evidence} />
 
       <div className="fundamental-result-hero">
         <span>프로그램 결론</span>

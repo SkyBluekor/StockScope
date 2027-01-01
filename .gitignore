@@ -192,3 +192,9 @@ desktop.ini
 backups/
 *.db-shm
 *.db-wal
+
+# Built locally by StockScope-Start.cmd
+/StockScope.exe
+/Microsoft.Web.WebView2.*.dll
+/WebView2Loader.dll
+/StockScopeSetup.exe

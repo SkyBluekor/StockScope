@@ -1,5 +1,5 @@
-from contextlib import asynccontextmanager
 import os
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI
@@ -18,10 +18,12 @@ from app.jev import (
     TypeSafeJevEvaluationCatalog,
     TypeSafeJevEvaluationCatalogError,
 )
+from app.jev.stock_choice_catalog import StockChoiceCatalog, StockChoiceStorageError
 from app.prospective import ProspectiveCatalogError, ProspectiveService
 from app.quotes.websocket_manager import quote_websocket_manager
 from app.watch import WatchCoordinator, WatchService
 from app.watch.observability import WatchRuntimeObserver
+from app.watch.personal_runtime import PersonalAlerts
 
 settings = get_settings()
 
@@ -76,6 +78,14 @@ async def lifespan(_app: FastAPI):
         if exc.code not in {
             "JEV_TYPESAFE_MIGRATION_REQUIRED",
             "JEV_TYPESAFE_SCHEMA_UNSUPPORTED",
+        }:
+            raise
+
+    try:
+        StockChoiceCatalog(simulation_db).mark_pending_unknown_after_restart()
+    except StockChoiceStorageError as exc:
+        if exc.code not in {
+            "CHOICE_DB_NOT_FOUND", "CHOICE_MIGRATION_REQUIRED", "CHOICE_SCHEMA_UNSUPPORTED",
         }:
             raise
 
@@ -147,9 +157,17 @@ async def lifespan(_app: FastAPI):
     )
     await quote_websocket_manager.start()
     await watch_coordinator.start()
+    from app.quotes import quote_service
+    alerts = PersonalAlerts(holdings_db, fallback=quote_service.get_quote)
+    from app.watch.holding_context import context
+    alerts.context_reader = context
+    alerts.desktop_notice = getattr(_app.state, "desktop_notice", None)
+    _app.state.price_alerts = alerts
+    await alerts.start()
     try:
         yield
     finally:
+        await alerts.stop()
         await watch_coordinator.stop()
         watch_runtime.stop(
             transport_state=quote_websocket_manager.transport_state,
@@ -186,4 +204,8 @@ async def root() -> dict[str, object]:
         "version": settings.app_version,
         "status": "running",
         "real_trading": False,
+        # Only an isolated opt-in G1 child exposes this random local nonce.
+        # S17 verifies its own spawned service, never adopts a running backend.
+        **({"g1_worker_nonce": os.environ["STOCKSCOPE_G1_WORKER_NONCE"]}
+           if os.getenv("STOCKSCOPE_G1_WORKER_NONCE") else {}),
     }

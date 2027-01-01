@@ -244,6 +244,11 @@ class EventEvidenceStore:
         source_ref: EventEvidenceSourceRef,
     ) -> dict[str, Any]:
         policy.require(EvidenceCapability.DERIVED_RETENTION)
+        if source_ref.source_kind == "NAVER_NEWS" or policy.source_kind == "NAVER_NEWS":
+            raise EventEvidenceContractError(
+                "EVENT_EVIDENCE_CAPABILITY_NOT_ALLOWED",
+                "폐기된 뉴스 출처의 신규 근거 저장은 허용되지 않습니다.",
+            )
         if source_ref.source_kind != policy.source_kind:
             raise EventEvidenceContractError(
                 "EVENT_EVIDENCE_POLICY_SOURCE_MISMATCH",

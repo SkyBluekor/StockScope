@@ -19,11 +19,26 @@ from tools.data.common import (
     holdings_db_path,
     latest_common_market_date,
     market_db_path,
+    simulation_db_path,
     monitored_targets,
     sqlite_readonly,
     validate_holdings_db,
     validate_market_db,
 )
+
+
+def _research_report(simulation_path=None, shadow_journal=None):
+    ensure_backend_import_path()
+    from tools.data.research_runtime import inspect_research_readiness
+    return inspect_research_readiness(Path(simulation_path or simulation_db_path()), shadow_journal)
+
+
+def _print_research(report):
+    print("P4 Research manifest     ", report["manifest_status"])
+    print("P4 Shadow journal        ", report["journal_status"])
+    print("P4 Research backup scope ", report["research_backup_scope"])
+    for action in report["actions"]:
+        print("  -", action)
 
 
 def _iso(compact: str | None) -> str | None:
@@ -242,6 +257,8 @@ def collect_report(
     *,
     holdings_path: Path | None = None,
     market_path: Path | None = None,
+    simulation_path: Path | None = None,
+    shadow_journal: Path | None = None,
 ) -> dict[str, Any]:
     holdings = Path(holdings_path or holdings_db_path())
     market = Path(market_path or market_db_path())
@@ -271,6 +288,7 @@ def collect_report(
         },
         "requirements": None,
         "network_requests": 0,
+        "research": _research_report(simulation_path, shadow_journal),
     }
 
     structural_error = False
@@ -407,6 +425,7 @@ def _print_text(report: dict[str, Any], *, verbose: bool) -> None:
         )
         else "CHECK",
     )
+    _print_research(report["research"])
     print("Doctor network requests   0")
     print(
         "Read-only preserved      ",
@@ -448,12 +467,22 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--json", action="store_true")
     parser.add_argument("--verbose", action="store_true")
+    parser.add_argument("--research-only", action="store_true", help="P4 local readiness only; no setup or migration")
+    parser.add_argument("--simulation-db", type=Path)
+    parser.add_argument("--shadow-journal", type=Path)
     return parser
 
 
 def main() -> int:
     args = build_parser().parse_args()
-    report = collect_report()
+    if args.research_only:
+        research = _research_report(args.simulation_db, args.shadow_journal)
+        if args.json:
+            print(json.dumps(research, ensure_ascii=False, indent=2, sort_keys=True))
+        else:
+            _print_research(research)
+        return 1 if "INVALID" in (research["manifest_status"], research["journal_status"]) else 0
+    report = collect_report(simulation_path=args.simulation_db, shadow_journal=args.shadow_journal)
     if args.json:
         print(json.dumps(report, ensure_ascii=False, indent=2, sort_keys=True))
     else:

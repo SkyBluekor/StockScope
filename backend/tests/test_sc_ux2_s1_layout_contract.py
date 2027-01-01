@@ -18,8 +18,8 @@ def test_sc_ux2_s1_candidate_list_is_primary_and_summary_is_compact() -> None:
     assert 'className="scanner-decision-workspace"' in panel
     assert 'className="scanner-compare-panel"' in panel
     assert 'className="scanner-ux2-row-next"' in panel
-    assert "분석일 기준 검토 순서" in panel
-    assert 'className="scanner-ux-decision scanner-ux2-decision"' in summary
+    assert "검토 순서 · 수익률 순위 아님" in panel
+    assert 'className="scanner-ux-decision scanner-ux2-decision scanner-r03-decision"' in summary
     assert 'className="scanner-ux2-decision-why"' in summary
     assert 'className="scanner-ux5-next"' in summary
 
@@ -36,7 +36,8 @@ def test_sc_ux2_s1_responsive_columns_and_explicit_quote_loading() -> None:
     quote_hook = (ROOT / "useScannerQuote.ts").read_text(encoding="utf-8")
 
     assert "SC-UX2-S1: candidate-first workspace" in styles
-    assert "minmax(0, 1.16fr) minmax(390px, .84fr)" in styles
+    assert "@container (min-width:1000px)" in styles
+    assert "minmax(0,1.1fr) minmax(0,.9fr)" in styles
     assert "@media (max-width: 800px)" in styles
     assert "grid-template-areas:" in styles
     assert "SC-UX2-S1: one primary answer" in styles

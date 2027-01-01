@@ -80,6 +80,21 @@ def test_buy_partial_sell_preserve_full_sell_closes(tmp_path):
     assert s.list_plans(opened.position.id)[0].status=="CLOSED"
 
 
+def test_reviewed_removal_closes_only_the_matching_plan(tmp_path):
+    c, life, _, opened, mdb = _env(tmp_path)
+    service = HoldingManagementService(c, market_store_db=mdb)
+    revision = _rev(c, opened.stock_id, "r1", "90")
+    service.apply_analysis_plan(position_id=opened.position.id, analysis_revision_id=revision.id, applied_at=T1)
+    plan = service.get_active_plan(opened.position.id)
+    life.record_correction(
+        position_id=opened.position.id, corrected_quantity="0", corrected_average_price="100",
+        effective_at=T2, note="중복 정리",
+        removal_snapshot={"quantity":"10", "average_price":"100", "active_plan_id":plan.id},
+    )
+    assert service.get_active_plan(opened.position.id) is None
+    assert service.list_plans(opened.position.id)[0].status == "CLOSED"
+
+
 def test_zero_correction_closes_without_sell_and_rebuy_has_no_plan(tmp_path):
     c,life,a,opened,mdb=_env(tmp_path); s=HoldingManagementService(c,market_store_db=mdb)
     r=_rev(c,opened.stock_id,"r1","90"); s.apply_analysis_plan(position_id=opened.position.id,analysis_revision_id=r.id,applied_at=T1)
@@ -106,3 +121,23 @@ def test_missing_price_keeps_plan_and_future_revision_rejected(tmp_path):
     with pytest.raises(HoldingsManagementError) as exc:
         s.apply_analysis_plan(position_id=opened.position.id,analysis_revision_id=future.id,applied_at=T2)
     assert exc.value.code=="HOLD_PLAN_REVISION_FROM_FUTURE"
+
+
+def test_exit_review_keeps_original_plan_and_only_real_sells(tmp_path):
+    from app.holdings.exit_review import exit_reviews
+    from app.holdings.read_only_catalog import ReadOnlyHoldingsCatalog
+
+    catalog, life, _, opened, mdb = _env(tmp_path)
+    service = HoldingManagementService(catalog, market_store_db=mdb)
+    rev = _rev(catalog, opened.stock_id, "r1", "90")
+    service.apply_analysis_plan(position_id=opened.position.id, analysis_revision_id=rev.id, applied_at=T1)
+    life.record_sell(position_id=opened.position.id, quantity="3", unit_price="85", effective_at=T2)
+    life.record_sell(position_id=opened.position.id, quantity="7", unit_price="102", effective_at=T3)
+    readonly = ReadOnlyHoldingsCatalog(catalog.db_path)
+    with readonly.connection() as db:
+        result = exit_reviews(db, 1, 0)
+        assert result["more"] and result["items"][0]["pnl"]=="14"
+    with readonly.connection() as db:
+        second = exit_reviews(db, 1, 1)["items"][0]
+        assert second["pnl"]=="-45" and second["plan"]["stop_price"]=="90"
+        assert second["remaining"]=="7"

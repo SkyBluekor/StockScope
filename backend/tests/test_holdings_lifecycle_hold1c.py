@@ -567,3 +567,22 @@ def test_lifecycle_does_not_change_schema_or_depend_on_scanner_kis_or_analysis(e
     assert "app.backtest" not in source
     assert "analysis.py" not in source
     assert "float(" not in source
+
+
+def test_retiring_a_manual_record_requires_the_reviewed_position_and_plan(env):
+    catalog, service = env
+    stock = _stock(catalog)
+    opened = service.record_buy(
+        monitored_stock_id=stock.id, position_account_id=_manual_account(catalog).id,
+        quantity="10", unit_price="70000", effective_at=T1,
+    )
+    kwargs = dict(position_id=opened.position.id, corrected_quantity="0",
+                  corrected_average_price="70000", effective_at=T2, note="중복 수동 기록 정리")
+    expected = dict(quantity="10", average_price="70000", active_plan_id=None)
+    for change in (dict(quantity="8"), dict(average_price="71200"), dict(active_plan_id="other")):
+        with pytest.raises(HoldingsLifecycleError) as error:
+            service.record_correction(**kwargs, removal_snapshot={**expected, **change})
+        assert error.value.code == "HOLD_POSITION_CONFLICT"
+        assert catalog.get_position(opened.position.id).status == "OPEN"
+    closed = service.record_correction(**kwargs, removal_snapshot=expected)
+    assert closed.position.status == "CLOSED" and closed.event.event_type == "CORRECTION"

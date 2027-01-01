@@ -3,7 +3,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
-from datetime import datetime, timezone
+import sqlite3
+from threading import Lock
+from datetime import date, datetime, timezone
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Literal
@@ -66,6 +68,10 @@ from app.holdings.lifecycle import (
 from app.holdings.performance import HoldingsPerformanceError, HoldingPerformanceService
 from app.holdings.management import HoldingsManagementError, HoldingManagementService
 from app.holdings.recovery import HoldingRecoveryService, HoldingsRecoveryError
+from app.holdings.exit_review import exit_reviews
+from app.holdings.trade_book import sync_trades, trade_book
+from app.integrations.kis.trades import TradeReadError
+from app.holdings.read_only_catalog import ReadOnlyHoldingsCatalog
 from app.holdings.workspace_query import (
     HoldingsWorkspaceQueryError,
     HoldingsWorkspaceQueryService,
@@ -152,7 +158,14 @@ class ManualSellRequest(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
 
+class RemovalSnapshot(BaseModel):
+    quantity: str = Field(min_length=1, max_length=80)
+    average_price: str = Field(min_length=1, max_length=80)
+    active_plan_id: str | None
+
+
 class ManualCorrectionRequest(BaseModel):
+    removal_snapshot: RemovalSnapshot | None = None
     quantity: str = Field(min_length=1, max_length=80)
     average_price: str = Field(min_length=1, max_length=80)
     effective_at: str = Field(min_length=1, max_length=80)
@@ -310,6 +323,7 @@ def _http_status(code: str) -> int:
         "HOLD_DECISION_STALE",
         "HOLD_DECISION_ACTION_BLOCKED",
         "HOLD_DECISION_PLAN_UNAVAILABLE",
+        "HOLD_DECISION_PLAN_NOT_READY",
         "HOLD_DECISION_PLAN_UNCHANGED",
         "HOLD_DECISION_RESOLUTION_CONFLICT",
         "HOLD_DECISION_APPLY_CONFLICT",
@@ -435,6 +449,7 @@ def _current_analysis_payload(
                 r.action_state,
                 r.risk_state,
                 r.reference_price,
+                r.snapshot_json,
                 r.stop_price,
                 r.target1_price,
                 r.target2_price,
@@ -458,6 +473,7 @@ def _current_analysis_payload(
         )
     if row is None:
         return None
+    from app.holdings.watch_entry import saved_close_assessment
     return {
         "market_date": row["market_date"],
         "revision_id": row["revision_id"],
@@ -466,6 +482,7 @@ def _current_analysis_payload(
         "action_state": row["action_state"],
         "risk_state": row["risk_state"],
         "reference_price": row["reference_price"],
+        "close_assessment": saved_close_assessment(row),
         "stop_price": row["stop_price"],
         "target1_price": row["target1_price"],
         "target2_price": row["target2_price"],
@@ -613,13 +630,98 @@ def _stored_analysis_payload(
 
 
 @router.get("/stocks")
-def list_stocks() -> list[dict[str, Any]]:
+def list_stocks(saved_only: bool = False) -> list[dict[str, Any]]:
+    if saved_only:
+        # Dashboard snapshot: no initialization, analysis calculation or provider calls.
+        raw = os.getenv("STOCKSCOPE_HOLDINGS_DB")
+        catalog = ReadOnlyHoldingsCatalog(Path(raw) if raw else DEFAULT_HOLDINGS_DB)
+        try:
+            with catalog.connection() as conn:
+                conn.execute("BEGIN")
+                rows = conn.execute("""
+                    SELECT s.id AS stock_id,s.market,s.ticker,s.name,s.watch_enabled,
+                           p.id AS position_id,p.position_account_id AS account_id,p.status,
+                           p.current_quantity AS quantity,p.current_average_price AS average_price,
+                           p.current_cost_basis AS cost_basis,p.opened_at,p.closed_at,p.opened_reason,
+                           p.last_observed_at,a.provider,a.account_kind,a.broker_environment,a.display_name AS account_name
+                    FROM monitored_stock s
+                    JOIN holding_position p ON p.monitored_stock_id=s.id
+                    JOIN position_account a ON a.id=p.position_account_id
+                    WHERE p.status='OPEN' AND a.account_kind IN ('MANUAL','BROKER')
+                      AND COALESCE(a.broker_environment,'REAL')!='VIRTUAL'
+                    ORDER BY s.market,s.ticker,p.id
+                """).fetchall()
+                result = {}
+                for row in rows:
+                    stock = result.setdefault(row["stock_id"], {
+                        "stock_id": row["stock_id"], "market": row["market"], "ticker": row["ticker"],
+                        "name": row["name"], "watch_enabled": bool(row["watch_enabled"]),
+                        "is_held": True, "positions": [], "current_analysis": None, "decision_context": None,
+                    })
+                    stock["positions"].append({k: row[k] for k in (
+                        "position_id","account_id","status","quantity","average_price","cost_basis",
+                        "opened_at","closed_at","opened_reason","last_observed_at","provider",
+                        "account_kind","broker_environment","account_name",
+                    )})
+                return list(result.values())
+        except HoldingsCatalogError as error:
+            _raise_holdings_error(error)
+        except sqlite3.Error as error:
+            raise HTTPException(status_code=409, detail={"code":"HOLD_SAVED_LIST_UNAVAILABLE","message":"저장 보유 원장을 확인할 수 없습니다."}) from error
     catalog = _catalog()
     try:
         targets = _history_service(catalog).list_analysis_targets()
         return [_stock_payload(catalog, stock) for stock in targets]
     except (HoldingsCatalogError, HoldingsAnalysisHistoryError) as error:
         _raise_holdings_error(error)
+
+
+class TradeSyncRequest(BaseModel):
+    account: str = Field(min_length=1, max_length=100)
+    start: date
+    end: date
+
+
+def _trade_catalog():
+    raw = os.getenv("STOCKSCOPE_HOLDINGS_DB")
+    return ReadOnlyHoldingsCatalog(Path(raw) if raw else DEFAULT_HOLDINGS_DB)
+
+
+@router.get("/trade-book")
+def actual_history(account: str | None = None, start: date | None = None, end: date | None = None,
+                   offset: int = Query(0, ge=0), limit: int = Query(20, ge=1, le=100)):
+    catalog = _trade_catalog()
+    try:
+        return trade_book(catalog, _performance_service(catalog), account, start, end,
+                          offset, limit, get_settings())
+    except TradeReadError as exc:
+        raise HTTPException(422, detail=str(exc)) from None
+    except (HoldingsCatalogError, sqlite3.Error, ValueError, ArithmeticError, KeyError):
+        raise HTTPException(409, detail="거래 이력과 평가 자료를 확인하세요.") from None
+
+
+@router.post("/trade-book/kis")
+def refresh_actual_history(request: TradeSyncRequest):
+    try:
+        return sync_trades(_trade_catalog(), get_settings(), request.account, request.start, request.end)
+    except TradeReadError as exc:
+        raise HTTPException(409, detail=str(exc)) from None
+    except Exception:
+        # Never return broker exceptions or requests containing account parameters.
+        raise HTTPException(503, detail="KIS 체결 조회 실패 · 연결과 저장 공간을 확인하세요.") from None
+
+
+@router.get("/exit-reviews")
+def holding_exit_reviews(limit: int = Query(20, ge=1, le=100), offset: int = Query(0, ge=0)):
+    raw = os.getenv("STOCKSCOPE_HOLDINGS_DB")
+    catalog = ReadOnlyHoldingsCatalog(Path(raw) if raw else DEFAULT_HOLDINGS_DB)
+    try:
+        with catalog.connection() as db:
+            return exit_reviews(db, limit, offset)
+    except HoldingsCatalogError as error:
+        _raise_holdings_error(error)
+    except sqlite3.Error as error:
+        raise HTTPException(status_code=409, detail="매도 내역과 당시 관리 계획을 확인할 수 없습니다.") from error
 
 
 @router.get("/stocks/{stock_id}")
@@ -655,13 +757,40 @@ def stock_decision_support(stock_id: str) -> dict[str, Any]:
         _raise_holdings_error(error)
 
 
-@router.post("/positions/{position_id}/decisions/evaluate")
-def evaluate_holding_decision(position_id: str) -> dict[str, Any]:
-    catalog = _catalog()
+@router.get("/stocks/{stock_id}/decision-trade-history")
+def stock_decision_trade_history(
+    stock_id: str, limit: int = Query(default=100, ge=1, le=200),
+) -> dict[str, Any]:
+    # Unlike the legacy _catalog() helper, this GET must not initialize or migrate.
+    raw = os.getenv("STOCKSCOPE_HOLDINGS_DB")
+    catalog = HoldingsCatalog(Path(raw) if raw else DEFAULT_HOLDINGS_DB)
     try:
-        return {
-            "decision": _decision_support_service(catalog).evaluate(position_id)
-        }
+        return _decision_support_service(catalog).history_for_stock(stock_id, limit=limit)
+    except (HoldingsCatalogError, HoldingsDecisionSupportError) as error:
+        _raise_holdings_error(error)
+
+
+class ReviewRequest(BaseModel):
+    fee: Decimal = Field(default=Decimal("0"), ge=0, le=5)
+    restore: str | None = None
+    approval: str | None = None
+
+
+@router.post("/positions/{position_id}/decisions/evaluate")
+def evaluate_holding_decision(position_id: str, request: ReviewRequest | None = None) -> dict[str, Any]:
+    from app.holdings.plan_review import review
+    catalog = _catalog()
+    service = _decision_support_service(catalog)
+    try:
+        result = {}
+        if request is not None:
+            result["review"] = review(service, _kis_sync_service(catalog), position_id,
+                                      restore=request.restore, approval=request.approval, fee=request.fee)
+        return {**result, "decision": service.evaluate(position_id)}
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
+    except HoldingsManagementError as exc:
+        _raise_holdings_error(exc)
     except (
         HoldingsCatalogError,
         HoldingsDecisionSupportError,
@@ -821,18 +950,26 @@ def stock_management(stock_id: str) -> dict[str, Any]:
         _raise_holdings_error(error)
 
 
-@router.post("/positions/{position_id}/plans/apply")
+@router.post(
+    "/positions/{position_id}/plans/apply",
+    deprecated=True,
+)
 def apply_management_plan(position_id: str, request: ApplyManagementPlanRequest) -> dict[str, Any]:
-    catalog = _catalog()
-    try:
-        plan = _management_service(catalog).apply_analysis_plan(
-            position_id=position_id,
-            analysis_revision_id=request.analysis_revision_id,
-            change_reason=request.change_reason,
-        )
-        return {"plan": plan.to_dict()}
-    except (HoldingsCatalogError, HoldingsManagementError) as error:
-        _raise_holdings_error(error)
+    # HOLD.1-G6 legacy route accepted a bare analysis revision and wrote a
+    # plan without the P3-S1 current-use decision/evidence review. Do not
+    # upgrade this request into an implicit decision (or touch any database).
+    # Callers must use the explicit evaluate -> review -> apply-plan flow.
+    raise HTTPException(
+        status_code=409,
+        detail={
+            "code": "HOLD_PLAN_DECISION_REVIEW_REQUIRED",
+            "message": (
+                "이전 직접 계획 적용 API는 더 이상 사용할 수 없습니다. "
+                "최신 보유 판단을 생성하고 손절·목표 가격을 확인한 뒤 "
+                "결정 ID로 새 관리 계획을 명시 적용하세요."
+            ),
+        },
+    )
 
 
 @router.get("/stocks/{stock_id}/management/live-proximity")
@@ -939,6 +1076,69 @@ async def prepare_stock_chart_stream(
     )
 
 
+# Registration and batch analysis use the established confirmed-day engine, not
+# external calls. Serialize local writes; registration remains valid on missing data.
+_watch_analysis_lock = Lock()
+
+
+def _analyze_watch(catalog, stock_id):
+    with _watch_analysis_lock:
+        try:
+            stock = catalog.get_monitored_stock(stock_id)
+            if not stock or not stock.watch_enabled or stock.archived_at:
+                return {"status": "REMOVED"}
+            stored = _history_service(catalog).analyze_latest_confirmed(monitored_stock_id=stock_id)
+            return {"status": "READY", "created_revision": stored.created_revision}
+        except (HoldingsCatalogError, HoldingsAnalysisHistoryError):
+            return {"status": "DATA_REQUIRED"}
+        except Exception:
+            # A failed optional analysis must not undo registration or claim success.
+            return {"status": "FAILED"}
+
+
+class WatchRefreshRequest(BaseModel):
+    stock_ids: list[str] = Field(min_length=1, max_length=20)
+
+
+@router.post("/watch/refresh")
+def refresh_watch(request: WatchRefreshRequest):
+    catalog = _catalog()
+    return {"rows": [{"stock_id": sid, **_analyze_watch(catalog, sid)}
+                     for sid in dict.fromkeys(request.stock_ids)]}
+
+
+@router.get("/stocks/{stock_id}/watch-suggestion")
+def watch_suggestion(stock_id: str, received: datetime | None = None, revision: str | None = None):
+    catalog = _catalog()
+    try:
+        stock = catalog.get_monitored_stock(stock_id)
+        history = _history_service(catalog)
+        if not stock or not stock.watch_enabled or stock.archived_at:
+            return {"status": "REMOVED"}
+        rev = history.get_current_analysis(stock_id)
+        current = _current_analysis_payload(catalog, stock_id)
+        if not rev or not current or rev.id != current["revision_id"] or str(history.latest_confirmed_market_date(stock_id)) != current["market_date"]:
+            return {"status": "DATA_REQUIRED"}
+        from app.holdings.watch_entry import describe
+        result = describe(rev, current)
+        if received is not None:
+            from app.holdings.watch_entry import observe
+            from app.holdings.target_flow import store_path
+            if not received.tzinfo or revision != current["revision_id"]:
+                result["observation"] = {"status": "STALE", "reason": "분석 기준 변경 · 다시 확인"}
+            else:
+                try:
+                    result["observation"] = observe(stock,result,received,store_path())
+                    latest = _current_analysis_payload(catalog,stock_id)
+                    if not latest or latest["revision_id"] != current["revision_id"]:
+                        return {"status":"DATA_REQUIRED"}
+                except Exception:
+                    result["observation"] = {"status":"DATA_REQUIRED","reason":"장중 전략 자료 확인 실패"}
+        return result
+    except (HoldingsCatalogError, HoldingsAnalysisHistoryError, ValueError, TypeError, KeyError):
+        return {"status": "DATA_REQUIRED"}
+
+
 @router.post("/watch")
 def register_watch(request: WatchStockRequest) -> dict[str, Any]:
     catalog = _catalog()
@@ -969,7 +1169,8 @@ def register_watch(request: WatchStockRequest) -> dict[str, Any]:
             stock = catalog.get_monitored_stock(stock.id)
         elif not stock.watch_enabled:
             stock = catalog.set_watch_enabled(stock.id, True)
-        return {"created": False, "stock": _stock_payload(catalog, stock)}
+        analysis = _analyze_watch(catalog, stock.id)
+        return {"created": False, "stock": _stock_payload(catalog, stock), "watch_analysis": analysis}
 
     try:
         stock = catalog.create_monitored_stock(
@@ -978,7 +1179,8 @@ def register_watch(request: WatchStockRequest) -> dict[str, Any]:
             name=request.name.strip(),
             watch_enabled=True,
         )
-        return {"created": True, "stock": _stock_payload(catalog, stock)}
+        analysis = _analyze_watch(catalog, stock.id)
+        return {"created": True, "stock": _stock_payload(catalog, stock), "watch_analysis": analysis}
     except HoldingsCatalogError as error:
         _raise_holdings_error(error)
 
@@ -1024,7 +1226,8 @@ def set_watch_state(
     catalog = _catalog()
     try:
         stock = catalog.set_watch_enabled(stock_id, request.enabled)
-        return {"stock": _stock_payload(catalog, stock)}
+        analysis = _analyze_watch(catalog, stock.id) if request.enabled else None
+        return {"stock": _stock_payload(catalog, stock), "watch_analysis": analysis}
     except HoldingsCatalogError as error:
         _raise_holdings_error(error)
 
@@ -1094,6 +1297,7 @@ def record_manual_correction(
         result = _lifecycle_service(catalog).record_correction(
             position_id=position_id,
             corrected_quantity=request.quantity,
+            removal_snapshot=request.removal_snapshot.model_dump() if request.removal_snapshot else None,
             corrected_average_price=request.average_price,
             effective_at=request.effective_at,
             note=request.note,
@@ -1447,3 +1651,58 @@ def sync_kis_balance() -> dict[str, Any]:
         "closed": result.closed_positions,
         "unchanged": result.unchanged_positions,
     }
+
+
+@router.get("/stocks/{stock_id}/target-flow")
+def target_flow(stock_id: str):
+    """Observe only an existing open holding. No order or plan changes."""
+    from app.holdings.target_flow import read_flow
+
+    catalog = _live_performance_service().catalog
+    try:
+        stock = catalog.get_monitored_stock(stock_id)
+        if not stock or not catalog.list_positions(stock_id, status="OPEN"):
+            return {"status": "ABSENT"}
+        return read_flow(stock)
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="장중 흐름 확인 불가") from exc
+
+
+@router.get("/stocks/{stock_id}/target-outcomes")
+def target_outcomes(stock_id: str, day: str = Query(pattern=r"^[0-9]{8}$")):
+    from app.holdings.target_flow import outcomes, store_path
+    from app.market.kst import now_kst
+
+    try:
+        stock = _live_performance_service().catalog.get_monitored_stock(stock_id)
+        if not stock:
+            return {"rows": []}
+        return dict(stock_id=stock.id, market=stock.market, ticker=stock.ticker, day=day,
+                    rows=outcomes(store_path(), stock.market, stock.ticker, day, now_kst().strftime("%Y%m%d")))
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail="사후 가격 확인 불가") from exc
+
+
+@router.get("/positions/{position_id}/reviews")
+def holding_reviews(position_id: str):
+    from app.holdings.plan_review import history
+    return {"reviews": history(_catalog(), position_id)}
+
+
+@router.get("/positions/{position_id}/reviews/{review_id}/comparison")
+def compare_holding_review(position_id: str, review_id: str, slip_bps: int = Query(ge=0, le=1000)):
+    from app.holdings.plan_review import history, compare_plans
+    from app.holdings.target_flow import store_path
+    from app.market.kst import now_kst
+    catalog = _catalog()
+    record = next((r for r in history(catalog,position_id) if r.get("id")==review_id),None)
+    with catalog.connection() as db:
+        stock = db.execute("""SELECT s.market,s.ticker FROM monitored_stock s JOIN holding_position p
+                              ON s.id=p.monitored_stock_id WHERE p.id=?""", (position_id,)).fetchone()
+    if not record or not stock:
+        raise HTTPException(404, detail="비교할 최근 판단이 없어요.")
+    try:
+        return {"rows":compare_plans(store_path(), stock["market"], stock["ticker"], record,
+                                     now_kst().strftime("%Y%m%d"), slip_bps)}
+    except (ValueError, TypeError, KeyError, ArithmeticError, sqlite3.Error) as exc:
+        raise HTTPException(503, detail="저장 시세 확인 필요") from exc

@@ -324,6 +324,8 @@ def build_historical_evidence(
     validation_end: date,
     round_trip_cost_pct: float = 0.0,
     history_scope_complete: bool = False,
+    alternative_strategies: list[str] | None = None,
+    research_policy_token: str = "",
 ) -> dict[str, Any]:
     readiness = data_readiness(
         stock_rows=stock_rows,
@@ -404,6 +406,32 @@ def build_historical_evidence(
         validation_start=validation_start.isoformat(),
         validation_end=validation_end.isoformat(),
     )
+    from app.backtest.quant_shadow import strategy_trade_shadow
+    evidence["quant_shadow"] = strategy_trade_shadow(trades, cutoff=validation_end.isoformat(), minimum_sample=MIN_SAMPLE_FOR_EVALUATION)
+    from app.backtest.strategy_comparison import MAX_ALTERNATIVES, compare_strategies, research_choices
+    choices = research_choices(strategy_name.value, alternative_strategies or [])
+    comparison_trades = {strategy_name.value: trades}
+    for alternative in choices[:MAX_ALTERNATIVES]:
+        try:
+            alternative_name = StrategyName(alternative)
+        except ValueError:
+            continue
+        try:
+            alternative_row = engine._run_strategy(
+                strategy=alternative_name, snapshots=snapshots, stock_rows=rows,
+                config=config, include_trade_history=True,
+            )
+        except Exception:
+            # Optional research cannot prevent the original evidence being returned.
+            continue
+        comparison_trades[alternative] = list(alternative_row.get("trade_history") or [])
+    evidence["strategy_comparison"] = compare_strategies(
+        primary=strategy_name.value, trades_by_strategy=comparison_trades, requested=choices,
+        start=validation_start, end=validation_end, policy_token=research_policy_token,
+    )
+    evidence["strategy_comparison"]["failed_count"] = min(len(choices), MAX_ALTERNATIVES) - (len(comparison_trades) - 1)
+    if evidence["strategy_comparison"]["failed_count"]:
+        evidence["strategy_comparison"]["status"] = "COMPARISON_INCOMPLETE"
     evidence["signal_count"] = int(strategy_row.get("signal_count") or 0)
     evidence["risk_blocked_signals"] = int(strategy_row.get("risk_blocked_signals") or 0)
     evidence["strategy"] = strategy_name.value

@@ -20,6 +20,10 @@ type Props = {
   marketSession: DomesticMarketSessionResponse | null;
   marketSessionLoading: boolean;
   onRefresh: () => void;
+  refreshLabel?: string;
+  hideRefresh?: boolean;
+  savedClose?: {price:string;date:string};
+  receipt?: {price:string;received:string;closed?:boolean};
 };
 
 export default function StockQuoteStrip({
@@ -30,8 +34,9 @@ export default function StockQuoteStrip({
   error,
   marketSession,
   marketSessionLoading,
-  onRefresh,
+  onRefresh, receipt, savedClose, hideRefresh=false, refreshLabel="새로고침",
 }: Props) {
+  const useReceipt=receipt && (receipt.received!==quote?.received_at || Number(receipt.price)!==Number(quote?.current_price));
   const hasQuote = quote !== null;
   const pausedByMarket = marketSessionIsPaused(marketSession?.phase);
   const streamStatusMessage = quoteStreamStatusMessage(streamState, quote);
@@ -44,14 +49,15 @@ export default function StockQuoteStrip({
           ? quoteSessionMessage(marketSession, quote)
           : quoteStatusMessage(state, quote));
   const changeTone = quoteChangeTone(quote?.change_rate);
-  const priceLabel = pausedByMarket ? "마지막 시세" : "현재가";
+  const useClose=!useReceipt&&!hasQuote&&!!savedClose;
+  const priceLabel = pausedByMarket || receipt?.closed ? "마지막 시세" : "현재가";
 
   return (
     <section className={`quote-strip state-${state.toLowerCase()}`} aria-label="KIS 현재가">
       <div className="quote-strip-main">
-        <span>{priceLabel}</span>
-        <strong>{hasQuote ? quotePriceText(quote.current_price) : state === "NOT_CONFIGURED" ? "시세 미설정" : "-"}</strong>
-        {hasQuote && (
+        <span>{useClose?"저장 종가":priceLabel}</span>
+        <strong>{useReceipt ? quotePriceText(receipt.price) : hasQuote ? quotePriceText(quote.current_price) : useClose?quotePriceText(savedClose!.price):state === "NOT_CONFIGURED" ? "시세 미설정" : "-"}</strong>
+        {!useReceipt && hasQuote && (
           <b className={`quote-strip-change ${changeTone}`}>
             {quoteChangeRateText(quote.change_rate)}
           </b>
@@ -59,20 +65,21 @@ export default function StockQuoteStrip({
       </div>
       <div className="quote-strip-meta">
         <span role="status" aria-live="polite">
-          {refreshing && hasQuote
+          {useClose ? savedClose!.date+" 확정 일봉 · "+statusMessage : useReceipt ? "KIS · "+new Date(receipt.received).toLocaleTimeString("ko-KR",{timeZone:"Asia/Seoul",hourCycle:"h23"})+" 수신" : refreshing && hasQuote
             ? `현재가 갱신 중 · ${statusMessage}`
             : statusMessage}
         </span>
-        {state === "ERROR" && error && <small>{error}</small>}
+        {hasQuote && !quote.provider_timestamp && !pausedByMarket && <small>조회 시각 기준 · 체결 시각 미확인</small>}
+        {!useReceipt && state === "ERROR" && error && <small>{error}</small>}
       </div>
-      <button
+      {!hideRefresh&&<button
         type="button"
         className="quote-strip-refresh"
         onClick={onRefresh}
         disabled={refreshing || state === "LOADING" || state === "NOT_CONFIGURED"}
       >
-        {refreshing || state === "LOADING" ? "확인 중" : "새로고침"}
-      </button>
+        {refreshing || state === "LOADING" ? "확인 중" : refreshLabel}
+      </button>}
     </section>
   );
 }

@@ -208,7 +208,10 @@ def test_analysis_read_timeline_revision_and_refresh_contract(client, monkeypatc
         analysis_engine_version="HOLD_SINGLE_STOCK_V1",
         policy_version="P1",
         source_versions={"fixture": "api"},
-        snapshot={"fixture": True},
+        snapshot={"fixture": True, "entry_risk_guide": {
+            "price_rule": {"kind": "ABOVE", "trigger_price": 262000},
+            "risk": {"available": True, "status": "READY", "reference_only": False,
+                     "entry_reference_price": 262000, "invalidation_price": 254000, "target1_price": 272000}}},
         revision_reason="INITIAL",
         computed_at="2026-09-23T00:00:00+00:00",
     )
@@ -222,6 +225,14 @@ def test_analysis_read_timeline_revision_and_refresh_contract(client, monkeypatc
     assert current.json()["available"] is True
     assert current.json()["analysis"]["market_date"] == "2026-09-18"
     assert current.json()["analysis"]["reference_price"] == "261000"
+
+    monkeypatch.setattr(holdings_api.HoldingAnalysisHistoryService, "latest_confirmed_market_date",
+                        lambda self, sid: "2026-09-18")
+    listing = client.get("/api/holdings/stocks").json()[0]["current_analysis"]
+    suggestion = client.get(f"/api/holdings/stocks/{stock_id}/watch-suggestion").json()
+    assert listing["close_assessment"] == suggestion["close_assessment"]
+    assert listing["close_assessment"]["title"] == "진입 가격 미달"
+    assert listing["close_assessment"]["price"] == 261000
 
     revisions = client.get(
         f"/api/holdings/stocks/{stock_id}/analysis/2026-09-18/revisions"
@@ -316,3 +327,21 @@ def test_router_has_no_scanner_strategy_risk_or_order_implementation():
     assert "app.risk" not in source
     assert "place_order" not in source
     assert "order_cash" not in source
+
+def test_watch_auto_analysis_batch_and_no_invented_range(client, monkeypatch):
+    calls=[]
+    def analyze(*, monitored_stock_id):
+        calls.append(monitored_stock_id)
+        return SimpleNamespace(created_revision=len(calls)==1)
+    monkeypatch.setattr(holdings_api,"_history_service",lambda catalog:SimpleNamespace(analyze_latest_confirmed=analyze,
+        get_current_analysis=lambda sid:None))
+    r=client.post("/api/holdings/watch",json={"market":"KOSPI","ticker":"005930","name":"Test"})
+    assert r.status_code==200 and r.json()["watch_analysis"]["status"]=="READY"
+    sid=r.json()["stock"]["stock_id"]
+    assert calls==[sid]
+    assert client.get(f"/api/holdings/stocks/{sid}/watch-suggestion").json()["status"]=="DATA_REQUIRED"
+    r=client.post("/api/holdings/watch/refresh",json={"stock_ids":[sid,sid]})
+    assert r.json()["rows"]==[{"stock_id":sid,"status":"READY","created_revision":False}]
+    assert calls==[sid,sid]
+    client.patch(f"/api/holdings/stocks/{sid}/watch",json={"enabled":False})
+    assert client.post("/api/holdings/watch/refresh",json={"stock_ids":[sid]}).json()["rows"][0]["status"]=="REMOVED"

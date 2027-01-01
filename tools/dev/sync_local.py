@@ -36,6 +36,8 @@ from tools.data import migrate_selection_policy_pin_vnp1s3 as p1s3
 from tools.data import migrate_feedback_vnp2s1 as p2s1
 from tools.data import migrate_prospective_vnp2s2 as p2s2
 from tools.data import migrate_scanner_rank_evidence_jevx1 as rank_x1
+from tools.data import migrate_scanner_comparison_p1 as comparison_p1
+from app.simulation import research_manifest as research_p4
 from tools.data import migrate_holdings_decision_vnp3s1 as p3s1
 from tools.data import migrate_holdings_recovery_vnp3s2 as p3s2
 from tools.data import migrate_watch_vnp4s1 as p4s1
@@ -100,6 +102,8 @@ MIGRATION_DEPENDENCIES: dict[str, tuple[str, ...]] = {
     "VN-P5-S1": ("VN-P2-S2",),
     "NEXT-6E-S3": ("VN-P2-S2",),
     "JEV-X1": ("VN-P2-S2",),
+    "MASTER-P1-COMPARISON": ("VN-P2-S2",),
+    "MASTER-P4-RESEARCH": ("VN-P5-S1","VN-P2-S1"),
     "JEV-SHADOW-V1": ("VN-P2-S2",),
     "JEV-EVALUATION-V1": ("JEV-SHADOW-V1",),
     "JEV-TYPESAFE-V2": ("VN-P2-S2",),
@@ -114,6 +118,8 @@ SIMULATION_REQUIRED_MIGRATIONS = frozenset(
         "VN-P6-S1",
         "NEXT-6E-S3",
         "JEV-X1",
+        "MASTER-P1-COMPARISON",
+        "MASTER-P4-RESEARCH",
         "JEV-SHADOW-V1",
         "JEV-EVALUATION-V1",
         "JEV-TYPESAFE-V2",
@@ -136,6 +142,8 @@ MIGRATION_WRITE_DOMAINS: dict[str, frozenset[str]] = {
     "VN-P6-S1": frozenset({"simulation"}),
     "NEXT-6E-S3": frozenset({"simulation"}),
     "JEV-X1": frozenset({"simulation"}),
+    "MASTER-P1-COMPARISON": frozenset({"simulation"}),
+    "MASTER-P4-RESEARCH": frozenset({"simulation"}),
     "JEV-SHADOW-V1": frozenset({"simulation"}),
     "JEV-EVALUATION-V1": frozenset({"simulation"}),
     "JEV-TYPESAFE-V2": frozenset({"simulation"}),
@@ -465,6 +473,22 @@ def _simple_detector(
         return MigrationStatus(key, label, state, detail)
 
     return detect
+
+
+def _detect_master_p4_research(paths: RuntimePaths) -> MigrationStatus:
+    status = _simple_detector(
+        "MASTER-P4-RESEARCH", "Strategy Research Manifest", db_attr="simulation",
+        expected_tables=research_p4.TABLES, required_base=research_p4.BASE_TABLES,
+        meta_table=research_p4.META, expected_version=research_p4.VERSION,
+    )(paths)
+    if status.state is not MigrationState.CURRENT:
+        return status
+    from tools.data.research_runtime import inspect_research_readiness
+    readiness = inspect_research_readiness(paths.simulation)
+    if readiness["manifest_status"] != "CURRENT":
+        return MigrationStatus(status.key, status.label, MigrationState.INCOMPATIBLE,
+                               "Research schema or immutable manifest integrity invalid")
+    return status
 
 
 def _detect_p6(paths: RuntimePaths) -> MigrationStatus:
@@ -862,6 +886,22 @@ MIGRATIONS: tuple[MigrationSpec, ...] = (
         ),
     ),
     MigrationSpec(
+        "MASTER-P1-COMPARISON",
+        "Scanner Comparison Ledger",
+        _simple_detector(
+            "MASTER-P1-COMPARISON", "Scanner Comparison Ledger", db_attr="simulation",
+            expected_tables=comparison_p1.TABLES, required_base=comparison_p1.BASE_TABLES,
+            meta_table=comparison_p1.META, expected_version=comparison_p1.SCHEMA_VERSION,
+        ),
+        lambda paths: comparison_p1.migrate_decision_ledger(paths.simulation),
+    ),
+    MigrationSpec(
+        "MASTER-P4-RESEARCH",
+        "Strategy Research Manifest",
+        _detect_master_p4_research,
+        lambda paths: research_p4.migrate_research_store(paths.simulation),
+    ),
+    MigrationSpec(
         "JEV-SHADOW-V1",
         "JEV Shadow",
         _simple_detector(
@@ -1191,6 +1231,8 @@ def sync_runtime(
     backup_factory: Callable[..., Path] = create_backup,
 ) -> dict[str, Any]:
     runtime = paths or RuntimePaths.current()
+    from tools.data.restore_recovery import require_no_pending
+    require_no_pending(runtime.holdings, runtime.market, runtime.simulation)
     initial_plan = build_runtime_plan(runtime)
 
     if check_only:

@@ -682,22 +682,24 @@ def _install_db(
         validator(pre_restore)
 
     temp = target.with_name(f".{target.name}.handoff.{uuid.uuid4().hex}.tmp")
+    installed = False
     try:
         sqlite_snapshot(source, temp)
         validator(temp)
         os.replace(temp, target)
+        installed = True
         validator(target)
         return pre_restore
     except Exception:
         if temp.exists():
             temp.unlink()
-        if pre_restore is not None and pre_restore.is_file():
+        if installed and pre_restore is not None and pre_restore.is_file():
             rollback = target.with_name(
                 f".{target.name}.rollback.{uuid.uuid4().hex}.tmp"
             )
             sqlite_snapshot(pre_restore, rollback)
             os.replace(rollback, target)
-        elif target.exists():
+        elif installed and target.exists():
             target.unlink()
         raise
 

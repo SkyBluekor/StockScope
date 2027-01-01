@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
@@ -410,7 +410,7 @@ class SimulationRepository:
         return conn
 
     def initialize(self) -> None:
-        with self.connect() as conn:
+        with closing(self.connect()) as conn, conn:
             conn.executescript(SCHEMA)
             cols = {row[1] for row in conn.execute("PRAGMA table_info(simulation_order)").fetchall()}
             if "client_request_id" not in cols:

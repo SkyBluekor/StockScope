@@ -23,7 +23,7 @@ DEFAULT_TRACKING_DB = PROJECT_ROOT / "backend" / "runtime" / "tracking" / "recom
 
 
 class FeedbackSelectorRequest(BaseModel):
-    source_type: Literal["TRACKING", "VALIDATION", "EXECUTION", "BACKTEST"]
+    source_type: Literal["TRACKING", "VALIDATION", "EXECUTION", "BACKTEST", "PROSPECTIVE"]
     source_id: str = Field(min_length=1, max_length=200)
     date_from: str | None = None
     date_to: str | None = None
@@ -82,6 +82,7 @@ def _raise(error: Exception) -> None:
         "FEEDBACK_VALIDATION_NOT_FOUND",
         "FEEDBACK_EXECUTION_NOT_FOUND",
         "FEEDBACK_BACKTEST_JOB_NOT_FOUND",
+        "FEEDBACK_PROSPECTIVE_NOT_FOUND",
         "FEEDBACK_SOURCE_STORE_NOT_FOUND",
     }:
         status = 404
@@ -92,6 +93,10 @@ def _raise(error: Exception) -> None:
         "FEEDBACK_VALIDATION_SCHEMA_UNAVAILABLE",
         "FEEDBACK_EXECUTION_SCHEMA_UNAVAILABLE",
         "FEEDBACK_BACKTEST_NOT_COMPLETED",
+        "FEEDBACK_PROSPECTIVE_NOT_COMPLETED",
+        "FEEDBACK_PROSPECTIVE_SCHEMA_UNAVAILABLE",
+        "FEEDBACK_PROSPECTIVE_REFERENCE_NOT_RECORDED",
+        "FEEDBACK_PROSPECTIVE_EVIDENCE_INVALID",
     }:
         status = 409
     else:
@@ -104,7 +109,7 @@ def _raise(error: Exception) -> None:
 
 @router.get("/evidence")
 def get_feedback_evidence(
-    source_type: Literal["TRACKING", "VALIDATION", "EXECUTION", "BACKTEST"],
+    source_type: Literal["TRACKING", "VALIDATION", "EXECUTION", "BACKTEST", "PROSPECTIVE"],
     source_id: str = Query(min_length=1, max_length=200),
     date_from: str | None = Query(default=None),
     date_to: str | None = Query(default=None),

@@ -113,6 +113,7 @@ class HoldingsWorkspaceQueryService:
                     r.action_state,
                     r.risk_state,
                     r.reference_price,
+                    r.snapshot_json,
                     r.stop_price,
                     r.target1_price,
                     r.target2_price,
@@ -136,6 +137,7 @@ class HoldingsWorkspaceQueryService:
                 str(row["revision_id"]),
             ).to_dict()
 
+        from app.holdings.watch_entry import saved_close_assessment
         return {
             "market_date": row["market_date"],
             "revision_id": row["revision_id"],
@@ -144,6 +146,7 @@ class HoldingsWorkspaceQueryService:
             "action_state": row["action_state"],
             "risk_state": row["risk_state"],
             "reference_price": row["reference_price"],
+            "close_assessment": saved_close_assessment(row),
             "stop_price": row["stop_price"],
             "target1_price": row["target1_price"],
             "target2_price": row["target2_price"],

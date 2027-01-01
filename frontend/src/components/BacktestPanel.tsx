@@ -157,12 +157,12 @@ function isAbortError(error: unknown) {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
-function readScannerAnalysisContext(code: string): ScannerAnalysisContext | null {
+function readScannerAnalysisContext(code: string, market: Market): ScannerAnalysisContext | null {
   try {
     const raw = window.sessionStorage.getItem("stockscope-scanner-analysis-context");
     if (!raw) return null;
     const parsed = JSON.parse(raw) as ScannerAnalysisContext;
-    if (parsed.code !== code) return null;
+    if (parsed.code !== code || parsed.market !== market) return null;
     if (!Number.isFinite(parsed.saved_at) || Date.now() - parsed.saved_at > 30 * 60 * 1000) return null;
     return parsed;
   } catch {
@@ -492,15 +492,15 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
   } | null>(null);
   const workspaceTopRef = useRef<HTMLDivElement | null>(null);
   const stockSearchRequestIdRef = useRef(0);
-  const [scannerContext, setScannerContext] = useState<ScannerAnalysisContext | null>(() => readScannerAnalysisContext(code));
+  const [scannerContext, setScannerContext] = useState<ScannerAnalysisContext | null>(() => readScannerAnalysisContext(code, market));
   const [showStrategyGuides, setShowStrategyGuides] = useState(false);
   const [showComparisonCriteria, setShowComparisonCriteria] = useState(false);
   const [showAdvancedResearch, setShowAdvancedResearch] = useState(false);
 
   useEffect(() => {
     setStockQuery(stockName ? `${stockName} (${code})` : code);
-    setScannerContext(readScannerAnalysisContext(code));
-  }, [code, stockName]);
+    setScannerContext(readScannerAnalysisContext(code, market));
+  }, [code, market, stockName]);
 
   useEffect(() => {
     const query = stockQuery.trim();
@@ -874,6 +874,7 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
   const scannerContextMatchesDate = Boolean(scannerContext && result && scannerContext.data_date.replace(/-/g, "") === result.as_of_date.replace(/-/g, ""));
   const latestCachedDiffers = Boolean(latestCachedResult && latestCachedResult.signature !== currentSignature);
   const displayedConfig = resultConfig ?? currentConfig;
+  const displayedConditionsChanged = Boolean(resultConfig && backtestResultSignature(resultConfig) !== currentSignature);
   const resultRequestedStart = result?.data_window?.requested_start ?? displayedConfig.startDate;
   const resultRequestedEnd = result?.data_window?.requested_end ?? displayedConfig.endDate;
   const resultActualStart = result?.data_window?.first_stock_date ?? "";
@@ -891,7 +892,7 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
         <div>
           <span>선택적 과거 검증</span>
           <h1>{stockName ? `${stockName} 과거 성과` : "종목 과거 성과"}</h1>
-          <p>현재 검토 중인 조건이 과거에는 어떻게 작동했는지 확인합니다. 이 검증을 실행하지 않아도 종목 분석과 관심·보유 관리는 사용할 수 있습니다.</p>
+          <p>과거 전략 비교 · 현재 판단과 별도</p>
         </div>
         {onBackToAnalysis && (
           <button type="button" className="backtest-back-analysis" onClick={onBackToAnalysis}>종목 분석으로</button>
@@ -907,17 +908,15 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
         <div className="multi-strategy-setup">
           <section className="backtest-question-panel">
             <div>
-              <span>이번에 확인하는 질문</span>
               <strong>{stockName || code || "선택 종목"} · {market}</strong>
               <p>
-                {formatCompactDate(startDate)} ~ {formatCompactDate(endDate)} 동안 StockScope의 10가지 전략이
-                같은 데이터에서 어떻게 작동했는지 비교합니다.
+                {formatCompactDate(startDate)} ~ {formatCompactDate(endDate)} · 동일 기간 10개 전략 비교
               </p>
             </div>
             <div className="backtest-question-context">
               {scannerContext ? (
                 <>
-                  <span>종목 찾기에서 넘어온 현재 판단</span>
+                  <span>탐색 당시 판단</span>
                   <strong>{scannerContext.strategy_easy_name} · {scannerContext.action_label}</strong>
                   <small>{scannerContext.data_date} 기준 · {scannerContext.passed}/{scannerContext.total} 조건 충족</small>
                 </>
@@ -1157,7 +1156,7 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                 <div className="backtest-result-context-head">
                   <div>
                     <span>검증 범위</span>
-                    <strong>요청 조건과 실제 사용한 데이터 범위를 구분해 표시합니다.</strong>
+                    <strong>요청 기간과 실제 데이터 기간</strong>
                   </div>
                   <small>
                     {resultCompletedAt
@@ -1169,6 +1168,7 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                       : "완료 시각 확인 불가"}
                   </small>
                 </div>
+                {displayedConditionsChanged && <p role="status" className="backtest-preserved-result-note">입력 조건이 변경되었습니다. 아래는 이전 조건으로 완료된 결과입니다.</p>}
                 {resultRestoreMode === "auto-cache" && (
                   <p className="backtest-preserved-result-note">새 계산 없이 이번 세션의 저장된 완료 결과를 복원했습니다.</p>
                 )}
@@ -1186,7 +1186,30 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                     <span>상장 기간 또는 확보 가능한 과거 데이터 범위를 확인해주세요. 현재 화면은 실제 확보된 데이터로 계산된 결과입니다.</span>
                   </div>
                 )}
-                <p>이 결과는 과거 같은 조건의 비교 결과입니다. 과거 성과 1위가 현재 매수해야 할 전략이라는 뜻은 아닙니다.</p>
+                <p>가상 체결 결과 · 실제 계좌 손익이나 현재 매수 신호가 아닙니다.</p>
+              </section>
+
+              {result.warnings.length > 0 && <div className="backtest-warning"><strong>데이터 확인사항</strong>{result.warnings.map((warning) => <span key={warning}>{warning}</span>)}</div>}
+
+              <section className="backtest-result-context" aria-label="과거 비교 핵심 성과">
+                <div className="backtest-result-context-head">
+                  <div>
+                    <span>과거 비교 1위 · 가상 체결</span>
+                    <strong>{historicalBestStrategy?.guide.easy_name ?? "과거 비교 1위 미확인"}</strong>
+                  </div>
+                  {historicalBestStrategy && <small>{historicalBestStrategy.historical_fit.label}</small>}
+                </div>
+                {historicalBestStrategy ? (
+                  <>
+                    <div className="backtest-result-context-grid">
+                      <div><span>거래 표본</span><strong>{historicalBestStrategy.historical_metrics.trades}건</strong></div>
+                      <div><span>승률</span><strong>{formatPct(historicalBestStrategy.historical_metrics.win_rate_pct)}</strong></div>
+                      <div><span>거래당 평균 순수익</span><strong>{formatPct(historicalBestStrategy.historical_metrics.average_net_return_pct)}</strong></div>
+                      <div><span>최대 낙폭(MDD)</span><strong>{historicalBestStrategy.historical_metrics.trades > 0 ? formatPct(historicalBestStrategy.historical_metrics.max_drawdown_pct) : "—"}</strong></div>
+                    </div>
+                    <small>{historicalEvidenceHint(historicalBestStrategy)} 과거 순위는 현재 매수 판단과 별개입니다.</small>
+                  </>
+                ) : <small>서버가 지정한 과거 비교 1위가 없습니다. 아래 전체 전략별 결과를 확인하세요.</small>}
               </section>
 
               <section className={`strategy-selector-hero action-${result.recommendation.action.toLowerCase()}`}>
@@ -1210,7 +1233,8 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                 </div>
 
                 {result.recommendation.strategy_description && (
-                  <div className="strategy-beginner-explanation">
+                  <details className="strategy-beginner-explanation">
+                    <summary>전략 설명 보기</summary>
                     <div>
                       <span>이게 무슨 방법인가요?</span>
                       <strong>{result.recommendation.strategy_description}</strong>
@@ -1218,13 +1242,13 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                     {result.recommendation.strategy_when_to_use && (
                       <p><b>주로 언제 쓰나요?</b> {result.recommendation.strategy_when_to_use}</p>
                     )}
-                  </div>
+                  </details>
                 )}
 
                 {scannerContext && (
                   <div className={`strategy-origin-context ${scannerContextMatchesDate ? "matched" : "mismatch"}`}>
                     <div>
-                      <span>종목 찾기에서 넘어온 현재 판단</span>
+                      <span>종목 찾기 당시 판단</span>
                       <strong>{scannerContext.strategy_easy_name} · {scannerContext.action_label}</strong>
                       <small>{scannerContext.passed}/{scannerContext.total} 충족 · Risk {scannerContext.risk_status ?? "-"} · 기준일 {scannerContext.data_date}</small>
                     </div>
@@ -1281,7 +1305,8 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                   </div>
                 </div>
 
-                <div className="strategy-next-check-card">
+                <details className="strategy-next-check-card">
+                  <summary>다음 분석에서 확인할 항목</summary>
                   <div className="strategy-next-check-copy">
                     <span>다음 분석에서는 무엇을 하나요?</span>
                     <strong>최신 확정 데이터로 부족했던 조건과 위험을 다시 계산합니다.</strong>
@@ -1296,7 +1321,7 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                       <li>목표 가격까지의 여유</li>
                     </ul>
                   </div>
-                </div>
+                </details>
 
                 <div className="strategy-transition-card">
                   <div>
@@ -1307,10 +1332,11 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                   <button type="button" className="secondary" disabled={busy} onClick={rerunLatest}>최신 확정 데이터로 다시 분석</button>
                 </div>
 
-                <div className="strategy-recheck-note">
+                <details className="strategy-recheck-note">
+                  <summary>재확인 방식 · 자동 감시 아님</summary>
                   <b>현재 버전은 상시 자동 감시가 아닙니다.</b>
                   <span>다음 거래일 데이터가 확정된 뒤 다시 분석하면 StockScope가 최신 데이터로 조건을 자동 재평가합니다. 사용자가 거래량·RSI·이동평균을 직접 계산할 필요는 없습니다.</span>
-                </div>
+                </details>
                 <small>{result.recommendation.guardrail}</small>
               </section>
 
@@ -1334,7 +1360,7 @@ export default function BacktestPanel({ code, market, stockName, onSelectStock, 
                 <div className="multi-strategy-mini-grid">{topThree.map((row) => <StrategyMiniCard key={row.strategy} row={row} />)}</div>
               </section>
 
-              {result.warnings.length > 0 && <div className="backtest-warning"><strong>데이터 확인사항</strong>{result.warnings.map((warning) => <span key={warning}>{warning}</span>)}</div>}
+              
 
               <div className="multi-strategy-details-stack">
                 <details>

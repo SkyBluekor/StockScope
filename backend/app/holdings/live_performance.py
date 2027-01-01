@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import partial
 from pathlib import Path
 from typing import Any, Callable, Literal
 
@@ -84,7 +85,7 @@ class HoldingsLivePerformanceService:
         holdings_db: Path | None = None,
         *,
         catalog: HoldingsCatalog | None = None,
-        quote_observer: Callable[..., CachedQuoteObservation] = observe_cached_quote,
+        quote_observer: Callable[..., CachedQuoteObservation] = partial(observe_cached_quote, for_holdings=True),
     ) -> None:
         self.catalog = catalog or ReadOnlyHoldingsCatalog(
             Path(holdings_db or DEFAULT_HOLDINGS_DB)
@@ -156,7 +157,7 @@ class HoldingsLivePerformanceService:
             available=True,
             market_date=None,
             price=observed.current_price,
-            source="KIS_REST_SNAPSHOT",
+            source="KIS_WEBSOCKET" if observed.source == "KIS_WEBSOCKET" else "KIS_REST_SNAPSHOT",
             message=None,
         )
         calculated = self.performance.calculate_with_valuation(

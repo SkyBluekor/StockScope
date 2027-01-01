@@ -22,6 +22,7 @@ def _settings(**overrides) -> Settings:
 def _success_body(**output_overrides):
     output = {
         "hts_kor_isnm": "삼성전자",
+        "bstp_kor_isnm": " 전기전자 ",
         "stck_prpr": "84200",
         "prdy_vrss": "1200",
         "prdy_vrss_sign": "2",
@@ -68,6 +69,7 @@ def test_quote_request_contract_and_parsing():
         "market": "J",
         "ticker": "005930",
     }
+    assert quote.industry == "전기전자"
     assert quote.ticker == "005930"
     assert quote.name == "삼성전자"
     assert str(quote.current_price) == "84200"

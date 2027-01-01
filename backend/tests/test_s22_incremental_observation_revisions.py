@@ -348,3 +348,18 @@ def test_corrupted_cached_value_with_unchanged_evidence_is_not_reused(
             f"SELECT close_change_pct FROM {s22.TABLE} ORDER BY revision_id"
         ).fetchall()
         assert values == [(999.0,), (10.0,)]
+
+
+def test_known_closure_empty_markers_are_consistent_but_data_markers_conflict(tmp_path):
+    market=_market(tmp_path, 5)
+    start,end=date(2026,10,8),date(2026,10,19)
+    with sqlite3.connect(market) as conn:
+        for kind in ("stock","index"):
+            conn.execute("INSERT INTO day_status VALUES(?,?,?,?)",
+                         ("KOSPI","20261009",kind,"empty"))
+        assert not s22._closure_conflicts(conn,"KOSPI",start,end)
+        conn.execute("UPDATE day_status SET status='data' WHERE bas_dd='20261009' AND kind='stock'")
+        assert s22._closure_conflicts(conn,"KOSPI",start,end)
+        conn.execute("UPDATE day_status SET status='empty' WHERE bas_dd='20261009'")
+        conn.execute("INSERT INTO main_index_daily VALUES(?,?,?)",("KOSPI","20261009","{}"))
+        assert s22._closure_conflicts(conn,"KOSPI",start,end)

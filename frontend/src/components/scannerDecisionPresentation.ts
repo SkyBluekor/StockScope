@@ -28,7 +28,10 @@ export function simpleConditionStatus(candidate: ScannerCandidate): string {
   return "현재 조건을 더 확인해야 해요";
 }
 
-export function priceReferenceText(rule: ConcreteEntryRiskGuide["price_rule"] | null | undefined): string {
+type PriceCondition = Pick<ConcreteEntryRiskGuide["price_rule"],
+  "kind"|"range_low"|"range_high"|"trigger_price"|"reference_price"|"executable_entry_range">;
+
+export function priceReferenceText(rule: PriceCondition | null | undefined): string {
   if (!rule) return "매수 참고 가격 정보가 없어요";
   const trigger = rule.trigger_price;
   const low = rule.range_low;
@@ -45,7 +48,7 @@ export function priceReferenceText(rule: ConcreteEntryRiskGuide["price_rule"] | 
 }
 
 export function assessPriceRule(
-  rule: ConcreteEntryRiskGuide["price_rule"] | null | undefined,
+  rule: PriceCondition | null | undefined,
   price: number | null | undefined,
 ): PriceRuleAssessment {
   const reference = priceReferenceText(rule);
@@ -218,4 +221,32 @@ export function beginnerCandidatePresentation(candidate: ScannerCandidate): Begi
     nextActionLabel: price.state === "UNKNOWN" ? "가격 기준 확인" : "새 시세·전략 확인",
     nextActionContext: price.label,
   };
+}
+
+
+/** Compact display label, not a new decision, score or approval. */
+function candidateCaution(candidate: ScannerCandidate): string | null {
+  const view = beginnerCandidatePresentation(candidate);
+  if (candidate.risk?.warning || candidate.priority?.tier === "RISK_HOLD"
+      || candidate.entry_risk_guide?.action.status === "RISK_BLOCKED") return "위험 확인";
+  if (candidate.action === "NO_TRADE" || candidate.priority?.tier === "LOW_PRIORITY") return "우선 검토 제외";
+  if (!Number.isFinite(candidate.conditions?.total) || candidate.conditions.total <= 0
+      || !Number.isFinite(candidate.conditions?.passed) || candidate.conditions.passed < 0
+      || candidate.conditions.passed > candidate.conditions.total
+      || !Number.isFinite(view.missingCount) || view.missingCount < 0) return "조건 자료 부족";
+  if (view.missingCount > 0) return "조건 " + view.missingCount + "개 대기";
+  if (view.asOfPrice.state === "OUT_OF_RANGE") return "가격 범위 밖";
+  if (view.asOfPrice.state === "UNKNOWN") return "가격 확인 필요";
+  return null;
+}
+
+export function compactCandidateStatus(candidate: ScannerCandidate): string {
+  return candidateCaution(candidate) ?? "당시 조건 충족";
+}
+
+// Display filter only. Never promote a WAIT row or a risk warning.
+export function isEntryCandidate(row: ScannerCandidate): boolean {
+  return row.action === "ENTRY_CANDIDATE" && row.candidate_state === "READY"
+    && row.entry_risk_guide?.action?.status === "ENTRY_CANDIDATE"
+    && row.risk?.warning === false && candidateCaution(row) === null;
 }

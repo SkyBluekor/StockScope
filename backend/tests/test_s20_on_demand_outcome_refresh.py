@@ -332,3 +332,59 @@ def test_verified_closure_with_market_rows_is_conflict_not_silent_holiday(tmp_pa
             today=date(2026, 10, 14), provider=source,
         ))
     assert source.calls == 0 and not source.started
+
+
+def test_resume_all_markets_from_local_baseline_without_recreating_scans(tmp_path, monkeypatch):
+    sim = _simulation(tmp_path, monkeypatch)
+    market = _market(tmp_path)
+    with sqlite3.connect(market) as conn:
+        _populate(conn, "KOSDAQ", "20261008")
+    before = sim.read_bytes(), market.read_bytes()
+    kw = dict(through="2026-10-13", today=date(2026,10,14), resume_scope="ALL")
+    planned = s20.plan(sim, market, **kw)
+    assert planned["date_counts"] == {"CLOSED_VERIFIED":2, "MISSING":4}
+    assert planned["estimated_missing_endpoint_calls"] == 8
+    assert (sim.read_bytes(),market.read_bytes()) == before
+    provider = FakeKrx()
+    result = asyncio.run(s20.apply(sim, market, provider=provider, **kw))
+    assert result["status"] == "MARKET_GAPS_FILLED"
+    assert result["stored_days"] == 4 and provider.calls == 8
+    assert result["new_captures"] == result["scanner_runs"] == 0
+    assert sim.read_bytes() == before[0]
+    assert s20.plan(sim, market, **kw)["date_counts"].get("MISSING",0) == 0
+
+
+def test_resume_retains_earlier_gap_when_later_day_is_stored(tmp_path, monkeypatch):
+    sim = _simulation(tmp_path, monkeypatch)
+    with sqlite3.connect(sim) as conn:
+        conn.execute("ALTER TABLE prospective_capture_run ADD COLUMN market_scope TEXT")
+        conn.execute("ALTER TABLE prospective_capture_run ADD COLUMN actual_data_date TEXT")
+        conn.execute("UPDATE prospective_capture_run SET market_scope='KOSPI',actual_data_date='2026-10-08'")
+    market = _market(tmp_path)
+    class EmptyFirstDay(FakeKrx):
+        async def stock_daily(self, market, day):
+            if day == "2026-10-12":
+                self.calls += 1
+                return {"date":"20261012","rows":[]}
+            return await super().stock_daily(market,day)
+        async def index_daily(self, market, day):
+            if day == "2026-10-12":
+                self.calls += 1
+                return {"date":"20261012","rows":[]}
+            return await super().index_daily(market,day)
+    kw=dict(through="2026-10-13",today=date(2026,10,14),resume_scope="KOSPI")
+    result=asyncio.run(s20.apply(sim,market,provider=EmptyFirstDay(),**kw))
+    assert result["status"]=="PARTIAL_OR_UNVERIFIED_GAPS"
+    assert result["remaining_date_counts"]["MISSING"]==1
+    planned=s20.plan(sim,market,**kw)
+    assert [x["date"] for x in planned["days"] if x["state"]=="MISSING"]==["2026-10-12"]
+
+
+def test_resume_too_old_requires_explicit_bounded_range(tmp_path,monkeypatch):
+    sim=_simulation(tmp_path,monkeypatch)
+    market=_market(tmp_path)
+    with pytest.raises(s20.GapFillError,match="RESUME_BASELINE_TOO_OLD"):
+        s20.plan(sim,market,through="2027-01-15",today=date(2027,1,16),resume_scope="KOSPI")
+    p=s20.plan(sim,market,through="2026-10-13",today=date(2027,1,16),
+               resume_scope="KOSPI",from_date="2026-10-12")
+    assert p["date_counts"]=={"MISSING":2}

@@ -49,7 +49,7 @@ def load_typesafe_jev_api_key() -> str | None:
     if raw:
         return raw
     value = str(
-        dotenv_values(PROJECT_ROOT / ".env").get("JEV_API_KEY") or ""
+        dotenv_values(PROJECT_ROOT / ".env", encoding="utf-8-sig").get("JEV_API_KEY") or ""
     ).strip()
     return value or None
 
@@ -62,6 +62,8 @@ async def discover_typesafe_models(
     api_key = load_typesafe_jev_api_key()
     if not api_key:
         raise TypeSafeJevProviderError("JEV_API_KEY_MISSING")
+    if not api_key.isascii() or not api_key.isprintable() or " " in api_key:
+        raise TypeSafeJevProviderError("TYPESAFE_PROVIDER_AUTH_ERROR")
     headers = {"Authorization": f"Bearer {api_key}"}
     timeout = httpx.Timeout(max(0.1, float(deadline_seconds)))
     try:
@@ -78,7 +80,9 @@ async def discover_typesafe_models(
     except httpx.HTTPError as exc:
         raise TypeSafeJevProviderError("TYPESAFE_MODELS_NETWORK_ERROR") from exc
 
-    if response.status_code == 401:
+    if response.status_code == 402:
+        raise TypeSafeJevProviderError("TYPESAFE_PROVIDER_INSUFFICIENT_CREDITS")
+    if response.status_code in (401, 403):
         raise TypeSafeJevProviderError("TYPESAFE_PROVIDER_AUTH_ERROR")
     if response.status_code == 429:
         raise TypeSafeJevProviderError("TYPESAFE_PROVIDER_RATE_LIMIT")

@@ -1,4 +1,6 @@
 import { useEffect, useRef } from "react";
+import {krxTickSize} from "../services/priceOutlook";
+export {krxTickSize} from "../services/priceOutlook";
 import type { MouseEvent as ReactMouseEvent, PointerEvent as ReactPointerEvent } from "react";
 
 type NumericStepperProps = {
@@ -30,16 +32,6 @@ export function formatIntegerInput(value: string): string {
   return Math.trunc(parsed).toLocaleString("ko-KR");
 }
 
-export function krxTickSize(price: number): number {
-  const safePrice = Math.max(0, price);
-  if (safePrice < 2_000) return 1;
-  if (safePrice < 5_000) return 5;
-  if (safePrice < 20_000) return 10;
-  if (safePrice < 50_000) return 50;
-  if (safePrice < 200_000) return 100;
-  if (safePrice < 500_000) return 500;
-  return 1_000;
-}
 
 function formatNumber(value: number): string {
   return Math.max(0, Math.round(value)).toLocaleString("ko-KR");

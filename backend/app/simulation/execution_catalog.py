@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import json
 import sqlite3
+from contextlib import closing
 from dataclasses import dataclass
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -175,7 +176,7 @@ class HistoricalExecutionCatalog:
         # Ensure the source VAL.1 tables exist first. This is migration-safe and
         # does not rewrite completed VAL.1 rows.
         self.validation_catalog.initialize()
-        with self.connect() as conn:
+        with closing(self.connect()) as conn, conn:
             conn.executescript(
                 """
                 CREATE TABLE IF NOT EXISTS historical_execution_run (

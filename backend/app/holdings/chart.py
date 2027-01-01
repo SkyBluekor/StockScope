@@ -133,16 +133,18 @@ class HoldingsChartService:
         *,
         market: str,
         ticker: str,
-        chart_range: ChartRange,
+        chart_range: ChartRange | Literal["3y"],
     ) -> HoldingChartSeries:
         clean_market = _normalize_market(market)
         clean_ticker = _normalize_ticker(ticker)
-        if chart_range not in RANGE_BARS:
+        # Extended lookback is read-only. Do not extend chart preparation
+        # ranges or silently request more upstream data.
+        if chart_range != "3y" and chart_range not in RANGE_BARS:
             raise HoldingsChartError(
                 "HOLD_CHART_RANGE_INVALID",
-                "차트 기간은 1m, 3m, 6m, 1y 중 하나여야 합니다.",
+                "차트 기간은 1m, 3m, 6m, 1y, 3y 중 하나여야 합니다.",
             )
-        limit = RANGE_BARS[chart_range]
+        limit = 756 if chart_range == "3y" else RANGE_BARS[chart_range]
 
         with self._connect() as conn:
             confirmed = conn.execute(
@@ -161,13 +163,17 @@ class HoldingsChartService:
                 )
             rows = conn.execute(
                 """
-                SELECT bas_dd,row_json
-                FROM stock_daily
-                WHERE market=? AND stock_code=? AND bas_dd<=?
-                ORDER BY bas_dd DESC
+                SELECT s.bas_dd,s.row_json
+                FROM stock_daily AS s
+                WHERE s.market=? AND s.stock_code=? AND s.bas_dd<=?
+                  AND (? = 0 OR EXISTS (
+                    SELECT 1 FROM day_status d WHERE d.market=s.market
+                      AND d.bas_dd=s.bas_dd AND d.kind='stock' AND d.status='data'
+                  ))
+                ORDER BY s.bas_dd DESC
                 LIMIT ?
                 """,
-                (clean_market, clean_ticker, confirmed_end, limit),
+                (clean_market, clean_ticker, confirmed_end, int(chart_range == "3y"), limit),
             ).fetchall()
 
         if not rows:

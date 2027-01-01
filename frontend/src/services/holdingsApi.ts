@@ -1,3 +1,4 @@
+import {shareRead} from "./readFlight";
 import type { StockDataContract } from "./api";
 import type { WatchPositionStatus } from "./watchApi";
 
@@ -13,6 +14,8 @@ export type HoldingHorizonContext = {
   confirmation_policy: string | null;
 };
 
+export type WatchCloseAssessment = {decision_scope?:"PRICE_OBSERVATION";entry_approval?:"UNVERIFIED";date:string;revision:string;price?:number|null;action:string;title:string;reason:string;reward_risk?:number};
+
 export type HoldingAnalysis = {
   market_date: string;
   revision_id: string;
@@ -21,6 +24,7 @@ export type HoldingAnalysis = {
   action_state: string;
   risk_state: string;
   reference_price: string | null;
+  close_assessment?: WatchCloseAssessment;
   stop_price: string | null;
   target1_price: string | null;
   target2_price: string | null;
@@ -342,6 +346,7 @@ export type HoldingDecisionRecord = {
   input_fingerprint: string;
   evidence: {
     plan_state?: string;
+    proposal_ready?: boolean;
     proposal_conflict?: string | null;
     latest_analysis_differs_from_active_plan?: boolean;
     new_plan_horizon_activatable?: boolean;
@@ -362,6 +367,51 @@ export type HoldingDecisionRecord = {
     created_at: string;
   }>;
 };
+
+export type HistoricalHoldingDecision = Pick<HoldingDecisionRecord,
+  "decision_id" | "position_id" | "created_at" | "status" | "primary_action"
+  | "source_active_plan_id" | "source_active_plan_version" | "source_analysis_revision_id"
+  | "source_position_quantity" | "source_position_average_price" | "source_position_status"
+  | "valuation_market_date" | "valuation_price" | "decision_policy_version"
+  | "input_fingerprint" | "alternatives" | "limitations">;
+
+export type HoldingDecisionTradeHistory = {
+  contract: "HOLDING_DECISION_TRADE_HISTORY_V1";
+  stock_id: string; market: string; ticker: string;
+  decisions: Array<{
+    decision: HistoricalHoldingDecision; account_name: string;
+    previous_record: HistoricalHoldingDecision | null;
+    comparison_status: string; changed_fields: string[];
+  }>;
+  trades: Array<{
+    event_id: string; position_id: string; account_name: string; event_type: string;
+    effective_at: string | null; created_at: string;
+    quantity_delta: string | null; unit_price: string | null;
+    before_average_price: string | null; before_quantity: string | null; after_quantity: string | null;
+    analysis_revision_id: string | null; gross_realized_pnl: string | null;
+    prior_decision: HistoricalHoldingDecision | null; link_status: string;
+    direct_decision_link_verified: false;
+  }>;
+  peak_references?: Array<{
+    position_id: string; account_name: string; status: string;
+    tracking_start_date: string | null; evaluated_through: string | null;
+    observed_sessions: number; unresolved_sessions: number;
+    peak_close: string | null; peak_date: string | null; peak_return_pct: string | null;
+    current_return_pct: string | null; drawdown_from_peak_pct: string | null;
+    return_decline_percentage_points: string | null; average_price: string | null;
+  }>;
+  decisions_truncated: boolean; trades_truncated: boolean;
+  read_only: true; broker_execution_verified: false;
+};
+
+export function getHoldingDecisionTradeHistory(
+  stockId: string, options: { signal?: AbortSignal } = {},
+): Promise<HoldingDecisionTradeHistory> {
+  return requestJson<HoldingDecisionTradeHistory>(
+    `/api/holdings/stocks/${encodeURIComponent(stockId)}/decision-trade-history`,
+    { signal: options.signal },
+  );
+}
 
 export type HoldingDecisionSupportResponse = {
   stock_id: string;
@@ -671,7 +721,16 @@ export class HoldingsApiError extends Error {
   }
 }
 
+// A read started before a write must not satisfy a post-write refresh.
+let workspaceEpoch=0;
 async function requestJson<T>(input: RequestInfo | URL, init?: RequestInit): Promise<T> {
+  const writing=!!init?.method && !["GET","HEAD"].includes(init.method.toUpperCase());
+  if(writing)workspaceEpoch++;
+  try { return await fetchJson<T>(input,init); }
+  finally { if(writing)workspaceEpoch++; }
+}
+
+async function fetchJson<T>(input: RequestInfo | URL, init?: RequestInit): Promise<T> {
   const response = await fetch(input, init);
   if (response.ok) return response.json() as Promise<T>;
 
@@ -701,18 +760,16 @@ function jsonInit(method: string, body?: unknown): RequestInit {
   };
 }
 
-export function listHoldingStocks(): Promise<HoldingStock[]> {
-  return requestJson<HoldingStock[]>("/api/holdings/stocks");
+export function listHoldingStocks(options: { savedOnly?: boolean; signal?: AbortSignal } = {}): Promise<HoldingStock[]> {
+  return requestJson<HoldingStock[]>("/api/holdings/stocks" + (options.savedOnly ? "?saved_only=true" : ""), { signal: options.signal, cache: "no-store" });
 }
 
+const workspaceRead=shareRead((key,signal)=>requestJson<HoldingWorkspaceContext>(key.slice(key.indexOf("|")+1),{signal,cache:"no-store"}));
 export function getHoldingWorkspaceContext(
   stockId: string,
   options: { signal?: AbortSignal } = {},
 ): Promise<HoldingWorkspaceContext> {
-  return requestJson<HoldingWorkspaceContext>(
-    `/api/holdings/stocks/${encodeURIComponent(stockId)}/workspace-context`,
-    { signal: options.signal },
-  );
+  return workspaceRead(`${workspaceEpoch}|/api/holdings/stocks/${encodeURIComponent(stockId)}/workspace-context`,options.signal);
 }
 
 export function getHoldingStock(
@@ -725,14 +782,36 @@ export function getHoldingStock(
   );
 }
 
-export function addWatchStock(input: {
+type WatchRegistration = { stock:HoldingStock; watch_analysis?:{status:string} };
+async function recoverWatch<T extends WatchRegistration>(result:T):Promise<T>{
+  if(result.watch_analysis?.status!=="DATA_REQUIRED")return result;
+  // Only explicit registration may prepare missing data, once. No automatic
+  // network retries when switching tabs or failed acquisition.
+  try{
+    await refreshHoldingAnalysis(result.stock.stock_id,{prepareHistory:true});
+    return {...result,stock:await getHoldingStock(result.stock.stock_id),watch_analysis:{status:"READY"}};
+  }catch{
+    return result;
+  }
+}
+export async function addWatchStock(input: {
   market: "KOSPI" | "KOSDAQ";
   ticker: string;
   name: string;
-}): Promise<{ created: boolean; stock: HoldingStock }> {
-  return requestJson<{ created: boolean; stock: HoldingStock }>("/api/holdings/watch", jsonInit("POST", input));
+}): Promise<{ created: boolean; stock: HoldingStock; watch_analysis?: {status:string} }> {
+  return recoverWatch(await requestJson<{ created: boolean; stock: HoldingStock; watch_analysis?: {status:string} }>("/api/holdings/watch", jsonInit("POST", input)));
 }
 
+
+export function refreshWatchStocks(stockIds:string[]) {
+  return requestJson<{rows:{stock_id:string;status:string}[]}>("/api/holdings/watch/refresh",jsonInit("POST",{stock_ids:stockIds}));
+}
+export type WatchObservation={status:string;action?:"WAIT"|"EXCLUDE"|"WATCH";reason:string;price?:number;received?:string;revision?:string;phase?:string;conditions_met?:boolean};
+export type WatchSuggestion={status:string;low?:number;high?:number;stop?:number;target?:number;date?:string;trigger?:number;kind?:string;eligible?:boolean;saved_action?:string;reason?:string;alert_low?:number;alert_high?:number;reference_only?:boolean;revision?:string;close_assessment?:WatchCloseAssessment;observation?:WatchObservation};
+export function watchSuggestion(stockId:string,signal?:AbortSignal,receipt?:{received:string;revision:string}){
+  const query=receipt?"?"+new URLSearchParams(receipt):"";
+  return requestJson<WatchSuggestion>("/api/holdings/stocks/"+encodeURIComponent(stockId)+"/watch-suggestion"+query,{signal,cache:"no-store"});
+}
 
 export function registerHeldStock(input: {
   market: "KOSPI" | "KOSDAQ";
@@ -749,14 +828,9 @@ export function registerHeldStock(input: {
   );
 }
 
-export function setWatchEnabled(
-  stockId: string,
-  enabled: boolean,
-): Promise<{ stock: HoldingStock }> {
-  return requestJson<{ stock: HoldingStock }>(
-    `/api/holdings/stocks/${encodeURIComponent(stockId)}/watch`,
-    jsonInit("PATCH", { enabled }),
-  );
+export async function setWatchEnabled(stockId:string,enabled:boolean):Promise<WatchRegistration> {
+  const result=await requestJson<WatchRegistration>(`/api/holdings/stocks/${encodeURIComponent(stockId)}/watch`,jsonInit("PATCH",{enabled}));
+  return enabled?recoverWatch(result):result;
 }
 
 export function listHoldingAccounts(): Promise<HoldingAccount[]> {
@@ -793,6 +867,7 @@ export function recordManualSell(
 export function recordManualCorrection(
   positionId: string,
   input: {
+    removal_snapshot?: { quantity:string; average_price:string; active_plan_id:string|null };
     quantity: string;
     average_price: string;
     effective_at: string;
@@ -815,12 +890,21 @@ export function getHoldingDecisionSupport(
   );
 }
 
+type RiskScenario = { levels:string[]; at_stop:string; at_target:string; reward_risk:string|null };
+export type PlanReviewResult = { id:string; fee:string; flow?:{transport?:string;signal?:{risk:string[];rsi:number;ma20:number;regime:string}|null};time:string; reason:string; plan_id:string|null; version:number|null; price:string|null;
+  applied:boolean; approval:string|null; restore:string|null; undo:string|null;
+  before:RiskScenario|null; candidate:RiskScenario|null };
+
+export function planReviews(id:string,signal:AbortSignal){
+  return requestJson<{reviews:PlanReviewResult[]}>(`/api/holdings/positions/${encodeURIComponent(id)}/reviews`,{signal});
+}
+
 export function evaluateHoldingDecision(
-  positionId: string,
-): Promise<{ decision: HoldingDecisionRecord }> {
-  return requestJson<{ decision: HoldingDecisionRecord }>(
+  positionId: string, manage?: {fee:number;restore?:string|null; approval?:string|null},
+): Promise<{ decision: HoldingDecisionRecord; review?:PlanReviewResult }> {
+  return requestJson<{ decision: HoldingDecisionRecord; review?:PlanReviewResult }>(
     `/api/holdings/positions/${encodeURIComponent(positionId)}/decisions/evaluate`,
-    jsonInit("POST"),
+    jsonInit("POST",manage),
   );
 }
 
@@ -923,16 +1007,6 @@ export function getLiveHoldingManagementProximity(
   return requestJson<LiveHoldingManagementProximityResponse>(
     `/api/holdings/stocks/${encodeURIComponent(stockId)}/management/live-proximity`,
     { signal: options.signal },
-  );
-}
-
-export function applyHoldingManagementPlan(
-  positionId: string,
-  analysisRevisionId: string,
-): Promise<{ plan: HoldingManagementPlan }> {
-  return requestJson<{ plan: HoldingManagementPlan }>(
-    `/api/holdings/positions/${encodeURIComponent(positionId)}/plans/apply`,
-    jsonInit("POST", { analysis_revision_id: analysisRevisionId, change_reason: null }),
   );
 }
 

@@ -293,3 +293,60 @@ export function rollbackProductionSelectionPolicy(
     postJson({ expected_active_policy_id: expectedActivePolicyId }),
   );
 }
+
+
+export type ResearchManifestRequest = {
+ request_id:string;hypothesis:string;expected_policy_hash:string;candidate_keys:string[];source_run_id:string|null;
+ development_start:string;development_end:string;holdout_start:string;holdout_end:string;
+ minimum_delta_pp:number;maximum_drawdown_pct:number;minimum_signal_days:number;walk_forward_folds:number;
+};
+export type ResearchManifest = {
+ id:string;hypothesis:string;manifest_hash:string;registered_at:string;status:string;evaluation_status:string;
+ baseline_strategy_keys:string[];candidate_keys:string[];removed_keys:string[];
+ criteria:{development_start:string;development_end:string;holdout_start:string;holdout_end:string;
+ minimum_delta_pp:number;maximum_drawdown_pct:number;minimum_signal_days:number;walk_forward_folds:number};
+ production_change_allowed:false;
+};
+export function listResearchManifests(){
+ return apiJson<ResearchManifest[]>("/api/simulation/strategy-governance/research-manifests");
+}
+export function createResearchManifest(input:ResearchManifestRequest){
+ return apiJson<ResearchManifest>("/api/simulation/strategy-governance/research-manifests",postJson(input));
+}
+
+
+export type WalkForwardWindow = {start:string|null;end:string|null;signal_capacity:number};
+export type WalkForwardPlan = {
+ status:string;manifest_id:string;manifest_hash:string;plan_hash:string;as_of_eod:string;baseline_matches:boolean;
+ development_status:string;development_test_signal_capacity?:number;minimum_signal_days:number;
+ development_calendar:{common_session_count:number;unresolved:Record<string,string[]>;conflicts:string[]}|null;
+ folds:Array<{fold:number;status:string;train:WalkForwardWindow;test:WalkForwardWindow;purged_before_test:string[]}>;
+ holdout:{start:string;end:string;status:string;window:WalkForwardWindow|null;calendar:{common_session_count:number;unresolved:Record<string,string[]>;conflicts:string[]}|null};
+ actual_eligible_signal_days:null;performance:null;comparison_status:"NOT_RUN";production_change_allowed:false;
+};
+export function getResearchWalkForward(id:string){
+ return apiJson<WalkForwardPlan>("/api/simulation/strategy-governance/research-manifests/"+encodeURIComponent(id)+"/walk-forward");
+}
+
+export type ResearchReadinessReport = {
+ version:string;status:string;manifest_id:string;manifest_hash:string;as_of:string;report_hash:string;
+ holdout_period_ended:boolean;holdout_result_verified:false;
+ mature_signal_days:number|null;missing_mature_capture_dates:string[]|null;paired_raw_signal_days:number|null;
+ changed_mature_projection_days:number|null;nonoverlapping_raw_windows_reference_count:number|null;
+ verified_independent_sample_count:null;confidence_interval_pp:null;verified_net_delta_pp:null;verified_max_drawdown_pct:null;
+ reference_checks:Record<string,{observed:number|null;threshold:number;status:string;verified:false}>;
+ reference_screen:string;decision:string;decision_blockers:string[];learning_eligible:false;
+ production_change_allowed:false;independent_shadow_verified:false;
+ source_observation_hash:string|null;source_portfolio_hash:string|null;
+};
+export type ResearchReadinessView = {
+ contract:string;report:ResearchReadinessReport;read_only:true;source_db_writes:0;
+ production_change_allowed:false;input_origin:string;source_execution_verified:false;
+};
+const readinessUrl=(id:string)=>"/api/simulation/strategy-governance/research-manifests/"+encodeURIComponent(id)+"/readiness";
+export function getResearchReadiness(id:string,asOf:string,signal?:AbortSignal){
+ return apiJson<ResearchReadinessView>(readinessUrl(id)+"?"+new URLSearchParams({as_of:asOf}),{cache:"no-store",signal});
+}
+export function inspectResearchReadiness(id:string,asOf:string,observation:unknown,portfolio:unknown,signal?:AbortSignal){
+ return apiJson<ResearchReadinessView>(readinessUrl(id),{...postJson({as_of:asOf,observation,portfolio}),cache:"no-store",signal});
+}

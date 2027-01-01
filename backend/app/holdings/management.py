@@ -173,6 +173,8 @@ class HoldingManagementService:
         analysis_revision_id: str,
         change_reason: str | None = None,
         applied_at: str | None = None,
+        reviewed_levels: tuple[Decimal, Decimal, Decimal] | None = None,
+        approved_previous_id: str | None = None,
     ) -> HoldingManagementPlan:
         apply_text = (applied_at or self.clock()).strip()
         apply_dt = _parse_time(
@@ -240,6 +242,8 @@ class HoldingManagementService:
         stop = _decimal(revision["stop_price"])
         target1 = _decimal(revision["target1_price"])
         target2 = _decimal(revision["target2_price"])
+        if reviewed_levels is not None:
+            stop, target1, target2 = reviewed_levels
         if stop is None or stop <= 0:
             raise HoldingsManagementError(
                 "HOLD_PLAN_NOT_APPLICABLE",
@@ -262,9 +266,9 @@ class HoldingManagementService:
         ).fetchone()
         if active_row is not None:
             active = self._plan_from_row(active_row)
-            if active.source_analysis_revision_id == analysis_revision_id:
+            if reviewed_levels is None and active.source_analysis_revision_id == analysis_revision_id:
                 return active
-            if stop < active.stop_price:
+            if stop < active.stop_price and approved_previous_id != active.id:
                 raise HoldingsManagementError(
                     "HOLD_PLAN_STOP_LOOSENING_BLOCKED",
                     "새 분석의 손절 기준이 현재 적용 계획보다 낮아 기존 보유 위험 기준을 느슨하게 만들 수 없습니다.",

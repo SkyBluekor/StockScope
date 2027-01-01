@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import FrozenEvaluationReference from "./FrozenEvaluationReference";
 import {
   createProspectiveProtocol,
   createProspectiveRun,
@@ -24,7 +25,7 @@ import {
 } from "../services/strategyGovernanceApi";
 
 function count(value: number | null | undefined) {
-  return Number(value ?? 0).toLocaleString("ko-KR");
+  return value == null || !Number.isFinite(value) ? "—" : value.toLocaleString("ko-KR");
 }
 
 function pct(value: number | null | undefined) {
@@ -75,6 +76,8 @@ function captureReasonText(code: string | null | undefined, message: string | nu
 }
 export default function ProspectiveEvaluationPanel() {
   const [status, setStatus] = useState<ProspectiveStatus | null>(null);
+  const [loadState, setLoadState] = useState<"loading"|"ready"|"error">("loading");
+  const [loadError, setLoadError] = useState<string|null>(null);
   const [captures, setCaptures] = useState<ProspectiveCapture[]>([]);
   const [protocols, setProtocols] = useState<ProspectiveProtocol[]>([]);
   const [runs, setRuns] = useState<ProspectiveRun[]>([]);
@@ -107,7 +110,8 @@ export default function ProspectiveEvaluationPanel() {
   }
 
   async function load() {
-    setMessage(null);
+    setLoadState("loading");
+    setLoadError(null);
     try {
       const [nextStatus, nextCaptures, nextProtocols, nextRuns] = await Promise.all([
         getProspectiveStatus(),
@@ -115,6 +119,7 @@ export default function ProspectiveEvaluationPanel() {
         listProspectiveProtocols(),
         listProspectiveRuns(),
       ]);
+      if (!Array.isArray(nextCaptures) || !Array.isArray(nextProtocols) || !Array.isArray(nextRuns) || !nextStatus?.capture_counts) throw new Error("평가 목록 응답 형식이 올바르지 않습니다.");
       setStatus(nextStatus);
       setCaptures(nextCaptures);
       setProtocols(nextProtocols);
@@ -125,6 +130,7 @@ export default function ProspectiveEvaluationPanel() {
       const completed = nextRuns.find((row) => row.status === "COMPLETED");
       if (completed) {
         const detail = await getProspectiveRun(completed.id);
+        if (detail.run.id !== completed.id) throw new Error("평가 기록 ID가 일치하지 않습니다.");
         setLatestDetail(detail);
         if (detail.report?.id) {
           await loadEvidenceEligibility(detail.report.id);
@@ -137,7 +143,9 @@ export default function ProspectiveEvaluationPanel() {
         setEvidenceEligibility(null);
         setEvidenceMessage(null);
       }
+      setLoadState("ready");
     } catch (error) {
+      setLoadState("error");
       if (
         error instanceof SimulationApiError
         && error.code === "PROSPECTIVE_MIGRATION_REQUIRED"
@@ -150,7 +158,8 @@ export default function ProspectiveEvaluationPanel() {
         setLatestDetail(null);
         return;
       }
-      setMessage(errorText(error));
+      setLoadError(errorText(error));
+      setEvidenceEligibility(null);
     }
   }
 
@@ -159,7 +168,8 @@ export default function ProspectiveEvaluationPanel() {
   }, []);
 
   const captureFailures = useMemo(() => {
-    const counts = status?.capture_counts ?? {};
+    if (!status) return null;
+    const counts = status.capture_counts;
     return Number(counts.FAILED ?? 0)
       + Number(counts.CANCELLED ?? 0)
       + Number(counts.INTERRUPTED ?? 0)
@@ -204,7 +214,7 @@ export default function ProspectiveEvaluationPanel() {
   }
 
   async function registerP5Evidence(row: StrategyEvidenceEligibilityRow) {
-    if (!latestDetail?.report?.id || !row.strategy_version_id || !row.creation_allowed) return;
+    if (busy || loadState !== "ready" || evidenceBusy != null || !latestDetail?.report?.id || !row.strategy_version_id || !row.creation_allowed) return;
     setEvidenceBusy(row.strategy_key);
     setEvidenceMessage(null);
     try {
@@ -272,11 +282,13 @@ export default function ProspectiveEvaluationPanel() {
           <h3>Scanner가 실제로 보여준 후보를 자동으로 쌓습니다.</h3>
           <p>Tracking에 넣은 종목만 골라 평가하지 않습니다. Scanner 완료 시점의 추천 집합을 그대로 보존해 사후 선택 편향을 줄입니다.</p>
         </div>
-        <button className="sim-secondary" disabled={busy} onClick={() => void load()}>
+        <button className="sim-secondary" disabled={busy || loadState === "loading" || evidenceBusy != null} onClick={() => void load()}>
           새로고침
         </button>
       </header>
 
+      {loadState === "loading" && <p role="status">저장된 추천·평가 자료를 조회하는 중입니다…</p>}
+      {loadState === "error" && <p className="sim-prospective-message" role="alert">평가 자료 조회 실패 · {loadError}{status || latestDetail ? " · 마지막 조회 결과 참고" : ""}</p>}
       <div className="sim-prospective-status">
         <div>
           <span>기록된 추천</span>
@@ -284,12 +296,12 @@ export default function ProspectiveEvaluationPanel() {
           <small>
             {status?.first_signal_date
               ? `${dateText(status.first_signal_date)}부터`
-              : "다음 Scanner 완료부터 자동 기록"}
+              : status ? "다음 Scanner 완료부터 자동 기록" : "기록 상태 미확인"}
           </small>
         </div>
         <div>
           <span>정상 수집</span>
-          <strong>{count(status?.capture_counts.COMPLETE)}회</strong>
+          <strong>{count(status ? status.capture_counts.COMPLETE ?? 0 : null)}회</strong>
           <small>같은 실행 재노출은 중복 집계하지 않음</small>
         </div>
         <div>
@@ -356,11 +368,25 @@ export default function ProspectiveEvaluationPanel() {
 
       {message && <p className="sim-prospective-message">{message}</p>}
 
+      {runs.some(r=>r.status==="COMPLETED")&&<label>저장 평가 다시 열기
+        <select value={latestRun?.id??""} disabled={busy || loadState !== "ready" || evidenceBusy != null} onChange={async e=>{
+          const id=e.currentTarget.value;
+          if(!id)return;
+          setBusy(true);setMessage(null);setEvidenceEligibility(null);
+          try{const detail=await getProspectiveRun(id);setLatestDetail(detail);
+            if(detail.report?.id)await loadEvidenceEligibility(detail.report.id);
+          }catch(error){setMessage(errorText(error));}finally{setBusy(false);}
+        }}>
+          <option value="">평가 선택</option>
+          {runs.filter(r=>r.status==="COMPLETED").map(r=><option key={r.id} value={r.id}>{r.completed_at??r.created_at} · {r.source_sample_count}건</option>)}
+        </select>
+      </label>}
       <section className="sim-prospective-result">
         <div className="sim-prospective-result-head">
           <div>
-            <span>현재 평가 상태</span>
-            <h4>{evidenceLabel(latestReport?.evidence_state)}</h4>
+            <span>{latestRun ? "저장된 평가 결과" : "현재 평가 상태"}</span>
+            <h4>{latestReport ? evidenceLabel(latestReport.evidence_state) : loadState === "ready" ? evidenceLabel(null) : "평가 결과 미확인"}</h4>
+            {latestRun && <small>완료일 {dateText(latestRun.completed_at)}{loadState !== "ready" ? " · 이전 조회" : ""}</small>}
           </div>
           <p>
             최소 표본·승격/강등 기준은 아직 정해지지 않았습니다.
@@ -372,39 +398,48 @@ export default function ProspectiveEvaluationPanel() {
           <>
             <dl className="sim-prospective-facts">
               <div><dt>평가 표본</dt><dd>{count(latestRun.source_sample_count)}건</dd></div>
-              <div><dt>결과 성숙</dt><dd>{count(latestRun.mature_count)}건</dd></div>
+              <div><dt>관측 성숙</dt><dd>{count(latestRun.mature_count)} / {count(latestRun.source_sample_count)}건</dd></div>
               <div><dt>관찰 중</dt><dd>{count(latestRun.immature_count)}건</dd></div>
-              <div><dt>경계 제외</dt><dd>{count(latestRun.purged_count + latestRun.excluded_count)}건</dd></div>
+              <div><dt>기간 경계 제외 / 기타 제외</dt><dd>{count(latestRun.purged_count)} / {count(latestRun.excluded_count)}건</dd></div>
             </dl>
             <div className="sim-prospective-metrics">
               {[5, 10, 20].map((day) => {
                 const metric = latestReport.candidate_observation[`${day}d`];
                 return (
                   <div key={day}>
-                    <span>{day}일 관찰</span>
-                    <strong>{pct(metric?.average_pct)}</strong>
-                    <small>{count(metric?.sample_count)}건</small>
+                    <span>{day}거래일 가격 관찰</span>
+                    <strong>{metric?.sample_count === 0 ? "—" : pct(metric?.average_pct)}</strong>
+                    <small>집계 {count(metric?.sample_count)} / 전체 {count(latestRun.source_sample_count)}건</small>
+                    <small>{!metric ? "자료 미확인" : metric.sample_count === 0 ? "집계 표본 없음" : "가격 변화 · 체결 수익 아님"}</small>
                   </div>
                 );
               })}
               <div>
-                <span>가상 실행 실현</span>
-                <strong>{pct(latestReport.virtual_execution.realized_net_return.average_pct)}</strong>
-                <small>{count(latestReport.virtual_execution.realized_net_return.sample_count)}건</small>
+                <span>가상 실행 종료 수익</span>
+                <strong>{latestReport.virtual_execution.realized_net_return.sample_count === 0 ? "—" : pct(latestReport.virtual_execution.realized_net_return.average_pct)}</strong>
+                <small>집계 {count(latestReport.virtual_execution.realized_net_return.sample_count)} / 전체 {count(latestRun.source_sample_count)}건</small>
+                <small>{latestReport.virtual_execution.realized_net_return.sample_count === 0 ? "집계 표본 없음" : "가상 종료 · 실제 손익 아님"}</small>
               </div>
             </div>
             <p className="sim-prospective-note">
-              CENSORED {count(latestReport.virtual_execution.censored_mark_return.sample_count)}건은 실현수익이나 0%로 계산하지 않습니다.
+              미종료 가상 평가(CENSORED) 집계 {count(latestReport.virtual_execution.censored_mark_return.sample_count)}건 · 실현수익에 포함하지 않음. 관측 성숙은 가상 체결을 의미하지 않습니다.
             </p>
+            <details className="sim-prospective-execution-evidence">
+              <summary>전략별 실행 상태·미종료 관측 상세</summary>
+              <p className="sim-prospective-note">원본 상태별 건수입니다. 미실행·자료 부족을 수익률 0%나 체결 성공으로 간주하지 않습니다.</p>
+              {(latestReport.strategy_breakdown ?? []).length === 0 ? <p>전략별 실행 상태 자료 없음</p> : latestReport.strategy_breakdown.map((row,index)=><div className="sim-prospective-execution-row" key={`${row.strategy}:${index}`}><strong>{row.strategy}</strong><small>관측 성숙 {count(row.mature_count)} / {count(row.sample_count)}건</small><small>{Object.entries(row.execution_status ?? {}).map(([key,value])=>`${key} ${count(value)}건`).join(" · ") || "실행 상태 미확인"}</small></div>)}
+              <p className="sim-prospective-note">미종료 관측 수익 참고 {latestReport.virtual_execution.censored_mark_return.sample_count === 0 ? "—" : pct(latestReport.virtual_execution.censored_mark_return.average_pct)} · 집계 {count(latestReport.virtual_execution.censored_mark_return.sample_count)}건</p>
+            </details>
           </>
         ) : (
           <div className="sim-prospective-empty">
-            <strong>아직 시간 분리 평가 결과가 없습니다.</strong>
+            <strong>{loadState === "ready" ? "아직 시간 분리 평가 결과가 없습니다." : "저장 평가 결과를 확인하지 못했습니다."}</strong>
             <p>추천은 먼저 쌓아둘 수 있습니다. 실제 미래 데이터가 충분해진 뒤 고정된 평가 기준으로 결과를 확인합니다.</p>
           </div>
         )}
       </section>
 
+      {latestReport && <details className="sim-prospective-frozen-details"><summary>저장 당시 평가 근거 및 원인 조사</summary><FrozenEvaluationReference data={latestReport.p3_frozen_reference}/></details>}
       <section className="sim-prospective-p5">
           <div className="sim-prospective-p5-head">
             <div>
@@ -449,7 +484,7 @@ export default function ProspectiveEvaluationPanel() {
                         ) : row.creation_allowed && row.strategy_version_id ? (
                           <button
                             className="sim-secondary"
-                            disabled={evidenceBusy != null}
+                            disabled={busy || loadState !== "ready" || evidenceBusy != null}
                             onClick={() => void registerP5Evidence(row)}
                           >
                             {evidenceBusy === row.strategy_key ? "등록 중…" : "P5 근거로 등록"}
@@ -477,9 +512,9 @@ export default function ProspectiveEvaluationPanel() {
           )}
         {!latestDetail?.report && (
           <div className="sim-prospective-empty">
-            <strong>아직 등록할 평가 근거가 없습니다.</strong>
+            <strong>{loadState === "ready" ? "아직 등록할 평가 근거가 없습니다." : "등록 가능 근거 미확인"}</strong>
             <p>
-              현재 상태 · 평가 Report 없음 · 추천 기록 {count(status?.sample_count)}건 · 정상 수집 {count(status?.capture_counts.COMPLETE)}회 · 확인 필요 {count(captureFailures)}회
+              현재 상태 · {loadState === "ready" ? "평가 Report 없음" : "평가 Report 미확인"} · 추천 기록 {count(status?.sample_count)}건 · 정상 수집 {count(status ? status.capture_counts.COMPLETE ?? 0 : null)}회 · 확인 필요 {count(captureFailures)}회
             </p>
             <p>
               Prospective 평가가 완료되면 Strategy Version을 확인한 뒤 P5 검토 근거로 등록할 수 있습니다.
@@ -532,7 +567,7 @@ export default function ProspectiveEvaluationPanel() {
           </label>
         </div>
         <div className="sim-prospective-actions">
-          <button className="sim-secondary" disabled={busy} onClick={() => void saveProtocol()}>
+          <button className="sim-secondary" disabled={busy || loadState !== "ready"} onClick={() => void saveProtocol()}>
             평가 기준 저장
           </button>
           <select
@@ -545,7 +580,7 @@ export default function ProspectiveEvaluationPanel() {
               <option key={row.id} value={row.id}>{row.name} · {row.spec.market_scope}</option>
             ))}
           </select>
-          <button className="sim-primary" disabled={busy || !selectedProtocolId} onClick={() => void runEvaluation()}>
+          <button className="sim-primary" disabled={busy || loadState !== "ready" || !selectedProtocolId} onClick={() => void runEvaluation()}>
             {busy ? "처리 중…" : "성과 평가 실행"}
           </button>
         </div>
@@ -554,7 +589,7 @@ export default function ProspectiveEvaluationPanel() {
       <details className="sim-prospective-history">
         <summary>수집 상태 상세</summary>
         {captures.length === 0 ? (
-          <p>아직 Scanner prospective 기록이 없습니다.</p>
+          <p>{loadState === "ready" ? "아직 Scanner prospective 기록이 없습니다." : "수집 기록 미확인"}</p>
         ) : (
           <div className="sim-prospective-capture-list">
             {captures.slice(0, 10).map((row) => (

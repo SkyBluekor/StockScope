@@ -36,7 +36,7 @@ def _temporal(
 
 
 @pytest.mark.parametrize("provider", ["developer_center", "api_hub"])
-def test_naver_news_display_rights_do_not_grant_p6_research_or_prediction(
+def test_retired_news_source_denies_all_capabilities(
     provider: str,
 ):
     policy = policy_for_event_source(
@@ -44,15 +44,16 @@ def test_naver_news_display_rights_do_not_grant_p6_research_or_prediction(
         provider_kind=provider,
     )
 
-    assert policy.display_allowed is True
-    assert policy.normalization_allowed is True
+    assert policy.display_allowed is False
+    assert policy.normalization_allowed is False
     assert policy.raw_retention_allowed is False
     assert policy.derived_retention_allowed is False
     assert policy.ai_transform_allowed is False
     assert policy.historical_evaluation_allowed is False
     assert policy.prediction_input_allowed is False
 
-    policy.require(EvidenceCapability.DISPLAY)
+    with pytest.raises(EventEvidenceContractError):
+        policy.require(EvidenceCapability.DISPLAY)
     with pytest.raises(EventEvidenceContractError) as historical:
         policy.require(EvidenceCapability.HISTORICAL_EVALUATION)
     assert historical.value.code == "EVENT_EVIDENCE_CAPABILITY_NOT_ALLOWED"
